@@ -29,7 +29,6 @@
  */
 package org.hisp.dhis.tracker.imports.bundle.persister;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
@@ -40,20 +39,14 @@ import org.hisp.dhis.program.UserInfoSnapshot;
  * EntityWriteBatch}. {@code TrackerObjectsMapper} stamps a fresh {@code UserInfoSnapshot} of the
  * importing user onto the created/lastUpdated columns of every row, so without caching the same
  * string is serialized once per row per column. The importing user is constant across an import, so
- * the snapshots are equal by value ({@link UserInfoSnapshot} inherits {@code equals}/{@code
- * hashCode} on id/code/uid from {@code IdentifiableObjectSnapshot}) and collapse to a single cache
- * entry, leaving essentially one serialization per batch.
+ * the snapshots are equal by value and collapse to a single cache entry, leaving essentially one
+ * serialization per batch.
  *
  * <p>Intentionally batch-scoped (one instance per persist() call) and not thread-safe: this bounds
  * the cache and prevents one request's user JSON from being reused by another.
  */
 final class UserInfoJsonCache {
-  private final ObjectMapper objectMapper;
   private final Map<UserInfoSnapshot, String> cache = new HashMap<>();
-
-  UserInfoJsonCache(ObjectMapper objectMapper) {
-    this.objectMapper = objectMapper;
-  }
 
   String toJson(UserInfoSnapshot info) throws SQLException {
     if (info == null) {
@@ -63,7 +56,7 @@ final class UserInfoJsonCache {
     if (cached != null) {
       return cached;
     }
-    String json = JdbcBatchSupport.toJson(objectMapper, info);
+    String json = JdbcBatchSupport.toJson(info);
     cache.put(info, json);
     return json;
   }
