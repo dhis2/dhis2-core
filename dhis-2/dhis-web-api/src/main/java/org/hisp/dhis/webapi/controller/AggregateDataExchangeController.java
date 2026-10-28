@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -44,6 +44,8 @@ import org.hisp.dhis.dxf2.webmessage.WebMessageUtils;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.query.GetObjectListParams;
 import org.hisp.dhis.scheduling.JobProgress;
+import org.hisp.dhis.security.Authorities;
+import org.hisp.dhis.security.RequiresAuthority;
 import org.hisp.dhis.user.CurrentUser;
 import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.webapi.mvc.annotation.ApiVersion;
@@ -71,6 +73,11 @@ public class AggregateDataExchangeController
   private final AggregateDataExchangeService service;
 
   @PostMapping("/exchange")
+  @RequiresAuthority(
+      anyOf = {
+        Authorities.F_AGGREGATE_DATA_EXCHANGE_PUBLIC_ADD,
+        Authorities.F_AGGREGATE_DATA_EXCHANGE_PRIVATE_ADD
+      })
   @ResponseStatus(value = HttpStatus.OK)
   public WebMessage runDataExchange(
       @RequestBody AggregateDataExchange exchange, @CurrentUser UserDetails userDetails) {
