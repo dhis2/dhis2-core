@@ -85,9 +85,9 @@ public class DataSummaryController {
       if (systemInfo.getBuildTime() != null) {
         buildTime = systemInfo.getBuildTime().toInstant().getEpochSecond();
       }
-      metrics.append(
+      metrics.appendLine(
           String.format(
-              "%s{version=\"%s\", commit=\"%s\"} %s\n",
+              "%s{version=\"%s\", commit=\"%s\"} %s",
               metricName,
               escapeLabelValue(systemInfo.getVersion()),
               escapeLabelValue(systemInfo.getRevision()),
@@ -95,9 +95,9 @@ public class DataSummaryController {
 
       metrics.addHelp("data_summary_system_id", "System ID");
       metrics.addType("data_summary_system_id");
-      metrics.append(
+      metrics.appendLine(
           String.format(
-              "data_summary_system_id{system_id=\"%s\"} 1\n",
+              "data_summary_system_id{system_id=\"%s\"} 1",
               escapeLabelValue(systemInfo.getSystemId())));
     }
   }
