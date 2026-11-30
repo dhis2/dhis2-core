@@ -113,6 +113,14 @@ class SecurityTrackerEventValidator
         reporter, trackerEvent, teUid, ownerOrgUnit, programStage.getProgram(), bundle.getUser());
     checkWriteCategoryOptionComboAccess(
         reporter, trackerEvent, categoryOptionCombo, bundle.getUser());
+    Enrollment enrollment =
+        strategy.isUpdateOrDelete()
+            ? preheatEvent.getEnrollment()
+            : bundle.getPreheat().getEnrollment(trackerEvent.getEnrollment());
+    if (enrollment != null) {
+      checkReadCategoryOptionComboAccess(
+          reporter, trackerEvent, enrollment.getAttributeOptionCombo(), bundle.getUser());
+    }
 
     if (strategy.isUpdate()) {
       checkCompletablePermission(reporter, trackerEvent, preheatEvent, bundle.getUser());
@@ -224,6 +232,22 @@ class SecurityTrackerEventValidator
       Reporter reporter, TrackerDto dto, ProgramStage programStage, UserDetails user) {
     if (!aclService.canDataWrite(user, programStage)) {
       reporter.addError(dto, ValidationCode.E1095, user, programStage);
+    }
+  }
+
+  private void checkReadCategoryOptionComboAccess(
+      Reporter reporter,
+      TrackerDto dto,
+      CategoryOptionCombo categoryOptionCombo,
+      UserDetails user) {
+    if (categoryOptionCombo == null) {
+      return;
+    }
+
+    for (CategoryOption categoryOption : categoryOptionCombo.getCategoryOptions()) {
+      if (!aclService.canDataRead(user, categoryOption)) {
+        reporter.addError(dto, ValidationCode.E1098, user, categoryOption);
+      }
     }
   }
 
