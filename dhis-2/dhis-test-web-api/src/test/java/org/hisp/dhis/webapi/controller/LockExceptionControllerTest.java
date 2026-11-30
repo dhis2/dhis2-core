@@ -32,6 +32,8 @@ package org.hisp.dhis.webapi.controller;
 import static java.lang.String.format;
 import static org.hisp.dhis.http.HttpAssertions.assertStatus;
 import static org.hisp.dhis.test.webapi.Assertions.assertWebMessage;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import org.hisp.dhis.http.HttpStatus;
@@ -90,9 +92,13 @@ class LockExceptionControllerTest extends PostgresControllerIntegrationTestBase 
         GET("/lockExceptions?page=1&pageSize=5&fields=name,period[id,displayName],organisationUnit[id,displayName],dataSet[id,displayName]")
             .content();
     JsonArray lockExceptions = page.get("lockExceptions");
+    assertFalse(lockExceptions.isEmpty());
     for (JsonObject e : lockExceptions) {
-      assertNotNull(e.get("period").get("id").string());
-      assertNotNull(e.get("period").get("displayName").string());
+      String id = e.get("period").get("id").string();
+      String displayName = e.get("period").get("displayName").string();
+      assertNotNull(id);
+      assertNotNull(displayName);
+      assertNotEquals(id, displayName);
     }
   }
 
