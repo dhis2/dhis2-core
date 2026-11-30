@@ -44,6 +44,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Set;
+import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
@@ -336,5 +337,31 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
             testSetup.fromJson("tracker/validations/event-with-orgunit-change-update-data.json"));
 
     assertHasError(importReport, ValidationCode.E1000);
+  }
+
+  @Test
+  void shouldFailToCreateTrackerEventWhenUserCannotReadEnrollmentAttributeOptionCombo()
+      throws IOException {
+    TrackerObjects trackerObjects =
+        testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json");
+    TrackerImportParams params =
+        TrackerImportParams.builder().importStrategy(TrackerImportStrategy.CREATE).build();
+    assertNoErrors(
+        trackerImportService.importTracker(
+            params, TrackerObjects.builder().enrollments(trackerObjects.getEnrollments()).build()));
+    // only category option of the enrollment AOC wpVV2AvPM89; the event uses the default AOC
+    CategoryOption categoryOption = manager.get(CategoryOption.class, "zRXSQ4AQu7I");
+    categoryOption
+        .getSharing()
+        .setPublicAccess(AccessStringHelper.CATEGORY_NO_DATA_SHARING_DEFAULT);
+    manager.update(categoryOption);
+    manager.flush();
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            params, TrackerObjects.builder().events(trackerObjects.getEvents()).build());
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1098);
   }
 }
