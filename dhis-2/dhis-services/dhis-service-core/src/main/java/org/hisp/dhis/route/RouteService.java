@@ -562,8 +562,8 @@ public class RouteService {
     if (responseEntityFlux.hasBody()) {
       responseEntityFlux
           .getBody()
-          .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
           .publishOn(Schedulers.boundedElastic(), 8)
+          .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
           .subscribe(
               dataBuffer -> {
                 try {
