@@ -60,12 +60,15 @@ import org.hisp.dhis.common.EmbeddedObject;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.fieldfiltering.FieldPreset;
 import org.hisp.dhis.hibernate.HibernateProxyUtils;
+import org.hisp.dhis.i18n.I18nFormat;
+import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.node.AbstractNode;
 import org.hisp.dhis.node.Node;
 import org.hisp.dhis.node.NodeTransformer;
 import org.hisp.dhis.node.types.CollectionNode;
 import org.hisp.dhis.node.types.ComplexNode;
 import org.hisp.dhis.node.types.SimpleNode;
+import org.hisp.dhis.period.Period;
 import org.hisp.dhis.period.PeriodType;
 import org.hisp.dhis.preheat.Preheat;
 import org.hisp.dhis.schema.Property;
@@ -115,6 +118,8 @@ public class DefaultFieldFilterService implements FieldFilterService {
 
   private final UserService userService;
 
+  private final I18nFormat i18nFormat;
+
   public DefaultFieldFilterService(
       FieldParser fieldParser,
       SchemaService schemaService,
@@ -122,12 +127,14 @@ public class DefaultFieldFilterService implements FieldFilterService {
       CacheProvider cacheProvider,
       UserGroupService userGroupService,
       UserService userService,
+      I18nManager i18nManager,
       @Autowired(required = false) Set<NodeTransformer> nodeTransformers) {
     this.fieldParser = fieldParser;
     this.schemaService = schemaService;
     this.aclService = aclService;
     this.userService = userService;
     this.userGroupService = userGroupService;
+    this.i18nFormat = i18nManager.getI18nFormat();
     this.nodeTransformers = nodeTransformers == null ? new HashSet<>() : nodeTransformers;
     this.transformerCache = cacheProvider.createPropertyTransformerCache();
   }
@@ -376,6 +383,10 @@ public class DefaultFieldFilterService implements FieldFilterService {
                 + fieldKey
                 + "`, available fields are "
                 + schema.getPropertyMap().keySet());
+        continue;
+      }
+      if (object instanceof Period p && "displayName".equals(fieldKey)) {
+        complexNode.addChild(new SimpleNode(fieldKey, property, i18nFormat.formatPeriod(p)));
         continue;
       }
 
