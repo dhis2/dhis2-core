@@ -1,0 +1,97 @@
+# Copyright (c) 2004-2026, University of Oslo
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+# Redistributions of source code must retain the above copyright notice, this
+# list of conditions and the following disclaimer.
+#
+# Redistributions in binary form must reproduce the above copyright notice,
+# this list of conditions and the following disclaimer in the documentation
+# and/or other materials provided with the distribution.
+# Neither the name of the HISP project nor the names of its contributors may
+# be used to endorse or promote products derived from this software without
+# specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+# ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+# WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+# ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+# (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+# LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+# ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+# SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+#
+---
+name: orgunits_overlapping_polygons
+description: Organisation units with polygons overlapping another organisation unit at the same level
+section: Organisation units
+section_order: 14
+summary_sql: >-
+  WITH polygons AS (
+  SELECT organisationunitid, hierarchylevel, ST_MakeValid(geometry) AS geom
+  FROM organisationunit
+  WHERE ST_GeometryType(geometry) IN ('ST_Polygon','ST_MultiPolygon')),
+  overlapping AS (
+  SELECT a.organisationunitid
+  FROM polygons a
+  INNER JOIN polygons b ON a.hierarchylevel = b.hierarchylevel
+  AND a.organisationunitid <> b.organisationunitid
+  AND a.geom && b.geom
+  WHERE ST_Relate(a.geom, b.geom, '2********')
+  GROUP BY a.organisationunitid)
+  SELECT
+  COUNT(*) as value,
+  100.0 * COUNT(*) / NULLIF((SELECT COUNT(*) FROM polygons), 0) as percent
+  FROM overlapping;
+details_sql: >-
+  WITH polygons AS (
+  SELECT organisationunitid, uid, name, hierarchylevel, ST_MakeValid(geometry) AS geom
+  FROM organisationunit
+  WHERE ST_GeometryType(geometry) IN ('ST_Polygon','ST_MultiPolygon')),
+  pairs AS (
+  SELECT a.uid, a.name, b.uid AS other_uid, b.name AS other_name,
+  ST_Area(CAST(ST_Intersection(a.geom, b.geom) AS geography)) AS overlap_m2,
+  ST_Area(CAST(a.geom AS geography)) AS area_m2
+  FROM polygons a
+  INNER JOIN polygons b ON a.hierarchylevel = b.hierarchylevel
+  AND a.organisationunitid <> b.organisationunitid
+  AND a.geom && b.geom
+  WHERE ST_Relate(a.geom, b.geom, '2********'))
+  SELECT uid, name,
+  string_agg(concat(other_name, ' (', other_uid, '): ',
+  round(CAST(overlap_m2 / 1000000 AS numeric), 3), ' km2, ',
+  round(CAST(100 * overlap_m2 / NULLIF(area_m2, 0) AS numeric), 1), '% of this unit'),
+  '; ' ORDER BY overlap_m2 DESC) as comment
+  FROM pairs
+  GROUP BY uid, name
+  ORDER BY max(overlap_m2) DESC, name;
+details_id_type: organisationUnits
+severity: WARNING
+introduction: |
+  Organisation units at the same level of the hierarchy (for example two districts, or two
+  chiefdoms) should not cover the same ground. When their polygons overlap, any location in the
+  overlap belongs to both units: maps show it twice, and facilities, events or other point data
+  there can be assigned to either one.
+
+  This is not detected by the check for invalid geometry, because each polygon can be valid on
+  its own. Units which only touch along a shared border or at a single point are not counted,
+  and neither are units at different levels (a district and the chiefdoms inside it). Invalid
+  polygons are repaired with ST_MakeValid before they are compared, so an invalid geometry does
+  not hide an overlap.
+
+  The details list, for each organisation unit, the units it overlaps, the overlapping area in
+  square kilometres and the share of the unit that is covered, with the largest overlaps first.
+recommendation: |
+  Look at the largest overlaps first. A unit which is almost entirely covered by another unit
+  at the same level usually points to a problem with the boundaries or the hierarchy itself,
+  for example a unit whose boundary was drawn around its neighbours, or a unit added on top of an
+  older boundary without the older one being cut back. These need a correct boundary source and
+  a decision from whoever maintains the hierarchy.
+
+  Small overlaps along shared borders (a fraction of a percent of the unit) are usually caused by
+  neighbouring boundaries which were digitised or simplified separately. They can be cleaned in a
+  GIS tool (for example by snapping the boundaries to each other or removing overlaps) and the
+  geometry imported again.
