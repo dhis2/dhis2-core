@@ -31,7 +31,7 @@ section: Organisation units
 section_order: 14
 summary_sql: >-
   WITH polygons AS (
-  SELECT organisationunitid, hierarchylevel, ST_MakeValid(geometry) AS geom
+  SELECT organisationunitid, hierarchylevel, ST_CollectionExtract(ST_MakeValid(geometry), 3) AS geom
   FROM organisationunit
   WHERE ST_GeometryType(geometry) IN ('ST_Polygon','ST_MultiPolygon')),
   overlapping AS (
@@ -39,8 +39,8 @@ summary_sql: >-
   FROM polygons a
   INNER JOIN polygons b ON a.hierarchylevel = b.hierarchylevel
   AND a.organisationunitid <> b.organisationunitid
-  AND a.geom && b.geom
-  WHERE ST_Relate(a.geom, b.geom, '2********')
+  WHERE ST_Intersects(a.geom, b.geom)
+  AND NOT ST_Touches(a.geom, b.geom)
   GROUP BY a.organisationunitid)
   SELECT
   COUNT(*) as value,
@@ -48,7 +48,7 @@ summary_sql: >-
   FROM overlapping;
 details_sql: >-
   WITH polygons AS (
-  SELECT organisationunitid, uid, name, hierarchylevel, ST_MakeValid(geometry) AS geom
+  SELECT organisationunitid, uid, name, hierarchylevel, ST_CollectionExtract(ST_MakeValid(geometry), 3) AS geom
   FROM organisationunit
   WHERE ST_GeometryType(geometry) IN ('ST_Polygon','ST_MultiPolygon')),
   pairs AS (
@@ -58,8 +58,8 @@ details_sql: >-
   FROM polygons a
   INNER JOIN polygons b ON a.hierarchylevel = b.hierarchylevel
   AND a.organisationunitid <> b.organisationunitid
-  AND a.geom && b.geom
-  WHERE ST_Relate(a.geom, b.geom, '2********'))
+  WHERE ST_Intersects(a.geom, b.geom)
+  AND NOT ST_Touches(a.geom, b.geom))
   SELECT uid, name,
   string_agg(concat(other_name, ' (', other_uid, '): ',
   round(CAST(overlap_m2 / 1000000 AS numeric), 3), ' km2, ',
@@ -79,7 +79,8 @@ introduction: |
   This is not detected by the check for invalid geometry, because each polygon can be valid on
   its own. Units which only touch along a shared border or at a single point are not counted,
   and neither are units at different levels (a district and the chiefdoms inside it). Invalid
-  polygons are repaired with ST_MakeValid before they are compared, so an invalid geometry does
+  polygons are repaired with ST_MakeValid before they are compared, keeping only their polygon
+  parts, so an invalid geometry does
   not hide an overlap.
 
   The details list, for each organisation unit, the units it overlaps, the overlapping area in
