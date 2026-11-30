@@ -40,7 +40,6 @@ import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.user.UserSessionAware;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
-import org.springframework.web.servlet.ModelAndView;
 
 /**
  * Makes sure the {@link UserSettings} of the current user are held for the request.
@@ -76,12 +75,12 @@ public class UserContextInterceptor implements HandlerInterceptor {
   }
 
   @Override
-  public void postHandle(
+  public void afterCompletion(
       @Nonnull HttpServletRequest request,
       @Nonnull HttpServletResponse response,
       @Nonnull Object handler,
-      ModelAndView modelAndView) {
-    // cleanup: unset for the thread
+      Exception ex) {
+    // cleanup: unset for the thread, also when the handler failed
     ThreadUserSettings.clear();
   }
 }

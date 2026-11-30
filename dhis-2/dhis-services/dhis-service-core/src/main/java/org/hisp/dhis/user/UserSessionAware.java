@@ -56,6 +56,9 @@ public interface UserSessionAware {
    * login on, but they are dropped when any session of the user ends, also when the user has
    * another session.
    *
+   * <p>The current request uses the settings held or loaded here until it ends, also when the held
+   * settings are dropped meanwhile.
+   *
    * @param username of the user that makes a request
    */
   void onSessionRequest(@Nonnull String username);

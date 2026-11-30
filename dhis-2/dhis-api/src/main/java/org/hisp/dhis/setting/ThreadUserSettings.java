@@ -74,6 +74,16 @@ public class ThreadUserSettings {
   }
 
   /**
+   * Sets the current user's settings for the scope of the current request, so that the request
+   * keeps them when the {@link SessionUserSettings} of the user change or are dropped meanwhile.
+   *
+   * @param settings the settings of the user that makes the current request
+   */
+  public static void set(@Nonnull UserSettings settings) {
+    REQUEST_CURRENT_USER_SETTINGS.set(settings);
+  }
+
+  /**
    * Allows to overlay the current user's settings with overrides for the scope of the current
    * request. This does not change the user's setting in the session nor the settings stored in the
    * DB.

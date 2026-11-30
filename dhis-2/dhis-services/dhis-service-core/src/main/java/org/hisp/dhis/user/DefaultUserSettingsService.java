@@ -49,6 +49,7 @@ import org.hisp.dhis.feedback.NotFoundException;
 import org.hisp.dhis.setting.SessionUserSettings;
 import org.hisp.dhis.setting.Settings;
 import org.hisp.dhis.setting.SystemSettingsProvider;
+import org.hisp.dhis.setting.ThreadUserSettings;
 import org.hisp.dhis.setting.UserSettings;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
@@ -78,6 +79,7 @@ public class DefaultUserSettingsService implements UserSettingsService, UserSess
 
   @Override
   @EventListener
+  @IndirectTransactional
   public void onSessionInit(InteractiveAuthenticationSuccessEvent event) {
     Object principal = event.getAuthentication().getPrincipal();
     if (principal instanceof UserDetails user) {
@@ -89,18 +91,23 @@ public class DefaultUserSettingsService implements UserSettingsService, UserSess
   @Override
   @IndirectTransactional
   public void onSessionRequest(@Nonnull String username) {
-    if (SessionUserSettings.get(username).isEmpty()) {
-      holdUserSettings(username);
-    }
+    // a save or the end of a session can drop the held settings while the request runs
+    ThreadUserSettings.set(
+        SessionUserSettings.get(username).orElseGet(() -> holdUserSettings(username)));
   }
 
   /**
    * Loads and holds the settings of a user, unless the held settings change while they are loaded:
    * a save or the end of a session in the meantime is newer than the loaded settings.
+   *
+   * @return the loaded settings, also when they are not held
    */
-  private void holdUserSettings(@Nonnull String username) {
+  @Nonnull
+  private UserSettings holdUserSettings(@Nonnull String username) {
     long version = SessionUserSettings.getVersion(username);
-    SessionUserSettings.putIfUnchanged(username, loadUserSettings(username, true), version);
+    UserSettings settings = loadUserSettings(username, true);
+    SessionUserSettings.putIfUnchanged(username, settings, version);
+    return settings;
   }
 
   @Override

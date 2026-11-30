@@ -56,7 +56,10 @@ public final class SessionUserSettings {
    */
   private record Held(long version, @CheckForNull UserSettings settings) {}
 
-  /** {@link UserSettings} for users with an active session */
+  /**
+   * {@link UserSettings} by username, for every user whose settings were held or cleared since
+   * startup
+   */
   private static final Map<String, Held> SESSION_USER_SETTINGS_BY_USERNAME =
       new ConcurrentHashMap<>();
 

@@ -30,7 +30,9 @@
 package org.hisp.dhis.user;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -39,6 +41,7 @@ import java.util.Map;
 import org.hisp.dhis.setting.SessionUserSettings;
 import org.hisp.dhis.setting.SystemSettings;
 import org.hisp.dhis.setting.SystemSettingsProvider;
+import org.hisp.dhis.setting.ThreadUserSettings;
 import org.hisp.dhis.setting.UserSettings;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +51,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -55,9 +59,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Unit test of how {@link DefaultUserSettingsService} orders a reload of the settings held for a
- * user's sessions with a concurrent save of the user's settings. The interleaving of the two is
- * explicit: the "concurrent" save runs while the reload reads, or between the save's write and its
- * commit.
+ * user's sessions with a concurrent save of the user's settings or end of a session. The
+ * interleaving of the two is explicit: the "concurrent" change runs while the reload reads, or
+ * between the save's write and its commit, or while a request runs.
  *
  * @author Morten Svanæs <msvanaes@dhis2.org>
  */
@@ -84,12 +88,14 @@ class DefaultUserSettingsServiceTest {
     when(transactionTemplate.execute(any()))
         .thenAnswer(call -> call.<TransactionCallback<?>>getArgument(0).doInTransaction(null));
     when(systemSettingsProvider.getCurrentSettings()).thenReturn(SystemSettings.of(Map.of()));
-    when(userStore.getUserByUsername(USERNAME)).thenReturn(new User());
+    lenient().when(userStore.getUserByUsername(USERNAME)).thenReturn(new User());
   }
 
   @AfterEach
   void tearDown() {
     SessionUserSettings.clear(USERNAME);
+    ThreadUserSettings.clear();
+    SecurityContextHolder.clearContext();
   }
 
   @Test
@@ -133,6 +139,34 @@ class DefaultUserSettingsServiceTest {
     assertEquals("fr", getHeldUiLocale());
   }
 
+  @Test
+  void testOnSessionRequest_ClearDuringLoadKeepsLoadedSettingsForRequest() {
+    when(userSettingStore.getAll(USERNAME))
+        .thenAnswer(
+            call -> {
+              // a save commits or a session of the user ends while the request reads
+              SessionUserSettings.clear(USERNAME);
+              return NEW;
+            });
+
+    startRequest();
+
+    assertEquals("fr", getRequestUiLocale());
+    assertNull(getHeldUiLocale(), "a load that started before the clear is not held");
+  }
+
+  @Test
+  void testOnSessionRequest_ClearDuringRequestKeepsSettingsForRequest() {
+    when(userSettingStore.getAll(USERNAME)).thenReturn(NEW);
+    login();
+
+    startRequest();
+    // a save commits or a session of the user ends while the request runs
+    SessionUserSettings.clear(USERNAME);
+
+    assertEquals("fr", getRequestUiLocale());
+  }
+
   /** A login of the user, which (re)loads the settings held for the user's sessions. */
   private void login() {
     UserDetails user = mock(UserDetails.class);
@@ -140,6 +174,16 @@ class DefaultUserSettingsServiceTest {
     service.onSessionInit(
         new InteractiveAuthenticationSuccessEvent(
             new UsernamePasswordAuthenticationToken(user, "", List.of()), getClass()));
+  }
+
+  /** The start of a request of the user, as {@code UserContextInterceptor} does it. */
+  private void startRequest() {
+    UserDetails user = mock(UserDetails.class);
+    lenient().when(user.getUsername()).thenReturn(USERNAME);
+    SecurityContextHolder.getContext()
+        .setAuthentication(new UsernamePasswordAuthenticationToken(user, "", List.of()));
+    ThreadUserSettings.clear();
+    service.onSessionRequest(USERNAME);
   }
 
   /** Ends the transaction that is open in the test as Spring does on commit. */
@@ -156,5 +200,9 @@ class DefaultUserSettingsServiceTest {
         .map(UserSettings::getUserUiLocale)
         .map(Object::toString)
         .orElse(null);
+  }
+
+  private static String getRequestUiLocale() {
+    return UserSettings.getCurrentSettings().getUserUiLocale().toString();
   }
 }
