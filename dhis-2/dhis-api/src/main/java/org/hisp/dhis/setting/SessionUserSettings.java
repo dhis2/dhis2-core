@@ -49,24 +49,57 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SessionUserSettings {
 
+  /**
+   * The {@link UserSettings} held for a user (none when cleared) and the version of the last change
+   * of them. A cleared user keeps the entry, so that a load that started before the clear cannot
+   * hold its outdated result afterwards.
+   */
+  private record Held(long version, @CheckForNull UserSettings settings) {}
+
   /** {@link UserSettings} for users with an active session */
-  private static final Map<String, UserSettings> SESSION_USER_SETTINGS_BY_USERNAME =
+  private static final Map<String, Held> SESSION_USER_SETTINGS_BY_USERNAME =
       new ConcurrentHashMap<>();
 
   public static void clear(@Nonnull String username) {
-    SESSION_USER_SETTINGS_BY_USERNAME.remove(username);
+    put(username, null);
   }
 
   public static void put(@Nonnull String username, @CheckForNull UserSettings settings) {
-    if (settings == null) {
-      clear(username);
-    } else {
-      SESSION_USER_SETTINGS_BY_USERNAME.put(username, settings);
-    }
+    SESSION_USER_SETTINGS_BY_USERNAME.compute(
+        username, (name, held) -> new Held(versionOf(held) + 1, settings));
+  }
+
+  /**
+   * Holds settings that were loaded after {@link #getVersion(String)} returned the given version,
+   * unless the held settings of the user changed since then: such a change (a save or the end of a
+   * session) is newer than the loaded settings.
+   *
+   * @param username of the user the settings belong to
+   * @param settings the settings loaded after the version was read
+   * @param version the version {@link #getVersion(String)} returned before the load
+   */
+  public static void putIfUnchanged(
+      @Nonnull String username, @Nonnull UserSettings settings, long version) {
+    SESSION_USER_SETTINGS_BY_USERNAME.compute(
+        username,
+        (name, held) -> versionOf(held) == version ? new Held(version + 1, settings) : held);
+  }
+
+  /**
+   * @param username of the user
+   * @return the version of the held settings of the user, to pass to {@link #putIfUnchanged(String,
+   *     UserSettings, long)} after the settings are loaded
+   */
+  public static long getVersion(@Nonnull String username) {
+    return versionOf(SESSION_USER_SETTINGS_BY_USERNAME.get(username));
   }
 
   public static Optional<UserSettings> get(@Nonnull String username) {
-    UserSettings settings = SESSION_USER_SETTINGS_BY_USERNAME.get(username);
-    return settings == null ? Optional.empty() : Optional.of(settings);
+    Held held = SESSION_USER_SETTINGS_BY_USERNAME.get(username);
+    return held == null ? Optional.empty() : Optional.ofNullable(held.settings());
+  }
+
+  private static long versionOf(@CheckForNull Held held) {
+    return held == null ? 0 : held.version();
   }
 }

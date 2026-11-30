@@ -51,11 +51,13 @@ import org.hisp.dhis.setting.Settings;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.setting.UserSettings;
 import org.springframework.context.event.EventListener;
-import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
+import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.session.SessionDestroyedEvent;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -76,12 +78,11 @@ public class DefaultUserSettingsService implements UserSettingsService, UserSess
 
   @Override
   @EventListener
-  public void onSessionInit(AuthenticationSuccessEvent event) {
+  public void onSessionInit(InteractiveAuthenticationSuccessEvent event) {
     Object principal = event.getAuthentication().getPrincipal();
     if (principal instanceof UserDetails user) {
-      String username = user.getUsername();
       // always load: settings already held are from an earlier login of the user
-      SessionUserSettings.put(username, loadUserSettings(username, true));
+      holdUserSettings(user.getUsername());
     }
   }
 
@@ -89,8 +90,17 @@ public class DefaultUserSettingsService implements UserSettingsService, UserSess
   @IndirectTransactional
   public void onSessionRequest(@Nonnull String username) {
     if (SessionUserSettings.get(username).isEmpty()) {
-      SessionUserSettings.put(username, loadUserSettings(username, true));
+      holdUserSettings(username);
     }
+  }
+
+  /**
+   * Loads and holds the settings of a user, unless the held settings change while they are loaded:
+   * a save or the end of a session in the meantime is newer than the loaded settings.
+   */
+  private void holdUserSettings(@Nonnull String username) {
+    long version = SessionUserSettings.getVersion(username);
+    SessionUserSettings.putIfUnchanged(username, loadUserSettings(username, true), version);
   }
 
   @Override
@@ -200,9 +210,23 @@ public class DefaultUserSettingsService implements UserSettingsService, UserSess
   }
 
   private void updateSession(String username) {
-    Optional<UserSettings> settings = SessionUserSettings.get(username);
-    if (settings.isPresent()) {
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+      // the change is committed already, the next request of the user loads it
+      SessionUserSettings.clear(username);
+      return;
+    }
+    // the rest of this transaction sees the change
+    if (SessionUserSettings.get(username).isPresent()) {
       SessionUserSettings.put(username, getUserSettingsInternal(username, true));
     }
+    // another session can load the settings before the change commits and hold the old ones, so
+    // drop the held settings when the transaction ends; the next request of the user loads them
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCompletion(int status) {
+            SessionUserSettings.clear(username);
+          }
+        });
   }
 }

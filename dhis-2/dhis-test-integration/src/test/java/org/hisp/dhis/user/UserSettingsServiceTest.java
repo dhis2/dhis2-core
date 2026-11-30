@@ -44,7 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
+import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.session.SessionDestroyedEvent;
@@ -141,7 +141,8 @@ class UserSettingsServiceTest extends PostgresIntegrationTestBase {
 
   private void login() {
     userSessions.onSessionInit(
-        new AuthenticationSuccessEvent(SecurityContextHolder.getContext().getAuthentication()));
+        new InteractiveAuthenticationSuccessEvent(
+            SecurityContextHolder.getContext().getAuthentication(), getClass()));
   }
 
   /** The end of a session of the current user, for example by a logout. */

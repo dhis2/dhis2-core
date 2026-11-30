@@ -40,6 +40,7 @@ import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.setting.UserSettings;
 import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
+import org.hisp.dhis.user.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
+import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.session.HttpSessionDestroyedEvent;
 
@@ -195,20 +197,26 @@ class UserSettingsControllerTest extends H2ControllerIntegrationTestBase {
 
   @Test
   void testSettingsOfOtherUser_Authorized() {
+    User colleague = switchToNewUser("colleague");
     assertStatus(HttpStatus.OK, POST("/userSettings/keyUiLocale?value=de"));
 
     switchToNewUser("useradmin", "F_USER_ADD");
     assertEquals(
         "de",
-        GET("/userSettings?user=admin&useFallback=false")
+        GET("/userSettings?user=colleague&useFallback=false")
             .content()
             .getString("keyUiLocale")
             .string());
-    assertEquals("de", GET("/userSettings/keyUiLocale?user=admin").content("text/plain"));
-
-    assertStatus(HttpStatus.OK, POST("/userSettings/keyUiLocale?user=admin&value=fr"));
     assertEquals(
-        "fr", GET("/userSettings/keyUiLocale?user=admin&useFallback=false").content("text/plain"));
+        "de", GET("/userSettings/keyUiLocale?userId=" + colleague.getUid()).content("text/plain"));
+
+    assertStatus(HttpStatus.OK, POST("/userSettings/keyUiLocale?user=colleague&value=fr"));
+    assertEquals(
+        "fr",
+        GET("/userSettings/keyUiLocale?user=colleague&useFallback=false").content("text/plain"));
+
+    // the user manager lacks authorities the superuser admin has
+    assertEquals(HttpStatus.FORBIDDEN, GET("/userSettings?user=admin").status());
   }
 
   @Test
@@ -216,6 +224,21 @@ class UserSettingsControllerTest extends H2ControllerIntegrationTestBase {
     assertEquals(HttpStatus.NOT_FOUND, GET("/userSettings?user=nobody").status());
     assertEquals(
         HttpStatus.NOT_FOUND, POST("/userSettings/keyUiLocale?user=nobody&value=fr").status());
+  }
+
+  /** Equal authorities do not allow access to another user without the right to manage users. */
+  @ParameterizedTest
+  @ValueSource(strings = {"user=colleague", "userId=%s"})
+  void testSettingsOfUserWithSameAuthorities_Forbidden(String userParam) {
+    User colleague = switchToNewUser("colleague", "F_DATAVALUE_ADD");
+    switchToNewUser("guest", "F_DATAVALUE_ADD");
+    String param = userParam.formatted(colleague.getUid());
+
+    assertEquals(HttpStatus.FORBIDDEN, GET("/userSettings?" + param).status());
+    assertEquals(HttpStatus.FORBIDDEN, GET("/userSettings/keyUiLocale?" + param).status());
+    assertEquals(
+        HttpStatus.FORBIDDEN, POST("/userSettings/keyUiLocale?value=fr&" + param).status());
+    assertEquals(HttpStatus.FORBIDDEN, DELETE("/userSettings/keyUiLocale?" + param).status());
   }
 
   @Test
@@ -226,6 +249,18 @@ class UserSettingsControllerTest extends H2ControllerIntegrationTestBase {
     assertEquals("en", getEffectiveUiLocale(), "settings are stable until the next login");
 
     // settings of the first login are still held, as they are when the user has another session
+    login();
+    assertEquals("fr", getEffectiveUiLocale());
+  }
+
+  @Test
+  void testSystemSettingChangeDoesNotApplyAtRequestAuthentication() {
+    assertEquals("en", getEffectiveUiLocale());
+
+    assertStatus(HttpStatus.OK, POST("/systemSettings/keyUiLocale?value=fr"));
+    authenticateRequest();
+    assertEquals("en", getEffectiveUiLocale(), "settings are stable until the next login");
+
     login();
     assertEquals("fr", getEffectiveUiLocale());
   }
@@ -262,6 +297,16 @@ class UserSettingsControllerTest extends H2ControllerIntegrationTestBase {
 
   /** A login of the current user, which loads the settings held for the user's sessions. */
   private void login() {
+    publisher.publishEvent(
+        new InteractiveAuthenticationSuccessEvent(
+            SecurityContextHolder.getContext().getAuthentication(), getClass()));
+  }
+
+  /**
+   * An authentication of a single request, as for an API token or HTTP basic request: it publishes
+   * an {@link AuthenticationSuccessEvent} for every request of the user.
+   */
+  private void authenticateRequest() {
     publisher.publishEvent(
         new AuthenticationSuccessEvent(SecurityContextHolder.getContext().getAuthentication()));
   }

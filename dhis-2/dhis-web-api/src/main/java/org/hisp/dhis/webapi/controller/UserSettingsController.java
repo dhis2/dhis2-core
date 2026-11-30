@@ -37,7 +37,6 @@ import static org.hisp.dhis.util.ObjectUtils.firstNonNull;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Set;
-import java.util.stream.Collectors;
 import javax.annotation.CheckForNull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.common.OpenApi;
@@ -53,7 +52,6 @@ import org.hisp.dhis.setting.UserSettings;
 import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
-import org.hisp.dhis.user.UserGroup;
 import org.hisp.dhis.user.UserService;
 import org.hisp.dhis.user.UserSettingsService;
 import org.hisp.dhis.webapi.utils.ContextUtils;
@@ -156,8 +154,9 @@ public class UserSettingsController {
 
   /**
    * Tries to find a user based on the username or uid; the username wins when both are supplied. If
-   * none is supplied, currentUser will be returned. If a user is found, it will also make sure the
-   * current user has access to the user.
+   * none is supplied, currentUser will be returned. The current user can always access their own
+   * settings; the settings of another user only with the rights to modify that user (see {@link
+   * UserService#canCurrentUserCanModify}).
    *
    * @param uid the user uid
    * @param username the username
@@ -174,11 +173,9 @@ public class UserSettingsController {
       throw new NotFoundException("User with username " + username + " could not be found.");
     if (user == null) throw new NotFoundException(User.class, uid);
 
-    Set<String> userGroups =
-        user.getGroups().stream().map(UserGroup::getUid).collect(Collectors.toSet());
-
     UserDetails currentUser = getCurrentUserDetails();
-    if (!userService.canAddOrUpdateUser(userGroups) && !currentUser.canModifyUser(user))
+    if (!user.getUid().equals(currentUser.getUid())
+        && !userService.canCurrentUserCanModify(currentUser, user, error -> {}))
       throw new ForbiddenException("You are not authorized to access user: " + user.getUsername());
 
     return user.getUsername();
