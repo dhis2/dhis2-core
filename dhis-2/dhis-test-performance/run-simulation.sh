@@ -48,6 +48,10 @@ show_usage() {
   echo "  CAPTURE_SQL_LOGS      Capture and analyze SQL logs for non-warmup runs"
   echo "                        Set to any non-empty value to enable (default: disabled)"
   echo "                        Analysis requires pgbadger: https://github.com/darold/pgbadger"
+  echo "  CAPTURE_SQL_STATS     Capture per query statistics (pg_stat_statements) of every run"
+  echo "                        into sql-stats.tsv, sql-stats.env and sql-stats-top.md of its report"
+  echo "                        Set to any non-empty value to enable (default: disabled)"
+  echo "                        Compare two runs: scripts/sql-stats.sh compare <baseline> <candidate>"
   echo "  PROF_ARGS             Async-profiler arguments (enables profiling)"
   echo "                        Options: https://github.com/async-profiler/async-profiler/blob/master/docs/ProfilerOptions.md"
   echo "  MVN_ARGS              Additional Maven arguments passed to mvn gatling:test"
@@ -123,6 +127,7 @@ POPULATE_SCRIPT=${POPULATE_SCRIPT:-""}
 REPORT_SUFFIX=${REPORT_SUFFIX:-""}
 CAPTURE_DHIS2_LOGS=${CAPTURE_DHIS2_LOGS:-""}
 CAPTURE_SQL_LOGS=${CAPTURE_SQL_LOGS:-""}
+CAPTURE_SQL_STATS=${CAPTURE_SQL_STATS:-""}
 PROF_ARGS=${PROF_ARGS:=""}
 MVN_ARGS=${MVN_ARGS:-""}
 DHIS_CONF_FILE=${DHIS_CONF_FILE:-"dhis.conf"}
@@ -220,12 +225,16 @@ cleanup() {
 
   # Post-processing that has to be done after all runs complete
   post_process_gatling_logs || echo "Warning: Failed to post-process Gatling logs"
+  summarize_sql_stats
 
   echo ""
   echo "Cleaning up containers..."
   local compose_files=("-f" "docker-compose.yml")
   if [ -n "$PROF_ARGS" ]; then
     compose_files+=("-f" "docker-compose.profile.yml")
+  fi
+  if [ -n "$CAPTURE_SQL_STATS" ]; then
+    compose_files+=("-f" "docker-compose.sql-stats.yml")
   fi
   if [ -n "$COMPOSE_EXTRA_FILE" ]; then
     compose_files+=("-f" "$COMPOSE_EXTRA_FILE")
@@ -258,6 +267,9 @@ get_compose_args() {
   local args=("-f" "docker-compose.yml")
   if [ -n "$PROF_ARGS" ]; then
     args+=("-f" "docker-compose.profile.yml")
+  fi
+  if [ -n "$CAPTURE_SQL_STATS" ]; then
+    args+=("-f" "docker-compose.sql-stats.yml")
   fi
   if [ -n "$COMPOSE_EXTRA_FILE" ]; then
     args+=("-f" "$COMPOSE_EXTRA_FILE")
@@ -867,6 +879,7 @@ generate_metadata() {
     echo "REPORT_SUFFIX=$REPORT_SUFFIX"
     echo "CAPTURE_DHIS2_LOGS=$CAPTURE_DHIS2_LOGS"
     echo "CAPTURE_SQL_LOGS=$CAPTURE_SQL_LOGS"
+    echo "CAPTURE_SQL_STATS=$CAPTURE_SQL_STATS"
     echo "PROF_ARGS=\"$PROF_ARGS\""
     echo "MVN_ARGS=\"$MVN_ARGS\""
     echo ""
@@ -914,6 +927,7 @@ print_output_summary() {
   [ -f "$dir/dhis.log" ]       && files+=("dhis.log|DHIS2 application log")
   [ -f "$dir/pgbadger.html" ]  && files+=("pgbadger.html|SQL analysis")
   [ -f "$dir/resources.env" ]  && files+=("resources.env|Resources used")
+  [ -f "$dir/sql-stats-top.md" ] && files+=("sql-stats-top.md|SQL statistics")
 
   if [ ${#files[@]} -gt 0 ]; then
     for entry in "${files[@]}"; do
@@ -941,6 +955,43 @@ enable_sql_logs() {
   docker compose exec db psql --username=dhis --quiet --command="SELECT pg_rotate_logfile();" > /dev/null
 }
 
+# pg_stat_statements is reset right before each run and saved right after it, so each report has
+# the statistics of its run only. Failures only warn: the statistics are optional, the run is not.
+SQL_STATS_RESET=""
+
+reset_sql_stats() {
+  SQL_STATS_RESET=""
+  if [ -z "$CAPTURE_SQL_STATS" ]; then
+    return 0
+  fi
+  if scripts/sql-stats.sh reset; then
+    SQL_STATS_RESET=true
+  else
+    echo "Warning: Failed to reset SQL statistics, this run gets none"
+  fi
+}
+
+save_sql_stats() {
+  local gatling_dir="$1"
+  if [ -z "$SQL_STATS_RESET" ]; then
+    return 0
+  fi
+  scripts/sql-stats.sh save "$gatling_dir"
+}
+
+summarize_sql_stats() {
+  # Needs simulation.csv, so runs after post_process_gatling_logs
+  if [ -z "$CAPTURE_SQL_STATS" ]; then
+    return 0
+  fi
+  local dir
+  for dir in target/gatling/*/; do
+    if [ -f "$dir/sql-stats.tsv" ] && [ -f "$dir/simulation.csv" ]; then
+      scripts/sql-stats.sh top "$dir" > "$dir/sql-stats-top.md" || echo "Warning: Failed to summarize SQL statistics of $dir"
+    fi
+  done
+}
+
 run_simulation() {
   local warmup_num="${1:-0}"
   local mvn_args="$MVN_ARGS"
@@ -950,6 +1001,7 @@ run_simulation() {
   fi
 
   enable_sql_logs "$warmup_num"
+  reset_sql_stats
   start_profiler
 
   # Read the counters right around mvn, after the profiler starts and before it stops, so they
@@ -980,6 +1032,9 @@ run_simulation() {
 
   # If we found a gatling directory, process it
   if [ -n "$gatling_run_dir" ] && [ -d "$gatling_run_dir" ]; then
+    # Right after the run, before the post-processing below adds idle time
+    save_sql_stats "$gatling_run_dir" || echo "Warning: Failed to save SQL statistics"
+
     # Build suffix from REPORT_SUFFIX and warmup indicator
     local suffix_parts=()
     if [ -n "$REPORT_SUFFIX" ]; then
@@ -1041,6 +1096,10 @@ echo "========================================"
 echo "PHASE: Container Startup"
 echo "========================================"
 start_containers
+
+if [ -n "$CAPTURE_SQL_STATS" ]; then
+  scripts/sql-stats.sh init || echo "Warning: Failed to create the pg_stat_statements extension"
+fi
 
 if [ -n "$POPULATE_SCRIPT" ]; then
   echo ""
