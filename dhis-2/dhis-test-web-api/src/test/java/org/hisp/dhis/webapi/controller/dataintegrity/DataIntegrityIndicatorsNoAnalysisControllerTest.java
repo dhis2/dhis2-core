@@ -61,7 +61,7 @@ class DataIntegrityIndicatorsNoAnalysisControllerTest extends AbstractDataIntegr
     assertStatus(
         HttpStatus.CREATED,
         POST(
-            "/visualizations?skipTranslations=true&skipSharing=true",
+            "/visualizations?skipTranslation=true&skipSharing=true",
             "{'type':'SINGLE_VALUE','columns':[{'dimension':'dx','items':[{'id':'"
                 + indicatorA
                 + "'}]}],'rows':[],'filters':[{'dimension':'ou','items':[{'id':'USER_ORGUNIT'}]}, "
