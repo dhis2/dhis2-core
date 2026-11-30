@@ -80,7 +80,7 @@ public class RouteTest extends ApiTest {
   }
 
   @Test
-  void testRunRouteReturnContentLengthWhenHeadMethodRequest() {
+  void testRunRouteReturnsContentLengthWhenHeadMethodRequest() {
     JsonObject routeJsonObject = new JsonObject();
     routeJsonObject.addProperty("name", "another-route-under-test");
     routeJsonObject.addProperty("url", "http://web:8080/api/schemas");
