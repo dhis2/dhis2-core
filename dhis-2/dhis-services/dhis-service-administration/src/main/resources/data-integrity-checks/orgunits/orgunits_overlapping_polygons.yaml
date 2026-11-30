@@ -41,6 +41,7 @@ summary_sql: >-
   AND a.organisationunitid <> b.organisationunitid
   WHERE ST_Intersects(a.geom, b.geom)
   AND NOT ST_Touches(a.geom, b.geom)
+  AND ST_Area(CAST(ST_Intersection(a.geom, b.geom) AS geography)) >= 1
   GROUP BY a.organisationunitid)
   SELECT
   COUNT(*) as value,
@@ -66,6 +67,7 @@ details_sql: >-
   round(CAST(100 * overlap_m2 / NULLIF(area_m2, 0) AS numeric), 1), '% of this unit'),
   '; ' ORDER BY overlap_m2 DESC) as comment
   FROM pairs
+  WHERE overlap_m2 >= 1
   GROUP BY uid, name
   ORDER BY max(overlap_m2) DESC, name;
 details_id_type: organisationUnits
@@ -78,7 +80,9 @@ introduction: |
 
   This is not detected by the check for invalid geometry, because each polygon can be valid on
   its own. Units which only touch along a shared border or at a single point are not counted,
-  and neither are units at different levels (a district and the chiefdoms inside it). Invalid
+  and neither are units at different levels (a district and the chiefdoms inside it).
+  Overlaps smaller than one square metre are ignored: they come from shared borders whose
+  coordinates differ only by rounding, for example after editing in a GIS tool. Invalid
   polygons are repaired with ST_MakeValid before they are compared, keeping only their polygon
   parts, so an invalid geometry does
   not hide an overlap.

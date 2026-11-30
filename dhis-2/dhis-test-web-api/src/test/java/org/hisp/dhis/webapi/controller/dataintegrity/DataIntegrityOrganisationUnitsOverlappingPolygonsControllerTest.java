@@ -135,6 +135,21 @@ class DataIntegrityOrganisationUnitsOverlappingPolygonsControllerTest
   }
 
   @Test
+  void testOverlapBelowOneSquareMetreIsNotFlagged() {
+    String country = createOrgUnit("Country", null, square(0, 0, 10));
+    createOrgUnit("District A", country, square(0, 0, 1));
+    // the shared border differs by 1e-12 degrees: an overlap of about 0.01 m2,
+    // as left behind by rounding when boundaries are edited in a GIS tool
+    createOrgUnit(
+        "District B",
+        country,
+        "{'type': 'Polygon', 'coordinates': "
+            + "[[[0.999999999999,0],[2,0],[2,1],[0.999999999999,1],[0.999999999999,0]]]}");
+
+    assertHasNoDataIntegrityIssues(DETAILS_ID_TYPE, CHECK, true);
+  }
+
+  @Test
   void testOverlappingPolygonsDivideByZeroRuns() {
     createOrgUnit("Country", null, null);
 
