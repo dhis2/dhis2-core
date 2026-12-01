@@ -160,7 +160,7 @@ To deploy DHIS2 under a different context then root (`/`) configure the context 
 
 DHIS2 should be available at `http://localhost:8080/dhis2`.
 
-The system property `context.path` also works, for example `JAVA_TOOL_OPTIONS: "-Dcontext.path=/dhis2"`.
+The system property `context.path` also works, for example `JAVA_TOOL_OPTIONS: "-Dcontext.path=/dhis2"`. If both are set, `SERVER_SERVLET_CONTEXT_PATH` wins. Don't put quotes around the value of `SERVER_SERVLET_CONTEXT_PATH`, they become part of the path. Quotes inside `JAVA_TOOL_OPTIONS`, as in `-Dcontext.path='/dhis2'`, are fine.
 
 Images of DHIS2 2.43 and earlier are based on the Tomcat image and use `CATALINA_OPTS: "-Dcontext.path='/dhis2'"` instead. Images of 2.44 and later ignore `CATALINA_OPTS` and `JAVA_OPTS`, use `JAVA_TOOL_OPTIONS` for JVM options. See [docker/DOCKERHUB.md](./docker/DOCKERHUB.md) for the other settings.
 

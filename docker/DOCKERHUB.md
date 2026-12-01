@@ -107,6 +107,16 @@ environment variable
 
 DHIS2 should be available at `http://localhost:8080/dhis2`.
 
+In the images of DHIS2 2.44 and later the first of these settings wins:
+
+1. the system property `server.servlet.context.path`
+2. the environment variable `SERVER_SERVLET_CONTEXT_PATH`
+3. the system property `context.path`
+
+Don't put quotes around the value of `SERVER_SERVLET_CONTEXT_PATH`: environment variables are used as
+they are, so `'/dhis2'` copied from `CATALINA_OPTS` becomes the path `/'/dhis2'`. Quotes inside
+`JAVA_TOOL_OPTIONS`, as in `-Dcontext.path='/dhis2'`, are fine, Java removes them.
+
 ## Cookies
 
 The `SameSite` attribute of the session cookie comes from `session.cookie.samesite` in `dhis.conf`
