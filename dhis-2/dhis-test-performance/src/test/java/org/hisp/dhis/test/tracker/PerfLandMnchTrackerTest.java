@@ -101,11 +101,13 @@ import org.slf4j.LoggerFactory;
  * it up: EIR by names and by its unique EPI, ANC by the ANC ID only, which is not unique ({@link
  * TrackerProgram}).
  *
- * <p>The requests are those of {@link TrackerTest}'s export scenario for its tracker program (Child
- * Programme), which has the shape of EIR: a child with a non-repeatable birth stage. The writes are
- * a clerk's in Capture: she records the visit of the person she opened, one event per request, an
- * EIR child's immunization ({@link RecordImmunization}) or an ANC woman's contact, an event per
- * stage ({@link RecordContact}).
+ * <p>The requests are what Capture 107.9 and the android-sdk 1.15.0 send on these screens. The test
+ * started from {@link TrackerTest}'s export of its tracker program (Child Programme), which has the
+ * shape of EIR: a child with a non-repeatable birth stage. Its requests that differ from Capture's
+ * stay as variants, such as "..., all fields" (see below). The writes are a clerk's in Capture: she
+ * records the visit of the person she opened, one event per request, an EIR child's immunization
+ * ({@link RecordImmunization}) or an ANC woman's contact, an event per stage ({@link
+ * RecordContact}).
  *
  * <p>Each iteration goes through the {@link Journey}s of a user, each a task such as searching a
  * child and opening it, grouped by journey and by the screens within it, as Capture shows them:
@@ -197,9 +199,10 @@ public class PerfLandMnchTrackerTest extends Simulation {
   // EIR searched by both names, as it needs two attributes to search, and by its unique EPI.
   //
   // A visit is an Immunization event with the vaccination place "From facility" (option code 9 of
-  // "EIR - Vaccination place"), as dbgen gives 80% of the visits. Its doses stay empty: the rule
-  // "Block answers to previously provided doses" rejects a dose the child got at an earlier visit,
-  // and the doses due depend on each child's history. The next visit is due after the stage's
+  // "EIR - Vaccination place"), as dbgen gives 80% of the visits, and the doses due: dbgen's doses
+  // of the visit's number in WHO's schedule, the child's completed Immunization events so far. A
+  // child past the schedule (6 visits) gets none. Doses of earlier visits would be rejected by the
+  // rule "Block answers to previously provided doses". The next visit is due after the stage's
   // standard interval, 30 days.
   private static final TrackerProgram EIR =
       new TrackerProgram(
@@ -222,7 +225,25 @@ public class PerfLandMnchTrackerTest extends Simulation {
               p95(51, 172, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "Names, like"),
               p95(42, 102, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "Names, eq"),
               p95(29, 151, AndroidClient.JOURNEY, "Search, like")),
-          new Immunization("s53RFfXA75f", "HdzfEcDLnhX", "9", 30));
+          new Immunization(
+              "s53RFfXA75f",
+              "HdzfEcDLnhX",
+              "9",
+              // dbgen's doses of each visit of WHO's schedule (mnch.toml, IMM_EIR.values)
+              List.of(
+                  // BCG, bOPV 0, hepatitis B birth dose
+                  List.of("bpBUOvqy1Jn", "no7SkAxepi7", "qEtgKXZlMLE"),
+                  // bOPV 1, penta 1, PCV 1, rotavirus 1
+                  List.of("CfPM8lsEMzH", "K3TcJM1ySQA", "fmXCCPENnwR", "nIqQYeSwU9E"),
+                  // bOPV 2, penta 2, PCV 2, rotavirus 2
+                  List.of("sDORmAKh32v", "GPOoPDqle3V", "PvHUllrtPiy", "wYg2gOWSyJG"),
+                  // bOPV 3, penta 3, PCV 3, IPV 1
+                  List.of("nQeUfqPjK5o", "pxCZNoqDVJC", "B4eJCy6LFLZ", "Fu83xQ4NKuQ"),
+                  // measles 1, rubella 1
+                  List.of("g8dMiUOTFla", "q7KhhAnm5GA"),
+                  // measles 2
+                  List.of("Bxh1xgIY9nA")),
+              30));
 
   // ANC as its WHO package (1.0.0) sets it up: searchable by the ANC ID and the phone number, not
   // by names. The test searches by the ANC ID, the woman's whole ID for like as for eq, as one ID
@@ -852,10 +873,13 @@ public class PerfLandMnchTrackerTest extends Simulation {
 
   /**
    * An immunization visit is an event of the repeatable {@code stage}, with {@code value} for
-   * {@code dataElement}. The next one is due {@code daysToNext} after it, the stage's standard
-   * interval Capture schedules it with ({@link RecordImmunization}).
+   * {@code dataElement} and, given, the {@code doses} of the visit's number: the n-th visit, after
+   * n completed ones, gives {@code doses.get(n)}, none past them. The next one is due {@code
+   * daysToNext} after it, the stage's standard interval Capture schedules it with ({@link
+   * RecordImmunization}).
    */
-  private record Immunization(String stage, String dataElement, String value, int daysToNext)
+  private record Immunization(
+      String stage, String dataElement, String value, List<List<String>> doses, int daysToNext)
       implements Visit {
     @Override
     public RecordVisit record(
@@ -1454,6 +1478,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
     static final String VISIT = "Visit";
     private static final String SCHEDULED = "visitScheduled";
     private static final String OPTIONS = "visitCategoryOptions";
+    private static final String DOSES = "visitDoses";
 
     /**
      * The visit of the person opened under {@code key} by {@link OpenTrackedEntity}, with the
@@ -1486,7 +1511,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
 
     @Override
     public List<String> keys() {
-      return List.of(SCHEDULED, OPTIONS);
+      return List.of(SCHEDULED, OPTIONS, DOSES);
     }
 
     @Override
@@ -1512,9 +1537,21 @@ public class PerfLandMnchTrackerTest extends Simulation {
                               scheduleNext.post(this::scheduleNextBody).check(saved("created")))));
     }
 
-    /** Saves the scheduled event of the visit's stage, if any, and the project of the events. */
+    /**
+     * Saves the scheduled event of the visit's stage, if any, the project of the events, and the
+     * doses of the visit's number.
+     */
     private Session findScheduled(Session session) {
       List<Map<String, Object>> events = session.getList(key + "Events");
+      int number =
+          (int)
+              events.stream()
+                  .filter(
+                      event ->
+                          "COMPLETED".equals(event.get("status"))
+                              && visit.stage().equals(event.get("programStage")))
+                  .count();
+      List<String> doses = number < visit.doses().size() ? visit.doses().get(number) : List.of();
       Optional<Map<String, Object>> scheduled =
           events.stream()
               .filter(
@@ -1523,12 +1560,14 @@ public class PerfLandMnchTrackerTest extends Simulation {
                           && visit.stage().equals(event.get("programStage")))
               .findFirst();
       Session withOptions =
-          session.set(
-              OPTIONS,
-              scheduled
-                  .or(() -> events.stream().max(Comparator.comparing(RecordImmunization::date)))
-                  .orElseThrow()
-                  .get("attributeCategoryOptions"));
+          session
+              .set(DOSES, doses)
+              .set(
+                  OPTIONS,
+                  scheduled
+                      .or(() -> events.stream().max(Comparator.comparing(RecordImmunization::date)))
+                      .orElseThrow()
+                      .get("attributeCategoryOptions"));
       return scheduled.map(event -> withOptions.set(SCHEDULED, event)).orElse(withOptions);
     }
 
@@ -1543,22 +1582,33 @@ public class PerfLandMnchTrackerTest extends Simulation {
       Map<String, Object> event = event(session, (String) scheduled.get("event"), "COMPLETED");
       event.put("scheduledAt", String.valueOf(scheduled.get("scheduledAt")).substring(0, 10));
       event.put("occurredAt", LocalDate.now().toString());
+      Map<String, String> values = values(session);
       event.put(
           "dataValues",
           dataElements.stream()
-              .map(
-                  dataElement ->
-                      dataValue(
-                          dataElement,
-                          dataElement.equals(visit.dataElement()) ? visit.value() : null))
+              .map(dataElement -> dataValue(dataElement, values.get(dataElement)))
               .toList());
       return events(event);
+    }
+
+    /** The visit's values: the place and its doses given. */
+    private Map<String, String> values(Session session) {
+      Map<String, String> values = new LinkedHashMap<>();
+      values.put(visit.dataElement(), visit.value());
+      for (String dose : session.<String>getList(DOSES)) {
+        values.put(dose, "true");
+      }
+      return values;
     }
 
     private String addCompletedBody(Session session) {
       Map<String, Object> event = event(session, uid(), "COMPLETED");
       event.put("occurredAt", LocalDate.now().toString());
-      event.put("dataValues", List.of(dataValue(visit.dataElement(), visit.value())));
+      event.put(
+          "dataValues",
+          values(session).entrySet().stream()
+              .map(value -> dataValue(value.getKey(), value.getValue()))
+              .toList());
       return events(event);
     }
 
