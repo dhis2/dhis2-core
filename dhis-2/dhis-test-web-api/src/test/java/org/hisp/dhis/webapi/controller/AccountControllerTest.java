@@ -202,6 +202,23 @@ class AccountControllerTest extends PostgresControllerIntegrationTestBase {
     assertFalse(userService.userNonExpired(updated));
   }
 
+  @Test
+  void testUpdatePassword_WrongOldPasswordDoesNotRevealEmailRecovery() {
+    User user = createExpiredUser("expiredwrong");
+    user.setVerifiedEmail(user.getEmail());
+    userService.updateUser(user);
+    enableEmailRecovery("http://localhost:8080");
+    clearSecurityContext();
+
+    assertMessage(
+        "status",
+        "NON_MATCHING_PASSWORD",
+        "Old password is wrong, please correct and try again.",
+        POST("/account/password?username=expiredwrong&oldPassword=WR0ng_pw_9!&password="
+                + NEW_PASSWORD)
+            .content(HttpStatus.BAD_REQUEST));
+  }
+
   static Stream<Arguments> expiredOldPasswordPathCases() {
     return Stream.of(
         arguments("no email", null, false, "http://localhost:8080"),

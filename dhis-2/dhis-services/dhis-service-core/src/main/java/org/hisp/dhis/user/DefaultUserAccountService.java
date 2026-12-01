@@ -33,6 +33,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Objects;
 import javax.annotation.CheckForNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -223,7 +224,24 @@ public class DefaultUserAccountService implements UserAccountService {
     }
     // validateRestore: valid email, not external auth, and email sender configured
     // (host/user/password).
-    return userService.validateRestore(user) == null;
+    if (userService.validateRestore(user) != null) {
+      return false;
+    }
+    // The login app sends the typed username to forgotPassword. Only steer to email recovery when
+    // that lookup finds this account again: an email-shaped username is looked up by email only,
+    // which finds no one when the address is shared or is not this user's.
+    User recoveryUser = findUserByEmailOrUsername(user.getUsername());
+    return recoveryUser != null && Objects.equals(recoveryUser.getUid(), user.getUid());
+  }
+
+  @Override
+  @CheckForNull
+  @Transactional(readOnly = true)
+  public User findUserByEmailOrUsername(String emailOrUsername) {
+    if (ValidationUtils.emailIsValid(emailOrUsername)) {
+      return userService.getUserByEmail(emailOrUsername);
+    }
+    return userService.getUserByUsername(emailOrUsername);
   }
 
   /** Rejects a new password that is equal to the username or fails the password policy. */

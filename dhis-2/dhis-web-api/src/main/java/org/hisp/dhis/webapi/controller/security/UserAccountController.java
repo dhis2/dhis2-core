@@ -50,7 +50,6 @@ import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.feedback.HiddenNotFoundException;
 import org.hisp.dhis.setting.SystemSettings;
-import org.hisp.dhis.system.util.ValidationUtils;
 import org.hisp.dhis.user.CredentialsInfo;
 import org.hisp.dhis.user.PasswordValidationResult;
 import org.hisp.dhis.user.PasswordValidationService;
@@ -230,13 +229,7 @@ public class UserAccountController {
   }
 
   private User getUser(String emailOrUsername) throws HiddenNotFoundException {
-    User user;
-
-    if (ValidationUtils.emailIsValid(emailOrUsername)) {
-      user = userService.getUserByEmail(emailOrUsername);
-    } else {
-      user = userService.getUserByUsername(emailOrUsername);
-    }
+    User user = userAccountService.findUserByEmailOrUsername(emailOrUsername);
     if (user == null) {
       throw new HiddenNotFoundException("User does not exist: " + emailOrUsername);
     }
