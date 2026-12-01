@@ -462,16 +462,18 @@ public class AccountController {
       return ResponseEntity.badRequest().cacheControl(noStore()).body(result);
     }
 
-    if (userAccountService.canUseEmailPasswordRecovery(user)) {
-      result.put("status", "EMAIL_RECOVERY_REQUIRED");
-      result.put("message", "Password must be reset using email recovery for this account");
+    if (!passwordManager.matches(oldPassword, user.getPassword())) {
+      result.put("status", "NON_MATCHING_PASSWORD");
+      result.put("message", "Old password is wrong, please correct and try again.");
 
       return ResponseEntity.badRequest().cacheControl(noStore()).body(result);
     }
 
-    if (!passwordManager.matches(oldPassword, user.getPassword())) {
-      result.put("status", "NON_MATCHING_PASSWORD");
-      result.put("message", "Old password is wrong, please correct and try again.");
+    // Checked after the old password, so the answer does not reveal to a caller without the
+    // password whether email recovery applies to the account.
+    if (userAccountService.canUseEmailPasswordRecovery(user)) {
+      result.put("status", "EMAIL_RECOVERY_REQUIRED");
+      result.put("message", "Password must be reset using email recovery for this account");
 
       return ResponseEntity.badRequest().cacheControl(noStore()).body(result);
     }

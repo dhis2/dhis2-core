@@ -319,6 +319,71 @@ class AuthenticationControllerTest extends DhisAuthenticationApiTest {
     assertNull(loginResponse.getRedirectUrl());
   }
 
+  static Stream<Arguments> expiredPasswordRecoveryPathCases() {
+    String shared = "shared@recovery.org";
+    return Stream.of(
+        arguments("plain username, shared email", "plainuser", shared, true, true),
+        arguments("username equal to shared email", shared, shared, true, false),
+        arguments(
+            "email-shaped username, other email",
+            "alice.work@recovery.org",
+            "alice@recovery.org",
+            false,
+            false),
+        arguments(
+            "email-shaped username equal to unique email",
+            "alice@recovery.org",
+            "alice@recovery.org",
+            false,
+            true));
+  }
+
+  /**
+   * Login may only answer {@code PASSWORD_EXPIRED_EMAIL_RECOVERY} when {@code forgotPassword},
+   * which the login app calls with the typed username, finds this account again. The other half,
+   * that the user then keeps one working self-service path, is covered in {@code
+   * UserAccountControllerTest}.
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("expiredPasswordRecoveryPathCases")
+  void testExpiredPasswordLoginStatusFollowsRecoveryLookup(
+      String description,
+      String username,
+      String email,
+      boolean emailSharedWithOtherUser,
+      boolean expectEmailRecovery) {
+    String password = "Str0ng_old_1!";
+    systemSettingManager.saveSystemSetting(SettingKey.CREDENTIALS_EXPIRES, 1);
+    systemSettingManager.saveSystemSetting(SettingKey.ACCOUNT_RECOVERY, true);
+    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_HOST_NAME, "mail.example.com");
+    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_USERNAME, "noreply");
+    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_PASSWORD, "secret");
+    configurationProvider.getProperties().put(SERVER_BASE_URL.getKey(), "http://localhost:8080");
+
+    User user = createUserWithAuth(username);
+    userService.encodeAndSetPassword(user, password);
+    user.setEmail(email);
+    Calendar calendar = Calendar.getInstance();
+    calendar.add(Calendar.MONTH, -2);
+    user.setPasswordLastUpdated(calendar.getTime());
+    userService.updateUser(user);
+    if (emailSharedWithOtherUser) {
+      User other = createUserWithAuth("sharedmailuser");
+      other.setEmail(email);
+      userService.updateUser(other);
+    }
+    clearSecurityContext();
+
+    JsonLoginResponse loginResponse =
+        POST("/auth/login", "{'username':'%s','password':'%s'}".formatted(username, password))
+            .content(HttpStatus.OK)
+            .as(JsonLoginResponse.class);
+
+    assertEquals(
+        expectEmailRecovery ? "PASSWORD_EXPIRED_EMAIL_RECOVERY" : "PASSWORD_EXPIRED",
+        loginResponse.getLoginStatus());
+  }
+
   @Test
   void testLoginWithAccountExpiredUser() {
     User admin = userService.getUserByUsername("admin");
