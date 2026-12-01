@@ -88,6 +88,9 @@ import org.springframework.beans.factory.annotation.Autowired;
  */
 class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
 
+  private static final String NO_READ_ACCESS_TO_CATEGORY_OPTION =
+      "User has no read access to category option: ";
+
   @Autowired private TrackerAccessManager trackerAccessManager;
 
   @Autowired private TrackerOwnershipManager trackerOwnershipManager;
