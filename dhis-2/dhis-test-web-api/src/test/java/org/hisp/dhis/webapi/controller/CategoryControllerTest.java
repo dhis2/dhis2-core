@@ -444,6 +444,89 @@ class CategoryControllerTest extends H2ControllerIntegrationTestBase {
         setup.newHiddenOptionId(), errorReports.getObject(0).getString("message").string());
   }
 
+  @Test
+  @DisplayName(
+      "A metadata import of an existing Category and CategoryOptions removes the CategoryOption left out of the Category")
+  void importCategoryWithRemovedCategoryOptionTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+    List<String> optionIds = setup.existingOptionIds();
+    List<String> optionNames = List.of("readA1", "readA2", "hiddenB1", "hiddenB2");
+
+    assertStatus(
+        HttpStatus.OK,
+        POST(
+            "/metadata",
+            metadataWithCategory(
+                setup.categoryId(),
+                optionIds,
+                optionNames,
+                List.of(optionIds.get(0), optionIds.get(2), optionIds.get(3)))));
+
+    assertEquals(
+        Set.of("readA1", "hiddenB1", "hiddenB2"),
+        getCategoryOptionNames(setup.categoryId()),
+        "the category option left out of the category is removed");
+  }
+
+  @Test
+  @DisplayName(
+      "A user can import an existing Category without a readable CategoryOption, keeping the CategoryOptions they have no READ access to")
+  void importCategoryWithRemovedCategoryOptionWithoutAccessToExistingOptionsTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+    List<String> optionIds = setup.existingOptionIds();
+
+    switchToNewUser(setup.user());
+    assertStatus(
+        HttpStatus.OK,
+        POST(
+            "/metadata",
+            metadataWithCategory(
+                setup.categoryId(),
+                optionIds.subList(0, 2),
+                List.of("readA1", "readA2"),
+                List.of(optionIds.get(0), optionIds.get(2), optionIds.get(3)))));
+
+    switchToAdminUser();
+    assertEquals(
+        Set.of("readA1", "hiddenB1", "hiddenB2"),
+        getCategoryOptionNames(setup.categoryId()),
+        "the readable option left out is removed and the unreadable options are kept");
+  }
+
+  /**
+   * @param optionIds the CategoryOptions in the payload
+   * @param optionNames the names of the CategoryOptions in the payload, in the same order
+   * @param categoryOptionIds the CategoryOptions of the Category in the payload
+   * @return a metadata payload with the given CategoryOptions and the Category
+   */
+  private static String metadataWithCategory(
+      String categoryId,
+      List<String> optionIds,
+      List<String> optionNames,
+      List<String> categoryOptionIds) {
+    String options =
+        IntStream.range(0, optionIds.size())
+            .mapToObj(
+                i ->
+                    "{'id':'%s','name':'%2$s','shortName':'%2$s'}"
+                        .formatted(optionIds.get(i), optionNames.get(i)))
+            .collect(Collectors.joining(","));
+    String categoryOptions =
+        categoryOptionIds.stream().map("{'id':'%s'}"::formatted).collect(Collectors.joining(","));
+    return """
+        {
+          'categoryOptions': [%s],
+          'categories': [{
+            'id': '%s',
+            'name': 'SharedCategory',
+            'shortName': 'SharedCategory',
+            'dataDimensionType': 'DISAGGREGATION',
+            'categoryOptions': [%s]
+          }]
+        }"""
+        .formatted(options, categoryId, categoryOptions);
+  }
+
   private record CategorySharingSetup(
       User user,
       String categoryId,
