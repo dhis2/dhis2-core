@@ -341,10 +341,9 @@ public class PerfLandMnchTrackerTest extends Simulation {
           // 32 clerks: about 1.3 requests in flight on the perf runner, 4 kept it idle 87% of the
           // time (0.13 in flight). 48 users still ran without errors and with the same medians.
           // 600 s: split between the programs, 180 s gave 77 EIR visits per run, where a p95 is
-          // the 4th slowest sample and lies anywhere from p88 to p100 by chance alone. 600 s
-          // should give about 240 per EIR request and, estimated from ANC's longer iterations, 190
-          // per ANC stage of a contact: a p95 within p92 to p98, as smoke's 240. Every other
-          // request gains the same.
+          // the 4th slowest sample and lies anywhere from p88 to p100 by chance alone. 600 s gave
+          // 267 per EIR visit request and 217 to 221 per ANC stage of a contact on the runner, a
+          // p95 within about p92 to p98, as smoke's 240. Every other request gains the same.
           case LOAD -> new ProfileDefaults(32, 1, 15, 600, 1, 0.5);
           case CAPACITY -> new ProfileDefaults(8, 1, 10, 30, 4, 0.5);
         };
