@@ -44,10 +44,12 @@ public class NoOpLeaderManager implements LeaderManager {
 
   private final String nodeUuid;
   private final String nodeId;
+  private final boolean clustered;
 
   public NoOpLeaderManager(DhisConfigurationProvider dhisConfigurationProvider) {
     this.nodeId = dhisConfigurationProvider.getProperty(ConfigurationKey.NODE_ID);
     this.nodeUuid = UUID.randomUUID().toString();
+    this.clustered = dhisConfigurationProvider.isClusterEnabled();
     log.info(
         "Initialized NoOp leader manager with node UUID: '{}' and node ID: '{}'", nodeUuid, nodeId);
   }
@@ -69,7 +71,7 @@ public class NoOpLeaderManager implements LeaderManager {
 
   @Override
   public boolean isClustered() {
-    return false;
+    return clustered;
   }
 
   @Override

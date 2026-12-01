@@ -703,6 +703,7 @@ public class HibernateJobConfigurationStore
             else schedulingtype end
         where jobstatus = 'RUNNING'
         and (not :clustered or (:node is not null and nodeid = :node))
+        and now() > lastalive + interval '1 minute'
       """;
     return runWriteInStatelessSession(
         q ->
