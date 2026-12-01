@@ -27,20 +27,32 @@
  */
 package org.hisp.dhis.webapi.controller;
 
+import static org.hisp.dhis.external.conf.ConfigurationKey.SERVER_BASE_URL;
 import static org.hisp.dhis.utils.Assertions.assertContainsOnly;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import java.util.Calendar;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.hisp.dhis.jsontree.JsonList;
 import org.hisp.dhis.jsontree.JsonMixed;
 import org.hisp.dhis.jsontree.JsonObject;
+import org.hisp.dhis.security.PasswordManager;
 import org.hisp.dhis.setting.SettingKey;
 import org.hisp.dhis.setting.SystemSettingManager;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.web.HttpStatus;
 import org.hisp.dhis.webapi.DhisControllerIntegrationTest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -49,7 +61,35 @@ import org.springframework.beans.factory.annotation.Autowired;
  * @author Jan Bernitt
  */
 class AccountControllerTest extends DhisControllerIntegrationTest {
+  private static final String OLD_PASSWORD = "Str0ng_old_1!";
+  private static final String NEW_PASSWORD = "Str0ng_new_1!";
+
   @Autowired private SystemSettingManager systemSettingManager;
+  @Autowired private PasswordManager passwordManager;
+
+  private String originalServerBaseUrl;
+
+  @BeforeEach
+  void rememberServerBaseUrl() {
+    originalServerBaseUrl =
+        dhisConfigurationProvider.getProperties().getProperty(SERVER_BASE_URL.getKey());
+  }
+
+  @AfterEach
+  void afterEach() {
+    systemSettingManager.saveSystemSetting(SettingKey.CREDENTIALS_EXPIRES, 0);
+    systemSettingManager.saveSystemSetting(SettingKey.ACCOUNT_RECOVERY, false);
+    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_HOST_NAME, "");
+    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_USERNAME, "");
+    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_PASSWORD, "");
+    if (originalServerBaseUrl == null) {
+      dhisConfigurationProvider.getProperties().remove(SERVER_BASE_URL.getKey());
+    } else {
+      dhisConfigurationProvider
+          .getProperties()
+          .put(SERVER_BASE_URL.getKey(), originalServerBaseUrl);
+    }
+  }
 
   @Test
   void testRecoverAccount_NotEnabled() {
@@ -127,6 +167,49 @@ class AccountControllerTest extends DhisControllerIntegrationTest {
         "Account is not expired, redirecting to login.",
         POST("/account/password?username=admin&oldPassword=xyz&password=abc")
             .content(HttpStatus.BAD_REQUEST));
+  }
+
+  @Test
+  void testUpdatePassword_ExpiredEmailRecoveryRequired() {
+    User user = createExpiredUser("expiredmail");
+    enableEmailRecovery("http://localhost:8080");
+    clearSecurityContext();
+
+    assertMessage(
+        "status",
+        "EMAIL_RECOVERY_REQUIRED",
+        "Password must be reset using email recovery for this account",
+        POST(updatePasswordUrl(user.getUsername())).content(HttpStatus.BAD_REQUEST));
+
+    User updated = userService.getUserByUsername(user.getUsername());
+    assertTrue(passwordManager.matches(OLD_PASSWORD, updated.getPassword()));
+    assertFalse(userService.userNonExpired(updated));
+  }
+
+  static Stream<Arguments> expiredOldPasswordPathCases() {
+    return Stream.of(
+        arguments("no email", null, "http://localhost:8080"),
+        arguments("server base URL unset", "expiredold@dhis2.org", ""));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("expiredOldPasswordPathCases")
+  void testUpdatePassword_ExpiredOldPasswordPathOk(
+      String description, String email, String serverBaseUrl) {
+    User user = createExpiredUser("expiredold");
+    user.setEmail(email);
+    userService.updateUser(user);
+    enableEmailRecovery(serverBaseUrl);
+    clearSecurityContext();
+
+    assertMessage(
+        "status",
+        "OK",
+        "Account was updated.",
+        POST(updatePasswordUrl(user.getUsername())).content(HttpStatus.OK));
+
+    User updated = userService.getUserByUsername(user.getUsername());
+    assertTrue(passwordManager.matches(NEW_PASSWORD, updated.getPassword()));
   }
 
   @Test
@@ -213,6 +296,32 @@ class AccountControllerTest extends DhisControllerIntegrationTest {
     JsonMixed response = GET("/account/linkedAccounts").content(HttpStatus.OK);
     JsonList<JsonObject> users = response.getList("users", JsonObject.class);
     assertEquals(4, users.size());
+  }
+
+  private User createExpiredUser(String username) {
+    systemSettingManager.saveSystemSetting(SettingKey.CREDENTIALS_EXPIRES, 1);
+
+    User user = createUserWithAuth(username);
+    userService.encodeAndSetPassword(user, OLD_PASSWORD);
+    Calendar calendar = Calendar.getInstance();
+    calendar.add(Calendar.MONTH, -2);
+    user.setPasswordLastUpdated(calendar.getTime());
+    userService.updateUser(user);
+    return user;
+  }
+
+  /** Recovery and SMTP settings with which a reset mail could be sent (given base URL). */
+  private void enableEmailRecovery(String serverBaseUrl) {
+    systemSettingManager.saveSystemSetting(SettingKey.ACCOUNT_RECOVERY, true);
+    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_HOST_NAME, "mail.example.com");
+    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_USERNAME, "noreply");
+    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_PASSWORD, "secret");
+    dhisConfigurationProvider.getProperties().put(SERVER_BASE_URL.getKey(), serverBaseUrl);
+  }
+
+  private static String updatePasswordUrl(String username) {
+    return "/account/password?username=%s&oldPassword=%s&password=%s"
+        .formatted(username, OLD_PASSWORD, NEW_PASSWORD);
   }
 
   private static void assertMessage(String key, String value, String message, JsonMixed response) {
