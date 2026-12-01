@@ -180,8 +180,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>The journeys are built for a {@link TrackerProgram}, {@link #EIR} or {@link #ANC}, with its
  * UIDs: the values of {@code children.csv} belong to EIR's attributes, those of {@code women.csv}
- * to ANC's. The profiles' injections and parameters are those of {@link TrackerTest}, except who
- * the virtual users are.
+ * to ANC's. The profiles' injections are those of {@link TrackerTest}, with its parameters but who
+ * the virtual users are and load's 600 s, for the samples of a p95 per request.
  */
 public class PerfLandMnchTrackerTest extends Simulation {
   private static final Logger logger = LoggerFactory.getLogger(PerfLandMnchTrackerTest.class);
@@ -339,9 +339,12 @@ public class PerfLandMnchTrackerTest extends Simulation {
           // slowest samples, so one slow sample moves it less than with 30. One program per run.
           case SMOKE -> new ProfileDefaults(1, 60, 1, 1, 1, 0);
           // 32 clerks: about 1.3 requests in flight on the perf runner, 4 kept it idle 87% of the
-          // time (0.13 in flight), and a p95 rests on about 225 samples instead of 28. 48 users
-          // still ran without errors and with the same medians.
-          case LOAD -> new ProfileDefaults(32, 1, 15, 180, 1, 0.5);
+          // time (0.13 in flight). 48 users still ran without errors and with the same medians.
+          // 600 s: split between the programs, 180 s gave 77 EIR visits per run, where a p95 is
+          // the 4th slowest sample and lies anywhere from p88 to p100 by chance alone. 600 s
+          // gives about 240 per EIR request and 190 per ANC stage of a contact, a p95 within p92
+          // to p98, as smoke's 240; every other request gains the same.
+          case LOAD -> new ProfileDefaults(32, 1, 15, 600, 1, 0.5);
           case CAPACITY -> new ProfileDefaults(8, 1, 10, 30, 4, 0.5);
         };
     this.concurrentUsers = Integer.getInteger("concurrentUsers", defaults.concurrentUsers());
@@ -492,7 +495,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
     if (this.profile == Profile.CAPACITY) {
       requireStepsOf(program, users);
     }
-    // Bands only in smoke, 60 iterations each. Load's clerks run about 8 iterations each, too
+    // Bands only in smoke, 60 iterations each. Load's clerks run about 15 iterations each, too
     // few for a p95 per band unless a run has many clerks in each.
     Band facility = this.profile == Profile.SMOKE ? Band.FACILITY : Band.NONE;
     List<Journey> journeys = journeys(program, facility, visitDataElements(program, clerks));
