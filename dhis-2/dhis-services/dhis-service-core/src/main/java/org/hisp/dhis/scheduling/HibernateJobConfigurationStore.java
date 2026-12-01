@@ -702,7 +702,7 @@ public class HibernateJobConfigurationStore
             when queueposition is not null then 'CRON'
             else schedulingtype end
         where jobstatus = 'RUNNING'
-        and not :clustered or (:node is not null and nodeid = :node)
+        and (not :clustered or (:node is not null and nodeid = :node))
       """;
     return runWriteInStatelessSession(
         q ->
