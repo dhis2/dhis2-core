@@ -33,12 +33,14 @@ import static java.util.Collections.emptyList;
 import static org.hisp.dhis.dxf2.metadata.objectbundle.validation.ValidationUtils.joinObjects;
 import static org.hisp.dhis.schema.DefaultSchemaService.safeInvoke;
 
+import com.google.common.base.Suppliers;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.common.EmbeddedObject;
 import org.hisp.dhis.common.IdentifiableObject;
@@ -234,8 +236,8 @@ public class ReferencesCheck implements ValidationCheck {
     }
 
     boolean isShareable = ctx.getAclService().isShareable(refObjects.iterator().next());
-    Set<String> persistedRefUids =
-        isShareable ? getPersistedReferenceUids(persistedObject, property) : Set.of();
+    Supplier<Set<String>> persistedRefUids =
+        Suppliers.memoize(() -> getPersistedReferenceUids(persistedObject, property));
 
     for (IdentifiableObject refObject : refObjects) {
       if (bundle.getPreheat().isDefault(refObject)) continue;
@@ -249,7 +251,7 @@ public class ReferencesCheck implements ValidationCheck {
       } else if (refObject != null
           && isShareable
           && !ctx.getAclService().canRead(bundle.getUserDetails(), ref)
-          && !persistedRefUids.contains(ref.getUid())) {
+          && !persistedRefUids.get().contains(ref.getUid())) {
         preheatErrorReports.add(
             createError(
                 bundle.getPreheatIdentifier(), ErrorCode.E5008, object, refObject, property));
