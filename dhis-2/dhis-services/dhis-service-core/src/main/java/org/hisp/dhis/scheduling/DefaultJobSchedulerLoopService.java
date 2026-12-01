@@ -111,12 +111,12 @@ public class DefaultJobSchedulerLoopService implements JobSchedulerLoopService {
     String fileName = "scheduler.node.uuid";
     // try to restore ID from file
     try {
-      File file = locationManager.getFileForReading(fileName);
+      File file = locationManager.getFileForWriting(fileName);
       if (file.exists()) {
         schedulerNodeId = UUID.fromString(Files.readString(file.toPath()));
       }
     } catch (Exception ex) {
-      log.error("Cannot read scheduler node ID file", ex);
+      log.warn("Cannot read scheduler node ID file", ex);
     }
     if (schedulerNodeId == null) schedulerNodeId = UUID.randomUUID();
     // update the file with the potentially changed ID
@@ -124,7 +124,7 @@ public class DefaultJobSchedulerLoopService implements JobSchedulerLoopService {
       File file = locationManager.getFileForWriting(fileName);
       Files.writeString(file.toPath(), schedulerNodeId.toString());
     } catch (Exception ex) {
-      log.error("Cannot write scheduler node ID file", ex);
+      log.warn("Cannot write scheduler node ID file", ex);
     }
   }
 
