@@ -1179,7 +1179,7 @@ class EventQueryValidatorTest extends TestBase {
             .addDimension(stageDimension(psA, category.getUid(), DimensionType.CATEGORY))
             .build();
 
-    assertValidationError(ErrorCode.E7271, params);
+    assertValidationError(ErrorCode.E7272, params);
   }
 
   @Test

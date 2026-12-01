@@ -321,7 +321,7 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
       if (dim.getDimensionType() == DimensionType.CATEGORY
           && dim.getProgramStage() != null
           && enrollmentQuery) {
-        return new ErrorMessage(ErrorCode.E7271, dim.getDimensionName());
+        return new ErrorMessage(ErrorCode.E7272, dim.getDimensionName());
       }
 
       if (dim.getDimensionType() == DimensionType.CATEGORY_OPTION_GROUP_SET && enrollmentQuery) {

@@ -137,13 +137,13 @@
       <artifactId>dhis-support-system</artifactId>
       <scope>compile</scope>
     </dependency>
+
+    <!-- Test -->
     <dependency>
       <groupId>com.google.code.findbugs</groupId>
       <artifactId>jsr305</artifactId>
       <scope>test</scope>
     </dependency>
-
-    <!-- Test -->
     <dependency>
       <groupId>org.opentest4j</groupId>
       <artifactId>opentest4j</artifactId>
