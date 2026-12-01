@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.webapi.controller;
 
+import static org.hisp.dhis.external.conf.ConfigurationKey.SERVER_BASE_URL;
 import static org.hisp.dhis.http.HttpAssertions.assertStatus;
 import static org.hisp.dhis.test.utils.Assertions.assertContainsOnly;
 import static org.hisp.dhis.test.webapi.Assertions.assertWebMessage;
@@ -36,20 +37,29 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import java.util.Calendar;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonList;
 import org.hisp.dhis.jsontree.JsonMixed;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.message.MessageSender;
 import org.hisp.dhis.outboundmessage.OutboundMessage;
+import org.hisp.dhis.security.PasswordManager;
 import org.hisp.dhis.setting.SystemSettingsService;
 import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
 import org.hisp.dhis.user.User;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,12 +71,36 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class AccountControllerTest extends PostgresControllerIntegrationTestBase {
 
+  private static final String OLD_PASSWORD = "Str0ng_old_1!";
+  private static final String NEW_PASSWORD = "Str0ng_new_1!";
+
   @Autowired private SystemSettingsService settingsService;
   @Autowired private MessageSender emailMessageSender;
+  @Autowired private DhisConfigurationProvider configurationProvider;
+  @Autowired private PasswordManager passwordManager;
+
+  private String originalServerBaseUrl;
+
+  @BeforeEach
+  void rememberServerBaseUrl() {
+    originalServerBaseUrl =
+        configurationProvider.getProperties().getProperty(SERVER_BASE_URL.getKey());
+  }
 
   @AfterEach
   void afterEach() {
     emailMessageSender.clearMessages();
+    settingsService.put("credentialsExpires", 0);
+    settingsService.put("keyAccountRecovery", false);
+    settingsService.put("keyEmailHostName", "");
+    settingsService.put("keyEmailUsername", "");
+    settingsService.put("keyEmailPassword", "");
+    settingsService.clearCurrentSettings();
+    if (originalServerBaseUrl == null) {
+      configurationProvider.getProperties().remove(SERVER_BASE_URL.getKey());
+    } else {
+      configurationProvider.getProperties().put(SERVER_BASE_URL.getKey(), originalServerBaseUrl);
+    }
   }
 
   @Test
@@ -147,6 +181,53 @@ class AccountControllerTest extends PostgresControllerIntegrationTestBase {
         "Account is not expired, redirecting to login.",
         POST("/account/password?username=admin&oldPassword=xyz&password=abc")
             .content(HttpStatus.BAD_REQUEST));
+  }
+
+  @Test
+  void testUpdatePassword_ExpiredEmailRecoveryRequired() {
+    User user = createExpiredUser("expiredmail");
+    user.setVerifiedEmail(user.getEmail());
+    userService.updateUser(user);
+    enableEmailRecovery("http://localhost:8080");
+    clearSecurityContext();
+
+    assertMessage(
+        "status",
+        "EMAIL_RECOVERY_REQUIRED",
+        "Password must be reset using email recovery for this account",
+        POST(updatePasswordUrl("expiredmail")).content(HttpStatus.BAD_REQUEST));
+
+    User updated = userService.getUserByUsername("expiredmail");
+    assertTrue(passwordManager.matches(OLD_PASSWORD, updated.getPassword()));
+    assertFalse(userService.userNonExpired(updated));
+  }
+
+  static Stream<Arguments> expiredOldPasswordPathCases() {
+    return Stream.of(
+        arguments("no email", null, false, "http://localhost:8080"),
+        arguments("unverified email", "expiredold@dhis2.org", false, "http://localhost:8080"),
+        arguments("server base URL unset", "expiredold@dhis2.org", true, ""));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("expiredOldPasswordPathCases")
+  void testUpdatePassword_ExpiredOldPasswordPathOk(
+      String description, String email, boolean emailVerified, String serverBaseUrl) {
+    User user = createExpiredUser("expiredold");
+    user.setEmail(email);
+    user.setVerifiedEmail(emailVerified ? email : null);
+    userService.updateUser(user);
+    enableEmailRecovery(serverBaseUrl);
+    clearSecurityContext();
+
+    assertMessage(
+        "status",
+        "OK",
+        "Account was updated.",
+        POST(updatePasswordUrl("expiredold")).content(HttpStatus.OK));
+
+    User updated = userService.getUserByUsername("expiredold");
+    assertTrue(passwordManager.matches(NEW_PASSWORD, updated.getPassword()));
   }
 
   @Test
@@ -351,6 +432,34 @@ class AccountControllerTest extends PostgresControllerIntegrationTestBase {
         "ERROR",
         "The email the user is trying to verify is already verified by another account",
         POST("/account/sendEmailVerification").content(HttpStatus.CONFLICT));
+  }
+
+  private User createExpiredUser(String username) {
+    settingsService.put("credentialsExpires", 1);
+    settingsService.clearCurrentSettings();
+
+    User user = createUserWithAuth(username);
+    userService.encodeAndSetPassword(user, OLD_PASSWORD);
+    Calendar calendar = Calendar.getInstance();
+    calendar.add(Calendar.MONTH, -2);
+    user.setPasswordLastUpdated(calendar.getTime());
+    userService.updateUser(user);
+    return user;
+  }
+
+  /** Recovery and SMTP settings with which a reset mail could be sent (given base URL). */
+  private void enableEmailRecovery(String serverBaseUrl) {
+    settingsService.put("keyAccountRecovery", true);
+    settingsService.put("keyEmailHostName", "mail.example.com");
+    settingsService.put("keyEmailUsername", "noreply");
+    settingsService.put("keyEmailPassword", "secret");
+    settingsService.clearCurrentSettings();
+    configurationProvider.getProperties().put(SERVER_BASE_URL.getKey(), serverBaseUrl);
+  }
+
+  private static String updatePasswordUrl(String username) {
+    return "/account/password?username=%s&oldPassword=%s&password=%s"
+        .formatted(username, OLD_PASSWORD, NEW_PASSWORD);
   }
 
   private void assertValidEmailVerificationToken(String token) {
