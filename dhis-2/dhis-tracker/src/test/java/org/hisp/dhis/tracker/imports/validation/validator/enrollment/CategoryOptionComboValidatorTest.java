@@ -416,6 +416,22 @@ class CategoryOptionComboValidatorTest extends TrackerTestBase {
     assertHasError(reporter, enrollment, ValidationCode.E1130);
   }
 
+  @Test
+  void shouldSucceedWhenEnrollmentWithoutAOCIsUpdatedToOtherOrgUnitAndProgramHasDefaultCC() {
+    OrganisationUnit orgUnit = createOrganisationUnit('D');
+    OrganisationUnit previousOrgUnit = createOrganisationUnit('F');
+    Program program = setupProgram(orgUnit);
+    setUpDefaultCategoryCombo(program);
+    CategoryOptionCombo defaultAoc = firstCategoryOptionCombo(program.getCategoryCombo());
+    when(preheat.getOrganisationUnit(MetadataIdentifier.ofUid(ORG_UNIT_ID))).thenReturn(orgUnit);
+    setupExistingEnrollment(previousOrgUnit, defaultAoc);
+    Enrollment enrollment = enrollmentBuilder(program, null);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertIsEmpty(reporter.getErrors());
+  }
+
   private CategoryOption categoryOption(char uniqueIdentifier, OrganisationUnit... orgUnits) {
     CategoryOption option = createCategoryOption(uniqueIdentifier);
     option.setOrganisationUnits(Sets.newHashSet(orgUnits));
