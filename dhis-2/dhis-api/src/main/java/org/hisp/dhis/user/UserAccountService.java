@@ -90,16 +90,27 @@ public interface UserAccountService {
   /**
    * Whether this account should recover an expired password via email token rather than the
    * old-password self-service path. True only when account recovery is enabled, {@code
-   * server.base.url} is configured, the user's email is verified and {@link
+   * server.base.url} is configured, the user's email is verified, {@link
    * UserService#validateRestore(User)} succeeds (valid email, not external auth, email sender
-   * configured including SMTP password). When true, login should return {@code
-   * PASSWORD_EXPIRED_EMAIL_RECOVERY} and the expired-password self-service update must reject the
-   * call.
+   * configured including SMTP password) and {@link #findUserByEmailOrUsername(String)} finds this
+   * account again from its username, so a forgot-password request with that username sends the
+   * reset mail. When true, login should return {@code PASSWORD_EXPIRED_EMAIL_RECOVERY} and the
+   * expired-password self-service update must reject the call.
    *
    * @param user account under consideration; {@code null} yields {@code false}
    * @return {@code true} when email recovery is the required path for this user
    */
   boolean canUseEmailPasswordRecovery(@CheckForNull User user);
+
+  /**
+   * Finds the account that a forgot-password request resolves for the given input: an email-shaped
+   * input is looked up by email only, anything else by username.
+   *
+   * @param emailOrUsername the input of the forgot-password request
+   * @return the account, or {@code null} when no account or more than one account matches
+   */
+  @CheckForNull
+  User findUserByEmailOrUsername(String emailOrUsername);
 
   /**
    * Self-service change of an <b>expired</b> password. The caller is not logged in, so the method

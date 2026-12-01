@@ -282,6 +282,8 @@ class UserAccountServiceTest {
     assertFalse(userAccountService.canUseEmailPasswordRecovery(user));
 
     when(userService.validateRestore(user)).thenReturn(null);
+    // forgotPassword looks the plain username "mia" up by username and finds this user.
+    when(userService.getUserByUsername("mia")).thenReturn(user);
     assertTrue(userAccountService.canUseEmailPasswordRecovery(user));
 
     assertFalse(userAccountService.canUseEmailPasswordRecovery(null));
@@ -311,6 +313,29 @@ class UserAccountServiceTest {
 
     assertFalse(userAccountService.canUseEmailPasswordRecovery(user));
     verify(userService, never()).validateRestore(any(User.class));
+  }
+
+  @Test
+  @DisplayName(
+      "canUseEmailPasswordRecovery is false unless forgotPassword's lookup of the username finds this user")
+  void canUseEmailPasswordRecoveryRecoveryLookupTest() {
+    User user = emailRecoverableUser();
+    user.setUid("miaUid00001");
+    // An email-shaped username is looked up by email only when the login app sends it on.
+    user.setUsername("mia@dhis2.org");
+    stubEmailRecoveryAvailable(user);
+
+    // The address is shared with another account (the store resolves none) or owned by nobody.
+    when(userService.getUserByEmail("mia@dhis2.org")).thenReturn(null);
+    assertFalse(userAccountService.canUseEmailPasswordRecovery(user));
+
+    User other = new User();
+    other.setUid("otherUid001");
+    when(userService.getUserByEmail("mia@dhis2.org")).thenReturn(other);
+    assertFalse(userAccountService.canUseEmailPasswordRecovery(user));
+
+    when(userService.getUserByEmail("mia@dhis2.org")).thenReturn(user);
+    assertTrue(userAccountService.canUseEmailPasswordRecovery(user));
   }
 
   @Test
