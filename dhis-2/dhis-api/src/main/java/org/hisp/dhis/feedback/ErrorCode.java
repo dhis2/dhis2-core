@@ -99,6 +99,7 @@ public enum ErrorCode {
   E1134(
       "Only properties [attributeValues, code, ignoreApproval] are updatable for Category option combo"),
   E1135("Locale `${locale:{0}}` is not configured for usage; available are: ${locales:{1}}"),
+  E1136("Invalid CORS allowlist entry `{0}`: {1}"),
 
   /* Org unit merge */
   E1500("At least one source org unit must be specified"),
@@ -669,6 +670,8 @@ public enum ErrorCode {
   E7269("Category option group set `{0}` is not supported in enrollment analytics"),
   E7270(
       "Date range `{0}` is not supported as a dimension in aggregate queries, use it as a filter instead"),
+  E7271(
+      "Stage date dimension `{0}` combines a date range with other items, a date range must be the only item of a stage date dimension in aggregate queries"),
 
   /* Org unit analytics */
   E7300(Constants.AT_LEAST_ONE_ORGANISATION_UNIT_MUST_BE_SPECIFIED),
