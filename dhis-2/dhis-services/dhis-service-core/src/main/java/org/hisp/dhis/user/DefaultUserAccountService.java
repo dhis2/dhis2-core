@@ -41,6 +41,7 @@ import org.hisp.dhis.common.auth.RegistrationParams;
 import org.hisp.dhis.common.auth.UserInviteParams;
 import org.hisp.dhis.common.auth.UserRegistrationParams;
 import org.hisp.dhis.configuration.ConfigurationService;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.feedback.ConflictException;
 import org.hisp.dhis.feedback.ForbiddenException;
@@ -78,6 +79,7 @@ public class DefaultUserAccountService implements UserAccountService {
   private final TwoFactorAuthenticationProvider twoFactorAuthProvider;
   private final SystemSettingsProvider settingsProvider;
   private final PasswordValidationService passwordValidationService;
+  private final DhisConfigurationProvider configProvider;
   private final PasswordManager passwordManager;
 
   private static final int MAX_LENGTH = 80;
@@ -208,7 +210,15 @@ public class DefaultUserAccountService implements UserAccountService {
     if (user == null) {
       return false;
     }
+    // Mirror the preconditions of forgotPassword, so the reset mail can be sent and used.
     if (!settingsProvider.getCurrentSettings().getAccountRecoveryEnabled()) {
+      return false;
+    }
+    if (StringUtils.isEmpty(configProvider.getServerBaseUrl())) {
+      return false;
+    }
+    // Only a verified address is trusted to receive the reset token.
+    if (!user.isEmailVerified()) {
       return false;
     }
     // validateRestore: valid email, not external auth, and email sender configured
