@@ -87,11 +87,11 @@ public interface UserAccountService {
 
   /**
    * Whether this account should recover an expired password via email token rather than the
-   * old-password self-service path. True only when account recovery is enabled and {@link
-   * UserService#validateRestore(User)} succeeds (valid email, not external auth, email sender
-   * configured including SMTP password). When true, login should return {@code
-   * PASSWORD_EXPIRED_EMAIL_RECOVERY} and the expired-password self-service update must reject the
-   * call.
+   * old-password self-service path. True only when account recovery is enabled, {@code
+   * server.base.url} is configured and {@link UserService#validateRestore(User)} succeeds (valid
+   * email, not external auth, email sender configured including SMTP password). When true, login
+   * should return {@code PASSWORD_EXPIRED_EMAIL_RECOVERY} and the expired-password self-service
+   * update must reject the call.
    *
    * @param user account under consideration; {@code null} yields {@code false}
    * @return {@code true} when email recovery is the required path for this user

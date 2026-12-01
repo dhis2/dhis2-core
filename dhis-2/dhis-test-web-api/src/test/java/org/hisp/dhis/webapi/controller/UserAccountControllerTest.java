@@ -237,14 +237,25 @@ class UserAccountControllerTest extends DhisControllerConvenienceTest {
     assertFalse(userService.userNonExpired(updated));
   }
 
-  @Test
-  @DisplayName("Expired user without email can still change password when recovery is enabled")
-  void testUpdatePasswordExpiredNoEmailOk() {
+  static Stream<Arguments> expiredOldPasswordPathCases() {
+    return Stream.of(
+        arguments("no email", null, "http://localhost:8080"),
+        arguments("server base URL unset", "expiredold@dhis2.org", ""));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("expiredOldPasswordPathCases")
+  @DisplayName("Expired user keeps auth/updatePassword when email recovery cannot complete")
+  void testUpdatePasswordExpiredOldPasswordPathOk(
+      String description, String email, String serverBaseUrl) {
     String oldPassword = "Str0ng_old_1!";
     String newPassword = "Str0ng_new_1!";
-    User user = createExpiredUser("expirednoem", oldPassword);
-    user.setEmail(null);
+    User user = createExpiredUser("expiredold", oldPassword);
+    user.setEmail(email);
     userService.updateUser(user);
+    configurationProvider
+        .getProperties()
+        .put(ConfigurationKey.SERVER_BASE_URL.getKey(), serverBaseUrl);
     systemSettingManager.saveSystemSetting(SettingKey.ACCOUNT_RECOVERY, true);
     systemSettingManager.saveSystemSetting(SettingKey.EMAIL_HOST_NAME, "mail.example.com");
     systemSettingManager.saveSystemSetting(SettingKey.EMAIL_USERNAME, "noreply");
