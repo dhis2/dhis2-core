@@ -691,7 +691,7 @@ public class HibernateJobConfigurationStore
               or (queueposition is null and schedulingtype = 'ONCE_ASAP' and cronexpression is null and delay is null) then 'DISABLED'
             else 'SCHEDULED' end,
           nodeid = null,
-          enabled = cronexpression is not null or delay is not null or queueposition is not null,
+          enabled = enabled and (cronexpression is not null or delay is not null or queueposition is not null),
           cancel = false,
           lastexecutedstatus = 'FAILED',
           lastfinished = now(),

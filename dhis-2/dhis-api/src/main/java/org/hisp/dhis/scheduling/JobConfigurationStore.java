@@ -285,8 +285,12 @@ public interface JobConfigurationStore extends GenericDimensionalObjectStore<Job
 
   /**
    * In a non-clustered setup any job regardless of the node's ID is rescheduled as there is only
-   * one node. In a clustered setup if the node ID is given only jobs put into {@link
-   * JobStatus#RUNNING} are affected by the change. If it is null any running job is affected.
+   * one node. In a clustered setup only rows are affected that have the given node ID. If the ID is
+   * {@code null} for a clustered setup no rows are affected.
+   *
+   * <p>As a basic guard against accidentally affecting a job that is indeed running on another node
+   * which by mistake uses the same ID (e.g. from cloning) only rows are affected that have not been
+   * making progress for at least 1 minute.
    *
    * @param nodeId a unique ID for the node calling (so that only rows belonging to this node are
    *     affected)
