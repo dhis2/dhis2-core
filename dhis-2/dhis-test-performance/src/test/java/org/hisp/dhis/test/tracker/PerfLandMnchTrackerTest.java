@@ -1532,8 +1532,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
                                   addCompleted
                                       .post(this::addCompletedBody)
                                       .check(saved("created"))))
-                          .pause(1, 3) // user accepts Capture's offer of the next visit, picks its
-                          // project
+                          .pause(1, 3) // user accepts Capture's offer of the next visit
                           .exec(
                               scheduleNext.post(this::scheduleNextBody).check(saved("created")))));
     }
