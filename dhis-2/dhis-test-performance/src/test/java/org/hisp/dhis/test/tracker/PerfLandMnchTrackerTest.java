@@ -92,13 +92,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Tracker exports of the WHO Electronic Immunization Registry (EIR) on the synthetic Perf Land MNCH
- * database (DHIS2-21406), as data clerks of district QP1613 send them: they search children by name
- * and by their unique identifier, list them (first page, enrollment status, Birth events), and open
- * one with its enrollment, event and relationships. The same clerks send these requests for women
- * of the WHO Antenatal Care Registry (ANC), with its repeatable Quick Check stage as the event
- * working list's stage. Each program is searched as its WHO package sets it up: EIR by names and by
- * its unique EPI, ANC by the ANC ID only, which is not unique ({@link TrackerProgram}).
+ * Tracker requests of the WHO Electronic Immunization Registry (EIR) on the synthetic Perf Land
+ * MNCH database (DHIS2-21406), as data clerks of district QP1613 send them: they search children by
+ * name and by their unique identifier, list them (first page, enrollment status, Birth events),
+ * open one with its enrollment, event and relationships, and record its visit. The same clerks send
+ * these requests for women of the WHO Antenatal Care Registry (ANC), with its repeatable Quick
+ * Check stage as the event working list's stage. Each program is searched as its WHO package sets
+ * it up: EIR by names and by its unique EPI, ANC by the ANC ID only, which is not unique ({@link
+ * TrackerProgram}).
  *
  * <p>The requests are those of {@link TrackerTest}'s export scenario for its tracker program (Child
  * Programme), which has the shape of EIR: a child with a non-repeatable birth stage. The writes are
@@ -221,7 +222,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
               p95(51, 172, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "Names, like"),
               p95(42, 102, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "Names, eq"),
               p95(29, 151, AndroidClient.JOURNEY, "Search, like")),
-          Optional.of(new Immunization("s53RFfXA75f", "HdzfEcDLnhX", "9", 30)));
+          new Immunization("s53RFfXA75f", "HdzfEcDLnhX", "9", 30));
 
   // ANC as its WHO package (1.0.0) sets it up: searchable by the ANC ID and the phone number, not
   // by names. The test searches by the ANC ID, the woman's whole ID for like as for eq, as one ID
@@ -249,15 +250,14 @@ public class PerfLandMnchTrackerTest extends Simulation {
               "Quick Check",
               // EIR's Names, eq
               p95(42, 102, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "ANC ID, eq")),
-          Optional.of(
-              new Contact(
-                  List.of(
-                      new ContactStage("XznDErihed9", "Quick Check"),
-                      new ContactStage("JqW7c9HYjVr", "Physical Examinations"),
-                      new ContactStage("eR4sNwxkd9Q", "Laboratory Tests and Imaging"),
-                      new ContactStage("gzxj2JB0xCk", "Symptoms and Follow-up"),
-                      new ContactStage("n0hqa33uVjb", "Counselling and Treatment")),
-                  "d4mOfPlHrEP")));
+          new Contact(
+              List.of(
+                  new ContactStage("XznDErihed9", "Quick Check"),
+                  new ContactStage("JqW7c9HYjVr", "Physical Examinations"),
+                  new ContactStage("eR4sNwxkd9Q", "Laboratory Tests and Imaging"),
+                  new ContactStage("gzxj2JB0xCk", "Symptoms and Follow-up"),
+                  new ContactStage("n0hqa33uVjb", "Counselling and Treatment")),
+              "d4mOfPlHrEP"));
 
   // Of every dbgen user. Not a property: run-simulation.sh passes the admin's as -Dpassword.
   private static final String PASSWORD = "Perf-Test-2026!";
@@ -342,8 +342,9 @@ public class PerfLandMnchTrackerTest extends Simulation {
           // time (0.13 in flight). 48 users still ran without errors and with the same medians.
           // 600 s: split between the programs, 180 s gave 77 EIR visits per run, where a p95 is
           // the 4th slowest sample and lies anywhere from p88 to p100 by chance alone. 600 s
-          // gives about 240 per EIR request and 190 per ANC stage of a contact, a p95 within p92
-          // to p98, as smoke's 240; every other request gains the same.
+          // should give about 240 per EIR request and, estimated from ANC's longer iterations, 190
+          // per ANC stage of a contact: a p95 within p92 to p98, as smoke's 240. Every other
+          // request gains the same.
           case LOAD -> new ProfileDefaults(32, 1, 15, 600, 1, 0.5);
           case CAPACITY -> new ProfileDefaults(8, 1, 10, 30, 4, 0.5);
         };
@@ -510,7 +511,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
         exec(session -> session.removeAll(keys)).exec(group(program.group()).on(inOrder));
 
     ScenarioBuilder scenarioBuilder =
-        scenario(program.group() + " export")
+        scenario(program.group() + " clerks")
             .exec(clerksAtWork(iteration, withPeople(clerks, program), users));
 
     return new ScenarioWithRequests(
@@ -525,7 +526,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
    * cached, so the test reads them once, as the first clerk.
    */
   private List<String> visitDataElements(TrackerProgram program, List<Map<String, Object>> clerks) {
-    if (!(program.visit().orElse(null) instanceof Immunization immunization)) {
+    if (!(program.visit() instanceof Immunization immunization)) {
       return List.of();
     }
     String stage = immunization.stage();
@@ -796,7 +797,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
    * of a request below {@code group}, with its band such as {@code "Tracked entity working list /
    * First page [small]"}, to its p95 threshold per profile. A request without a threshold asserts
    * nothing, a threshold without a request fails the run. A clerk records the {@code visit} of the
-   * person she searched and opened, if the program has one.
+   * person she searched and opened.
    */
   private record TrackerProgram(
       String uid,
@@ -808,7 +809,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
       List<SearchAttribute> searchAttributes,
       Identifier id,
       Map<String, Map<Profile, Integer>> p95Thresholds,
-      Optional<Visit> visit) {
+      Visit visit) {
 
     /** A filter with {@code operator} on each search attribute, with the value {@code value}. */
     String searchFilters(String operator, Function<SearchAttribute, String> value) {
@@ -841,7 +842,14 @@ public class PerfLandMnchTrackerTest extends Simulation {
    * What a clerk records when a person she opened visits: an {@link Immunization} or a {@link
    * Contact}.
    */
-  private sealed interface Visit permits Immunization, Contact {}
+  private sealed interface Visit permits Immunization, Contact {
+    /**
+     * Records this visit of the person opened under {@code key}, with the {@code dataElements} of
+     * the stage of an {@link Immunization}.
+     */
+    RecordVisit record(
+        TrackerProgram program, List<String> dataElements, String key, String journey);
+  }
 
   /**
    * An immunization visit is an event of the repeatable {@code stage}, with {@code value} for
@@ -849,14 +857,26 @@ public class PerfLandMnchTrackerTest extends Simulation {
    * interval Capture schedules it with ({@link RecordImmunization}).
    */
   private record Immunization(String stage, String dataElement, String value, int daysToNext)
-      implements Visit {}
+      implements Visit {
+    @Override
+    public RecordVisit record(
+        TrackerProgram program, List<String> dataElements, String key, String journey) {
+      return RecordImmunization.of(program, this, dataElements, key, journey);
+    }
+  }
 
   /**
    * A contact is an event of each of its {@code stages}, in the order the clerk saves them, the
    * values copied from the person's previous contact but {@code visitDate}, today's ({@link
    * RecordContact}).
    */
-  private record Contact(List<ContactStage> stages, String visitDate) implements Visit {}
+  private record Contact(List<ContactStage> stages, String visitDate) implements Visit {
+    @Override
+    public RecordVisit record(
+        TrackerProgram program, List<String> dataElements, String key, String journey) {
+      return RecordContact.of(program, this, key, journey);
+    }
+  }
 
   /** A stage of a {@link Contact}, and its name in the requests' names. */
   private record ContactStage(String uid, String name) {}
@@ -974,8 +994,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
    * eq. Capture sends like for these attributes; eq is {@link TrackerTest}'s. Then she searches by
    * her unique ID, which Capture does in a form of its own that opens the enrollment dashboard of
    * its match. A program whose ID is not unique has no such search: the user opens the person her
-   * like search found, by her whole ID. Then she records the person's visit, if the program has
-   * one.
+   * like search found, by her whole ID. Then she records the person's visit.
    */
   private record SearchAndOpen(
       Request noMatchLike,
@@ -984,7 +1003,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
       Request eq,
       Optional<Request> uniqueId,
       OpenTrackedEntity open,
-      Optional<RecordVisit> visit)
+      RecordVisit visit)
       implements Journey {
     static final String JOURNEY = "Search and open";
     static final String SEARCH = "Search";
@@ -1031,10 +1050,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
                       SEARCH))
               : Optional.empty(),
           OpenTrackedEntity.of(program, "searched", JOURNEY),
-          program
-              .visit()
-              .map(
-                  visit -> RecordVisit.of(program, visit, visitDataElements, "searched", JOURNEY)));
+          program.visit().record(program, visitDataElements, "searched", JOURNEY));
     }
 
     private static String searchUrl(TrackerProgram program, String filters, String moreFields) {
@@ -1053,15 +1069,14 @@ public class PerfLandMnchTrackerTest extends Simulation {
               Stream.of(noMatchLike, noMatchEq, like, eq),
               uniqueId.stream(),
               open.requests().stream(),
-              visit.stream().flatMap(v -> v.requests().stream()))
+              visit.requests().stream())
           .flatMap(requests -> requests)
           .toList();
     }
 
     @Override
     public List<String> keys() {
-      return Stream.concat(open.keys().stream(), visit.stream().flatMap(v -> v.keys().stream()))
-          .toList();
+      return Stream.concat(open.keys().stream(), visit.keys().stream()).toList();
     }
 
     @Override
@@ -1088,14 +1103,11 @@ public class PerfLandMnchTrackerTest extends Simulation {
       }
       // Capture's search by a unique ID opens her dashboard itself. Otherwise the user reads the
       // results and opens her.
-      ChainBuilder openHer = uniqueId.isPresent() ? open.chain() : pause(1, 3).exec(open.chain());
-      if (visit.isPresent()) {
-        openHer =
-            openHer
-                .pause(1, 3) // user reads the enrollment dashboard, records the visit
-                .doIf(session -> session.contains(open.eventsKey()))
-                .then(visit.get().chain());
-      }
+      ChainBuilder openHer =
+          (uniqueId.isPresent() ? open.chain() : pause(1, 3).exec(open.chain()))
+              .pause(1, 3) // user reads the enrollment dashboard, records the visit
+              .doIf(session -> session.contains(open.eventsKey()))
+              .then(visit.chain());
       return exec(
           group(JOURNEY)
               .on(
@@ -1428,8 +1440,8 @@ public class PerfLandMnchTrackerTest extends Simulation {
    * which Capture offers after the save (the stage's allowGenerateNextVisit). It is the event she
    * completes the next time she visits the person, in a later iteration or run on the same
    * database, so a person keeps one scheduled visit. Each event's project is that of the scheduled
-   * event, else of the enrollment's first event. The test reads the enrollment dashboard once, when
-   * opening the person, where Capture reads it again after each save.
+   * event, else of the enrollment's newest event. The test reads the enrollment dashboard once,
+   * when opening the person, where Capture reads it again after each save.
    */
   private record RecordImmunization(
       TrackerProgram program,
@@ -1512,8 +1524,19 @@ public class PerfLandMnchTrackerTest extends Simulation {
                           && visit.stage().equals(event.get("programStage")))
               .findFirst();
       Session withOptions =
-          session.set(OPTIONS, scheduled.orElse(events.get(0)).get("attributeCategoryOptions"));
+          session.set(
+              OPTIONS,
+              scheduled
+                  .or(() -> events.stream().max(Comparator.comparing(RecordImmunization::date)))
+                  .orElseThrow()
+                  .get("attributeCategoryOptions"));
       return scheduled.map(event -> withOptions.set(SCHEDULED, event)).orElse(withOptions);
+    }
+
+    /** When the event happened, or for a scheduled one is due: what orders a person's events. */
+    private static String date(Map<String, Object> event) {
+      return String.valueOf(
+          Optional.ofNullable(event.get("occurredAt")).orElse(event.get("scheduledAt")));
     }
 
     private String completeScheduledBody(Session session) {
@@ -1672,22 +1695,6 @@ public class PerfLandMnchTrackerTest extends Simulation {
     List<String> keys();
 
     ChainBuilder chain();
-
-    /**
-     * Records {@code visit} of the person opened under {@code key}, with the {@code dataElements}
-     * of the stage of an {@link Immunization}.
-     */
-    static RecordVisit of(
-        TrackerProgram program,
-        Visit visit,
-        List<String> dataElements,
-        String key,
-        String journey) {
-      if (visit instanceof Immunization immunization) {
-        return RecordImmunization.of(program, immunization, dataElements, key, journey);
-      }
-      return RecordContact.of(program, (Contact) visit, key, journey);
-    }
   }
 
   /**
