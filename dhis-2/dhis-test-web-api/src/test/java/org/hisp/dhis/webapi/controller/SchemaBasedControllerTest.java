@@ -95,7 +95,8 @@ class SchemaBasedControllerTest extends PostgresControllerIntegrationTestBase {
           "predictor", // NPE in preheat when creating objects
           "aggregateDataExchange", // required JSONB objects not working,
           "oauth2Authorization", // Read-only
-          "oauth2AuthorizationConsent" // Read-only
+          "oauth2AuthorizationConsent", // Read-only
+          "analyticsTableHook" // disabled by default (analytics.table_hooks.enabled)
           );
 
   /**
@@ -252,7 +253,8 @@ class SchemaBasedControllerTest extends PostgresControllerIntegrationTestBase {
                     .getObject("attributeValues")
                     .node()
                     .replaceWith("[{\"value\":\"42\", \"attribute\":{\"id\":\"" + attrId + "\"}}]")
-                    .getDeclaration()),
+                    .getDeclaration()
+                    .toString()),
             ContentType(MediaType.APPLICATION_JSON)));
     assertEquals(
         "42",
@@ -261,7 +263,7 @@ class SchemaBasedControllerTest extends PostgresControllerIntegrationTestBase {
             .as(JsonIdentifiableObject.class)
             .getAttributeValues()
             .get(0)
-            .getValue());
+            .value());
   }
 
   private boolean isExcludedFromTest(JsonSchema schema) {

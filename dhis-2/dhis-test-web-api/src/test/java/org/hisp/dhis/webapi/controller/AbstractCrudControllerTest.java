@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -44,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -314,8 +315,7 @@ class AbstractCrudControllerTest extends H2ControllerIntegrationTestBase {
                     "/users/" + id + "/translations",
                     "{'translations': [{'locale':'sv', 'property':'name', 'value':'namn'}]}")
                 .content(HttpStatus.CONFLICT));
-    JsonErrorReport error =
-        message.find(JsonErrorReport.class, report -> report.getErrorCode() == ErrorCode.E1107);
+    JsonErrorReport error = message.findErrorReport(ErrorCode.E1107);
     assertEquals("Object type `User` is not translatable", error.getMessage());
   }
 
@@ -344,7 +344,7 @@ class AbstractCrudControllerTest extends H2ControllerIntegrationTestBase {
     JsonTranslation translation = translations.get(0, JsonTranslation.class);
     assertEquals("sv", translation.getLocale());
     assertEquals("name", translation.getProperty());
-    assertEquals("name sv", translation.getValue());
+    assertEquals("name sv", translation.value());
   }
 
   @Test
@@ -371,8 +371,7 @@ class AbstractCrudControllerTest extends H2ControllerIntegrationTestBase {
                     "{'translations': [{'locale':'sv', 'property':'name', 'value':'namn 1'},{'locale':'sv', 'property':'name', 'value':'namn2'}]}")
                 .content(HttpStatus.CONFLICT));
 
-    JsonErrorReport error =
-        message.find(JsonErrorReport.class, report -> report.getErrorCode() == ErrorCode.E1106);
+    JsonErrorReport error = message.findErrorReport(ErrorCode.E1106);
     assertEquals(
         String.format(
             "There are duplicate translation records for property `name` and locale `sv` on DataSet `%s`",
@@ -412,8 +411,7 @@ class AbstractCrudControllerTest extends H2ControllerIntegrationTestBase {
                     "{'translations': [{'locale':'en', 'property':'name'}]}")
                 .content(HttpStatus.CONFLICT));
 
-    JsonErrorReport error =
-        message.find(JsonErrorReport.class, report -> report.getErrorCode() == ErrorCode.E4000);
+    JsonErrorReport error = message.findErrorReport(ErrorCode.E4000);
 
     assertEquals("Missing required property `value`", error.getMessage());
   }
@@ -438,8 +436,7 @@ class AbstractCrudControllerTest extends H2ControllerIntegrationTestBase {
                     "{'translations': [{'locale':'en', 'value':'namn 1'}]}")
                 .content(HttpStatus.CONFLICT));
 
-    JsonErrorReport error =
-        message.find(JsonErrorReport.class, report -> report.getErrorCode() == ErrorCode.E4000);
+    JsonErrorReport error = message.findErrorReport(ErrorCode.E4000);
 
     assertEquals("Missing required property `property`", error.getMessage());
   }
@@ -464,8 +461,7 @@ class AbstractCrudControllerTest extends H2ControllerIntegrationTestBase {
                     "{'translations': [{'property':'name', 'value':'namn 1'}]}")
                 .content(HttpStatus.CONFLICT));
 
-    JsonErrorReport error =
-        message.find(JsonErrorReport.class, report -> report.getErrorCode() == ErrorCode.E4000);
+    JsonErrorReport error = message.findErrorReport(ErrorCode.E4000);
 
     assertEquals("Missing required property `locale`", error.getMessage());
   }
@@ -529,7 +525,13 @@ class AbstractCrudControllerTest extends H2ControllerIntegrationTestBase {
         HttpStatus.OK,
         PUT(
             "/users/" + peterUserId,
-            Body(oldPeter.getString("firstName").node().replaceWith("\"Fry\"").getDeclaration()),
+            Body(
+                oldPeter
+                    .getString("firstName")
+                    .node()
+                    .replaceWith("\"Fry\"")
+                    .getDeclaration()
+                    .toString()),
             ContentType(MediaType.APPLICATION_JSON)));
     JsonUser newPeter = GET("/users/{id}", peterUserId).content().as(JsonUser.class);
     assertEquals("Fry", newPeter.getFirstName());
@@ -916,6 +918,95 @@ class AbstractCrudControllerTest extends H2ControllerIntegrationTestBase {
   }
 
   @Test
+  void testReplaceCollectionItemsJson_NonOwned_OnlyDifferenceIsApplied() {
+    String ouId =
+        assertStatus(
+            HttpStatus.CREATED,
+            POST(
+                "/organisationUnits/",
+                "{'name':'OU A', 'shortName':'OUA', 'openingDate':'2020-01-01'}"));
+    String dsA = postMonthlyDataSet("Apple Data", "AD");
+    String dsB = postMonthlyDataSet("Banana Data", "BD");
+    String dsC = postMonthlyDataSet("Cherry Data", "CD");
+    String path = "/organisationUnits/" + ouId + "/dataSets";
+
+    assertReplaceStats(path, 2, 0, dsA, dsB);
+    assertCollectionIds("/organisationUnits/" + ouId, "dataSets", dsA, dsB);
+
+    // unchanged: nothing is removed and re-added
+    assertReplaceStats(path, 0, 0, dsA, dsB);
+    assertCollectionIds("/organisationUnits/" + ouId, "dataSets", dsA, dsB);
+
+    // one swapped: only dsA is removed and only dsC is added
+    assertReplaceStats(path, 1, 1, dsB, dsC);
+    assertCollectionIds("/organisationUnits/" + ouId, "dataSets", dsB, dsC);
+
+    assertReplaceStats(path, 0, 2);
+    assertCollectionIds("/organisationUnits/" + ouId, "dataSets");
+  }
+
+  @Test
+  void testReplaceCollectionItemsJson_Owned_OnlyDifferenceIsApplied() {
+    String ouA =
+        assertStatus(
+            HttpStatus.CREATED,
+            POST(
+                "/organisationUnits/",
+                "{'name':'OU A', 'shortName':'OUA', 'openingDate':'2020-01-01'}"));
+    String ouB =
+        assertStatus(
+            HttpStatus.CREATED,
+            POST(
+                "/organisationUnits/",
+                "{'name':'OU B', 'shortName':'OUB', 'openingDate':'2020-01-01'}"));
+    String dsId = postMonthlyDataSet("Apple Data", "AD");
+    String path = "/dataSets/" + dsId + "/organisationUnits";
+
+    assertReplaceStats(path, 1, 0, ouA);
+    assertReplaceStats(path, 0, 0, ouA);
+    assertReplaceStats(path, 1, 1, ouB);
+    assertCollectionIds("/dataSets/" + dsId, "organisationUnits", ouB);
+  }
+
+  private String postMonthlyDataSet(String name, String shortName) {
+    return assertStatus(
+        HttpStatus.CREATED,
+        POST(
+            "/dataSets/",
+            "{'name':'" + name + "', 'shortName':'" + shortName + "', 'periodType':'Monthly'}"));
+  }
+
+  private void assertReplaceStats(String path, int updated, int deleted, String... ids) {
+    // each HTTP request normally gets its own session, so do not let a stale inverse collection
+    // from the previous request leak into this one
+    manager.flush();
+    manager.clear();
+    String items = String.join(",", Arrays.stream(ids).map(id -> "{'id':'" + id + "'}").toList());
+    JsonStats stats =
+        PUT(path, "{'identifiableObjects':[" + items + "]}")
+            .content(HttpStatus.OK)
+            .as(JsonWebMessage.class)
+            .getResponse()
+            .as(JsonTypeReport.class)
+            .getStats();
+    assertEquals(updated, stats.getUpdated(), "updated");
+    assertEquals(deleted, stats.getDeleted(), "deleted");
+  }
+
+  private void assertCollectionIds(String objectPath, String property, String... expected) {
+    manager.flush();
+    manager.clear();
+    JsonList<JsonIdentifiableObject> items =
+        GET(objectPath + "?fields=" + property + "[id]")
+            .content(HttpStatus.OK)
+            .getList(property, JsonIdentifiableObject.class);
+    assertEquals(
+        Set.of(expected),
+        Set.copyOf(items.toList(JsonIdentifiableObject::getId)),
+        property + " of " + objectPath);
+  }
+
+  @Test
   void testAddCollectionItem_Owned() {
     String userId = getCurrentUser().getUid();
     // first create an object which has a collection
@@ -1161,9 +1252,7 @@ class AbstractCrudControllerTest extends H2ControllerIntegrationTestBase {
             .as(JsonImportSummary.class);
     assertEquals(
         "Invalid UID `11111111111` for property `DataSet`",
-        response
-            .find(JsonErrorReport.class, error -> error.getErrorCode() == ErrorCode.E4014)
-            .getMessage());
+        response.findErrorReport(ErrorCode.E4014).getMessage());
   }
 
   @Test

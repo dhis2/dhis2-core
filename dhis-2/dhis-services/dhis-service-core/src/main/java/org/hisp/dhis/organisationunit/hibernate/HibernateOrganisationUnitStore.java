@@ -37,6 +37,7 @@ import java.util.List;
 import javax.annotation.Nonnull;
 import org.hibernate.query.Query;
 import org.hisp.dhis.common.IdentifiableObjectUtils;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.hibernate.HibernateIdentifiableObjectStore;
 import org.hisp.dhis.commons.util.SqlHelper;
 import org.hisp.dhis.commons.util.TextUtils;
@@ -84,6 +85,17 @@ public class HibernateOrganisationUnitStore
   public List<String> getDataViewOrganisationUnitsUidsByUser(String username) {
     String sql = getOrgUnitTablesUids("userdatavieworgunits");
     return jdbcTemplate.queryForList(sql, String.class, username);
+  }
+
+  @Override
+  public List<String> getOrganisationUnitPathsByUid(Collection<UID> uids) {
+    if (uids.isEmpty()) return List.of();
+    return getSession()
+        .createQuery(
+            "select ou.path from OrganisationUnit ou where ou.uid in :uids and ou.path is not null",
+            String.class)
+        .setParameterList("uids", UID.toValueList(uids))
+        .list();
   }
 
   private static String getOrgUnitTablesUids(String orgUnitTableName) {
@@ -173,7 +185,14 @@ public class HibernateOrganisationUnitStore
   public List<OrganisationUnit> getOrganisationUnits(OrganisationUnitQueryParams params) {
     SqlHelper hlp = new SqlHelper();
 
-    String hql = "select distinct o from OrganisationUnit o ";
+    // DISTINCT is only needed to collapse duplicate rows from a join that can legitimately
+    // produce more than one row per org unit: the children fetch join (one row per child) and
+    // the groups filter (one row per matching group when filtering by a set of group ids). A
+    // plain filter (levels, parents, query, maxLevels, geometryOnly) never joins a collection, so
+    // it can never produce a duplicate org unit row — adding DISTINCT there only costs Postgres a
+    // pointless sort/dedupe over the full entity, including geometry and attributeValues.
+    boolean requiresDistinct = params.isFetchChildren() || params.hasGroups();
+    String hql = "select " + (requiresDistinct ? "distinct " : "") + "o from OrganisationUnit o ";
 
     if (params.isFetchChildren()) {
       hql += "left join fetch o.children c ";

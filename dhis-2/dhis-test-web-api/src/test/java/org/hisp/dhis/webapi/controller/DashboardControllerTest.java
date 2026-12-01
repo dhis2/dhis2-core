@@ -47,11 +47,10 @@ import org.hisp.dhis.dashboard.DashboardItem;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonList;
-import org.hisp.dhis.jsontree.JsonMixed;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.security.acl.AclService;
 import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
-import org.hisp.dhis.test.webapi.json.domain.JsonErrorReport;
+import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.visualization.Visualization;
 import org.junit.jupiter.api.Test;
@@ -86,14 +85,13 @@ class DashboardControllerTest extends PostgresControllerIntegrationTestBase {
     assertFalse(aclService.canRead(userA, visualization));
 
     // Add one more DashboardItem to the created Dashboard
-    JsonMixed response =
+    JsonWebMessage response =
         PUT("/dashboards/f1OijtLnf8a", Path.of("dashboard/update_dashboard.json"))
-            .content(HttpStatus.CONFLICT);
+            .content(HttpStatus.CONFLICT)
+            .as(JsonWebMessage.class);
     assertEquals(
         "DashboardItem `KnmKNIFiAwC` object reference `VISUALIZATION` with id `gyYXi0rXAIc` not accessible",
-        response
-            .find(JsonErrorReport.class, error -> error.getErrorCode() == ErrorCode.E4069)
-            .getMessage());
+        response.findErrorReport(ErrorCode.E4069).getMessage());
   }
 
   @Test
@@ -191,5 +189,61 @@ class DashboardControllerTest extends PostgresControllerIntegrationTestBase {
     POST("/metadata", Path.of("dashboard/create_dashboard.json")).content(HttpStatus.OK);
     switchToAdminUser();
     DELETE("/dashboards/f1OijtLnf8a").content(HttpStatus.OK);
+  }
+
+  @Test
+  void testGetDashboardWithLocaleAppliesTranslationByDefault() {
+    // Given: a dashboard exists
+    POST("/metadata", Path.of("dashboard/create_dashboard.json")).content(HttpStatus.OK);
+
+    String dashboardId = "f1OijtLnf8a";
+
+    // Capture the untranslated displayName
+    String originalDisplayName =
+        GET("/dashboards/" + dashboardId + "?fields=displayName")
+            .content()
+            .getString("displayName")
+            .string();
+
+    // Add a Norwegian translation for the dashboard name
+    String translatedName = "Norsk dashbordnavn";
+
+    assertStatus(
+        HttpStatus.NO_CONTENT,
+        PUT(
+            "/dashboards/" + dashboardId + "/translations",
+            """
+            {
+                'translations': [
+                    {
+                        'locale': 'no',
+                        'property': 'name',
+                        'value': '%s'
+                    }
+                ]
+            }
+            """
+                .formatted(translatedName)));
+
+    // When: requesting with only the locale parameter (no translate param)
+    JsonObject translatedResponse =
+        GET("/dashboards/" + dashboardId + "?fields=displayName&locale=no").content();
+
+    // Then: the translation is applied
+    assertEquals(
+        translatedName,
+        translatedResponse.getString("displayName").string(),
+        "locale should imply translate=true");
+
+    // When: explicitly opting out with translate=false
+    JsonObject untranslatedResponse =
+        GET("/dashboards/" + dashboardId + "?fields=displayName&locale=no&translate=false")
+            .content();
+
+    // Then: the original displayName is returned
+    assertEquals(
+        originalDisplayName,
+        untranslatedResponse.getString("displayName").string(),
+        "translate=false should skip translation");
   }
 }

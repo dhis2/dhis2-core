@@ -5,7 +5,7 @@
   <parent>
     <groupId>org.hisp.dhis</groupId>
     <artifactId>dhis</artifactId>
-    <version>2.43.3-SNAPSHOT</version>
+    <version>2.43.4-SNAPSHOT</version>
   </parent>
 
   <artifactId>dhis-test-web-api</artifactId>
@@ -37,6 +37,11 @@
     <dependency>
       <groupId>org.hisp.dhis</groupId>
       <artifactId>dhis-service-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.hisp.dhis</groupId>
+      <artifactId>dhis-service-administration</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -411,8 +416,13 @@
     </dependency>
     <dependency>
       <groupId>org.mock-server</groupId>
-      <artifactId>mockserver-client-java</artifactId>
-      <version>5.15.0</version>
+      <artifactId>mockserver-client-java-no-dependencies</artifactId>
+      <version>9.4.0</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.jayway.jsonpath</groupId>
+      <artifactId>json-path</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -447,6 +457,11 @@
       <artifactId>awaitility</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>joda-time</groupId>
+      <artifactId>joda-time</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -471,6 +486,10 @@
             // in StaticContentControllerTest.verifyErrorWhenStoringInvalidMimeType()
             // in StaticContentControllerTest.verifyErrorWhenStoringInvalidKey()
             <ignoredUnusedDeclaredDependency>org.skyscreamer:jsonassert</ignoredUnusedDeclaredDependency>
+            // Removing json-path dependency is causing
+            // java.lang.ClassNotFoundException: com.jayway.jsonpath.TypeRef
+            // in tests using MockMvcResultMatchers.jsonPath() e.g. DcrControllerTest
+            <ignoredUnusedDeclaredDependency>com.jayway.jsonpath:json-path</ignoredUnusedDeclaredDependency>
             <!-- If code from the following modules is accessed in tests they'll have to move down to ignoredNonTestScopedDependency -->
             <ignoredUnusedDeclaredDependency>org.hisp.dhis:dhis-service-reporting</ignoredUnusedDeclaredDependency>
             <ignoredUnusedDeclaredDependency>org.hisp.dhis:dhis-service-validation</ignoredUnusedDeclaredDependency>

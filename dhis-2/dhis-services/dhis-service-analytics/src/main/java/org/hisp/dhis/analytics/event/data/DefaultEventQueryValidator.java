@@ -46,10 +46,13 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Strings;
+import org.hisp.dhis.analytics.common.ColumnHeader;
 import org.hisp.dhis.analytics.event.EventQueryParams;
 import org.hisp.dhis.analytics.event.EventQueryValidator;
+import org.hisp.dhis.analytics.event.data.ou.TrackerOrgUnitDimension;
 import org.hisp.dhis.analytics.table.EnrollmentAnalyticsColumnName;
 import org.hisp.dhis.analytics.table.EventAnalyticsColumnName;
+import org.hisp.dhis.category.Category;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.IllegalQueryException;
@@ -58,6 +61,7 @@ import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.RequestTypeAware;
 import org.hisp.dhis.common.ValueType;
+import org.hisp.dhis.commons.collection.ListUtils;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.feedback.ErrorMessage;
 import org.hisp.dhis.program.Program;
@@ -70,6 +74,12 @@ import org.springframework.stereotype.Service;
 @Service("org.hisp.dhis.analytics.event.EventQueryValidator")
 @RequiredArgsConstructor
 public class DefaultEventQueryValidator implements EventQueryValidator {
+
+  private static final String REGISTRATION_OU_DIMENSION =
+      TrackerOrgUnitDimension.REGISTRATION_OU.getDimensionName();
+
+  private static final Set<String> REGISTRATION_OU_SORT_ITEMS =
+      Set.of(ColumnHeader.REGISTRATION_OU.getItem(), ColumnHeader.REGISTRATION_OU_NAME.getItem());
 
   private final SystemSettingsProvider settingsProvider;
 
@@ -97,7 +107,9 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
     if (params == null) {
       throw new IllegalQueryException(ErrorCode.E7100);
     }
-    if (!params.hasOrganisationUnits() && !params.hasEnrollmentOu()) {
+    if (!params.hasOrganisationUnits()
+        && !params.hasEnrollmentOu()
+        && !params.hasRegistrationOuRestriction()) {
       return new ErrorMessage(ErrorCode.E7200);
     }
     Optional<String> enrollmentOuSortColumn = params.getEnrollmentOuSortColumn();
@@ -106,6 +118,10 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
     }
     if (!params.getDuplicateDimensions().isEmpty()) {
       return new ErrorMessage(ErrorCode.E7201, params.getDuplicateDimensions());
+    }
+    ErrorMessage registrationOuSortError = validateRegistrationOuSorting(params);
+    if (registrationOuSortError != null) {
+      return registrationOuSortError;
     }
 
     // Check for duplicate stage dimension identifiers (must be before E7202 check)
@@ -117,10 +133,6 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
 
     if (!params.getDuplicateQueryItems().isEmpty()) {
       return new ErrorMessage(ErrorCode.E7202, params.getDuplicateQueryItems());
-    }
-    if (params.hasValueDimension()
-        && params.getDimensionalObjectItems().contains(params.getValue())) {
-      return new ErrorMessage(ErrorCode.E7203);
     }
     if (params.hasAggregationType() && !(params.hasValueDimension() || params.isAggregateData())) {
       return new ErrorMessage(ErrorCode.E7204);
@@ -186,10 +198,10 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
       return new ErrorMessage(ErrorCode.E7242);
     }
 
-    // Validate stage-specific categories and COGS
-    ErrorMessage stageSpecificDimError = validateStageSpecificDimensions(params);
-    if (stageSpecificDimError != null) {
-      return stageSpecificDimError;
+    // Validate categories and COGS
+    ErrorMessage categoryDimError = validateCategoryDimensions(params);
+    if (categoryDimError != null) {
+      return categoryDimError;
     }
 
     for (QueryItem item : params.getItemsAndItemFilters()) {
@@ -210,6 +222,27 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
 
     // TODO validate coordinate field
     return null;
+  }
+
+  /**
+   * Rejects sorting by a registration organisation unit column when REGISTRATION_OU is not a
+   * dimension. Both columns are projected only for the dimension, so {@code registrationouname}
+   * would order by an alias that is not in the select list, and {@code registrationou} would fall
+   * back to the raw analytics column and order by the organisation unit the tracked entity was
+   * registered in rather than the requested ancestor. A dimension named without organisation units
+   * still projects both columns, so it is enough.
+   */
+  private ErrorMessage validateRegistrationOuSorting(EventQueryParams params) {
+    if (!params.isSorting() || params.hasRegistrationOuDimension()) {
+      return null;
+    }
+
+    return ListUtils.union(params.getAsc(), params.getDesc()).stream()
+        .map(QueryItem::getItemId)
+        .filter(REGISTRATION_OU_SORT_ITEMS::contains)
+        .findFirst()
+        .map(item -> new ErrorMessage(ErrorCode.E7262, item, REGISTRATION_OU_DIMENSION))
+        .orElse(null);
   }
 
   private boolean hasDateQueryItem(EventQueryParams params) {
@@ -243,20 +276,23 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
   }
 
   /**
-   * Validates stage-specific dimensions (categories and COGS). Checks that the program stage
-   * belongs to the query's program.
+   * Validates category and COGS dimensions, with or without a stage prefix, against the columns of
+   * the analytics table. Checks that the program stage belongs to the query's program, that a
+   * category is part of the program's category combo, and that no COGS is used in an enrollment
+   * query, as the enrollment analytics table has no COGS columns.
    *
    * @param params the {@link EventQueryParams}.
    * @return an {@link ErrorMessage} if validation fails, null otherwise.
    */
-  private ErrorMessage validateStageSpecificDimensions(EventQueryParams params) {
+  private ErrorMessage validateCategoryDimensions(EventQueryParams params) {
     if (!params.hasProgram()) {
       return null;
     }
 
     Program program = params.getProgram();
+    Set<String> programCategories = getProgramCategoryUids(program);
 
-    // Check dimensions and filters for stage-specific categories/COGS
+    // Check dimensions and filters for categories/COGS
     List<DimensionalObject> dynamicDimensions =
         params.getDimensionsAndFilters(
             Set.of(DimensionType.CATEGORY, DimensionType.CATEGORY_OPTION_GROUP_SET));
@@ -270,9 +306,45 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
           return new ErrorMessage(ErrorCode.E7245, dimProgramStage.getUid(), program.getUid());
         }
       }
+
+      if (dim.getDimensionType() == DimensionType.CATEGORY
+          && !programCategories.contains(dim.getDimensionName())
+          && !isIgnoredEnrollmentFilter(params, dim)) {
+        return new ErrorMessage(ErrorCode.E7268, dim.getDimensionName(), program.getUid());
+      }
+
+      if (dim.getDimensionType() == DimensionType.CATEGORY_OPTION_GROUP_SET
+          && params.getEndpointItem() == RequestTypeAware.EndpointItem.ENROLLMENT) {
+        return new ErrorMessage(ErrorCode.E7269, dim.getDimensionName());
+      }
     }
 
     return null;
+  }
+
+  /**
+   * Checks if a category filter is left out of the enrollment SQL. Enrollment queries skip
+   * attribute category filters, such as user category dimension constraints, so they never
+   * reference an analytics table column.
+   */
+  private boolean isIgnoredEnrollmentFilter(EventQueryParams params, DimensionalObject dim) {
+    return params.getEndpointItem() == RequestTypeAware.EndpointItem.ENROLLMENT
+        && params.getFilters().contains(dim)
+        && JdbcEnrollmentAnalyticsManager.isAttributeCategory(dim);
+  }
+
+  /**
+   * Returns the uids of the categories the analytics tables hold a column for: the data dimension
+   * categories of the program's category combo, or none for the default category combo.
+   */
+  private Set<String> getProgramCategoryUids(Program program) {
+    if (!program.hasNonDefaultCategoryCombo()) {
+      return Set.of();
+    }
+
+    return program.getCategoryCombo().getDataDimensionCategories().stream()
+        .map(Category::getUid)
+        .collect(Collectors.toSet());
   }
 
   /**

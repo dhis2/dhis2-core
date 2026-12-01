@@ -34,6 +34,7 @@ import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.ok;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -57,6 +58,7 @@ import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserAccountService;
 import org.hisp.dhis.user.UserConstants;
 import org.hisp.dhis.user.UserService;
+import org.hisp.dhis.user.Usernames;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -225,12 +227,21 @@ public class UserAccountController {
     }
   }
 
-  private User getUser(String emailOrUsername) throws HiddenNotFoundException {
-    User user = userAccountService.findUserByEmailOrUsername(emailOrUsername);
-    if (user == null) {
-      throw new HiddenNotFoundException("User does not exist: " + emailOrUsername);
+  /**
+   * Looks up the input as typed first and falls back to the input without edge whitespace only when
+   * the typed input matches no user. Stored emails and usernames can start or end with whitespace,
+   * so an exact match wins over the stripped form. Each lookup uses {@link
+   * UserAccountService#findUserByEmailOrUsername(String)}, the rule the email-recovery gate checks.
+   */
+  private User getUser(String input) throws HiddenNotFoundException {
+    User user = userAccountService.findUserByEmailOrUsername(input);
+    String stripped = Usernames.stripEdgeWhitespace(input);
+    if (user == null && !Objects.equals(stripped, input)) {
+      user = userAccountService.findUserByEmailOrUsername(stripped);
     }
-
+    if (user == null) {
+      throw new HiddenNotFoundException("User does not exist: " + input);
+    }
     return user;
   }
 }

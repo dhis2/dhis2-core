@@ -85,7 +85,9 @@ import org.hisp.dhis.relationship.RelationshipEntity;
 import org.hisp.dhis.relationship.RelationshipType;
 import org.hisp.dhis.security.acl.AccessStringHelper;
 import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
+import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
+import org.hisp.dhis.tracker.TestNotes;
 import org.hisp.dhis.tracker.acl.TrackedEntityProgramOwnerService;
 import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.Relationship;
@@ -119,6 +121,8 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
   private static final String EVENT_NO_VALUE = CodeGenerator.generateUid();
 
   @Autowired private IdentifiableObjectManager manager;
+
+  @Autowired private TestNotes testNotes;
 
   @Autowired private FileResourceService fileResourceService;
 
@@ -220,8 +224,7 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
   void getEventByPathIsIdenticalToQueryParam() {
     TrackedEntity to = trackedEntity();
     TrackerEvent event = event(enrollment(to));
-    event.setNotes(List.of(note("oqXG28h988k", "my notes", owner.getUid())));
-    manager.update(event);
+    testNotes.save(event, "my notes");
     relationship(event, to);
     switchContextToUser(user);
 
@@ -270,8 +273,7 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
   @Test
   void getEventByIdWithNotes() {
     TrackerEvent event = event(enrollment(trackedEntity()));
-    event.setNotes(List.of(note("oqXG28h988k", "my notes", owner.getUid())));
-    manager.update(event);
+    Note saved = testNotes.save(event, "my notes", owner.getUid());
     switchContextToUser(user);
 
     JsonEvent jsonEvent =
@@ -280,8 +282,8 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
             .as(JsonEvent.class);
 
     JsonNote note = jsonEvent.getNotes().get(0);
-    assertEquals("oqXG28h988k", note.getNote());
-    assertEquals("my notes", note.getValue());
+    assertEquals(saved.getUid(), note.getNote());
+    assertEquals("my notes", note.value());
     assertEquals(owner.getUid(), note.getStoredBy());
   }
 
@@ -300,7 +302,7 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
     assertHasOnlyMembers(eventJson, "dataValues");
     JsonDataValue dataValue = eventJson.getDataValues().get(0);
     assertEquals(de.getUid(), dataValue.getDataElement());
-    assertEquals(dv.getValue(), dataValue.getValue());
+    assertEquals(dv.getValue(), dataValue.value());
     assertHasMember(dataValue, "createdAt");
     assertHasMember(dataValue, "updatedAt");
     assertHasMember(dataValue, "storedBy");
@@ -325,7 +327,7 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
     assertContainsOnly(expectedEvents, jsonEvents.stream().map(JsonEvent::getEvent).toList());
     assertContainsOnly(
         expectedDataValues,
-        jsonEvents.stream().map(jsonEvent -> jsonEvent.getDataValues().get(0).getValue()).toList());
+        jsonEvents.stream().map(jsonEvent -> jsonEvent.getDataValues().get(0).value()).toList());
   }
 
   @Test
@@ -346,7 +348,7 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
     JsonDataValue dataValue = jsonEvent.getDataValues().get(0);
     assertEquals(eventNoValue.getUid(), jsonEvent.getEvent());
     assertEquals(deMultiText.getUid(), dataValue.getDataElement());
-    assertNull(dataValue.getValue());
+    assertNull(dataValue.value());
   }
 
   @Test
@@ -362,6 +364,23 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
                 deMultiText.getUid(),
                 program.getUid(),
                 programStage.getUid())
+            .error(BAD_REQUEST)
+            .getMessage());
+  }
+
+  @Test
+  void shouldFailWhenFilteringByAttributeOfAnotherProgram() {
+    TrackedEntityAttribute otherProgramAttribute = otherProgramAttribute();
+    switchContextToUser(user);
+
+    assertStartsWith(
+        "Tracked entity attribute '"
+            + otherProgramAttribute.getUid()
+            + "' cannot be used to filter",
+        GET(
+                "/tracker/events?program={program}&filterAttributes={attribute}:eq:foo",
+                program.getUid(),
+                otherProgramAttribute.getUid())
             .error(BAD_REQUEST)
             .getMessage());
   }
@@ -1225,13 +1244,6 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
     return event;
   }
 
-  private Note note(String uid, String value, String storedBy) {
-    Note note = new Note(value, storedBy);
-    note.setUid(uid);
-    manager.save(note, false);
-    return note;
-  }
-
   private void assertDefaultResponse(JsonObject json, TrackerEvent event) {
     // note that some fields are not included in the response because they
     // are not part of the setup
@@ -1255,5 +1267,17 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
     assertHasMember(json, "attributeOptionCombo");
     assertHasMember(json, "attributeCategoryOptions");
     assertHasNoMember(json, "relationships");
+  }
+
+  private TrackedEntityAttribute otherProgramAttribute() {
+    TrackedEntityAttribute attribute = createTrackedEntityAttribute('O');
+    manager.save(attribute, false);
+    Program otherProgram = createProgram('O');
+    otherProgram.setTrackedEntityType(trackedEntityType);
+    otherProgram
+        .getProgramAttributes()
+        .add(createProgramTrackedEntityAttribute(otherProgram, attribute));
+    manager.save(otherProgram, false);
+    return attribute;
   }
 }

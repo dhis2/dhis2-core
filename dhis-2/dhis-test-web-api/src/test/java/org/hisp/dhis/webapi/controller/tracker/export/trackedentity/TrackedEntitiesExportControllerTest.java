@@ -227,6 +227,15 @@ class TrackedEntitiesExportControllerTest extends PostgresControllerIntegrationT
   }
 
   @Test
+  void shouldFailWhenFilteringByProgramAttributeWithTrackedEntityType() {
+    assertStartsWith(
+        "Tracked entity attribute 'fRGt4l6yIRb' cannot be used to filter",
+        GET("/tracker/trackedEntities?trackedEntityType=ja8NY4PW7Xm&filter=fRGt4l6yIRb:eq:foo")
+            .error(BAD_REQUEST)
+            .getMessage());
+  }
+
+  @Test
   void shouldReturnEmptyListWhenGettingTrackedEntitiesWithNoMatchingParams() {
     LocalDate futureDate = LocalDate.now().plusYears(1);
     JsonList<JsonTrackedEntity> trackedEntities =
@@ -314,7 +323,7 @@ class TrackedEntitiesExportControllerTest extends PostgresControllerIntegrationT
 
     assertContainsAll(
         List.of(tea1.getUid(), tea2.getUid()), attributes, JsonAttribute::getAttribute);
-    assertContainsAll(List.of("rainy day", "70"), attributes, JsonAttribute::getValue);
+    assertContainsAll(List.of("rainy day", "70"), attributes, JsonAttribute::value);
   }
 
   @Test
@@ -340,8 +349,7 @@ class TrackedEntitiesExportControllerTest extends PostgresControllerIntegrationT
         List.of(tea1.getUid(), tea2.getUid(), tea3.getUid()),
         attributes,
         JsonAttribute::getAttribute);
-    assertContainsAll(
-        List.of("rainy day", "70", "Frank PTEA"), attributes, JsonAttribute::getValue);
+    assertContainsAll(List.of("rainy day", "70", "Frank PTEA"), attributes, JsonAttribute::value);
   }
 
   @Test
@@ -1157,7 +1165,7 @@ class TrackedEntitiesExportControllerTest extends PostgresControllerIntegrationT
                     te.getAttributes().stream()
                         .filter(attr -> "multitxtAtr".equals(attr.getAttribute()))
                         .findFirst()
-                        .map(JsonAttribute::getValue)
+                        .map(JsonAttribute::value)
                         .orElse(null))
             .toList());
   }

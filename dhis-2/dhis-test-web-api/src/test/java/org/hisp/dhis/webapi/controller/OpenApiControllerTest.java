@@ -31,6 +31,7 @@ package org.hisp.dhis.webapi.controller;
 
 import static java.util.stream.Collectors.toSet;
 import static org.hisp.dhis.http.HttpClientAdapter.Accept;
+import static org.hisp.dhis.jsontree.JsonSelector.AT;
 import static org.hisp.dhis.test.utils.Assertions.assertContains;
 import static org.hisp.dhis.test.utils.Assertions.assertGreaterOrEqual;
 import static org.hisp.dhis.test.utils.Assertions.assertLessOrEqual;
@@ -54,6 +55,7 @@ import org.hisp.dhis.jsontree.JsonNodeType;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.jsontree.JsonString;
 import org.hisp.dhis.jsontree.JsonValue;
+import org.hisp.dhis.jsontree.Text;
 import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
 import org.hisp.dhis.webapi.openapi.OpenApiObject;
 import org.hisp.dhis.webapi.openapi.OpenApiObject.ParameterObject;
@@ -99,8 +101,7 @@ class OpenApiControllerTest extends H2ControllerIntegrationTestBase {
   void testGetOpenApiDocumentJson_NoValidationErrors() {
     JsonObject doc =
         GET("/openapi/openapi.json?failOnNameClash=true&failOnInconsistency=true").content();
-    SwaggerParseResult result =
-        new OpenAPIParser().readContents(doc.node().getDeclaration(), null, null);
+    SwaggerParseResult result = new OpenAPIParser().readContents(doc.toJson(), null, null);
     assertEquals(List.of(), result.getMessages(), "There should not be any errors");
   }
 
@@ -117,6 +118,14 @@ class OpenApiControllerTest extends H2ControllerIntegrationTestBase {
                 "/api/users/sharing"));
     assertLessOrEqual(26, doc.getObject("paths").size());
     assertLessOrEqual(100, doc.getObject("components.schemas").size());
+  }
+
+  @Test
+  void testGetPathOpenApiDocument_ControllerMappedAtApiRoot() {
+    JsonObject doc = GET("/dataApprovals/openapi.json").content();
+    assertTrue(
+        doc.getObject("paths")
+            .has("/api/dataApprovals", "/api/dataApprovals/status", "/api/dataAcceptances"));
   }
 
   @Test
@@ -265,7 +274,7 @@ class OpenApiControllerTest extends H2ControllerIntegrationTestBase {
 
     assertEquals(
         Set.of("pager", "organisationUnits"),
-        properties.keys().collect(toSet()),
+        Set.copyOf(properties.keys().map(Text::toString).toList()),
         "there should only be a pager and an entity list property");
 
     SchemaObject listSchema = properties.get("organisationUnits");
@@ -285,15 +294,11 @@ class OpenApiControllerTest extends H2ControllerIntegrationTestBase {
         jobConfiguration.getObject("properties").size()
             > jobConfigurationParams.getObject("properties").size());
     assertTrue(
-        jobConfiguration
-            .node()
-            .find(JsonNodeType.BOOLEAN, n -> n.getPath().toString().endsWith("readOnly"))
-            .isPresent());
+        jobConfiguration.queryExists(
+            AT.find(JsonNodeType.BOOLEAN, n -> n.path().segment().contentEquals("readOnly"))));
     assertFalse(
-        jobConfigurationParams
-            .node()
-            .find(JsonNodeType.BOOLEAN, n -> n.getPath().toString().endsWith("readOnly"))
-            .isPresent());
+        jobConfigurationParams.queryExists(
+            AT.find(JsonNodeType.BOOLEAN, n -> n.path().segment().contentEquals("readOnly"))));
   }
 
   @Test
@@ -301,7 +306,7 @@ class OpenApiControllerTest extends H2ControllerIntegrationTestBase {
     JsonObject doc = GET("/openapi/openapi.json?failOnNameClash=true").content();
 
     Path tmpFile = Files.createTempFile("openapi", ".json");
-    Files.writeString(tmpFile, doc.node().getDeclaration());
+    Files.writeString(tmpFile, doc.toJson());
 
     CodegenConfigurator configurator =
         new CodegenConfigurator()
