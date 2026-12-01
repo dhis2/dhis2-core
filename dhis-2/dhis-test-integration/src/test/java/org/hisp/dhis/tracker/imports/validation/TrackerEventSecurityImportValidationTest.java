@@ -349,13 +349,7 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
     assertNoErrors(
         trackerImportService.importTracker(
             params, TrackerObjects.builder().enrollments(trackerObjects.getEnrollments()).build()));
-    // only category option of the enrollment AOC wpVV2AvPM89; the event uses the default AOC
-    CategoryOption categoryOption = manager.get(CategoryOption.class, "zRXSQ4AQu7I");
-    categoryOption
-        .getSharing()
-        .setPublicAccess(AccessStringHelper.CATEGORY_NO_DATA_SHARING_DEFAULT);
-    manager.update(categoryOption);
-    manager.flush();
+    removeDataSharingFromEnrollmentAttributeOptionCombo();
     injectSecurityContextUser(userService.getUser(USER_11));
 
     ImportReport importReport =
@@ -363,5 +357,59 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
             params, TrackerObjects.builder().events(trackerObjects.getEvents()).build());
 
     assertHasOnlyErrors(importReport, ValidationCode.E1098);
+  }
+
+  @Test
+  void shouldFailToUpdateTrackerEventWhenUserCannotReadEnrollmentAttributeOptionCombo()
+      throws IOException {
+    TrackerObjects trackerObjects =
+        testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json");
+    assertNoErrors(
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.CREATE).build(),
+            trackerObjects));
+    removeDataSharingFromEnrollmentAttributeOptionCombo();
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.UPDATE).build(),
+            TrackerObjects.builder().events(trackerObjects.getEvents()).build());
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1098);
+  }
+
+  @Test
+  void shouldFailToDeleteTrackerEventWhenUserCannotReadEnrollmentAttributeOptionCombo()
+      throws IOException {
+    TrackerObjects trackerObjects =
+        testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json");
+    assertNoErrors(
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.CREATE).build(),
+            trackerObjects));
+    removeDataSharingFromEnrollmentAttributeOptionCombo();
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.DELETE).build(),
+            TrackerObjects.builder().events(trackerObjects.getEvents()).build());
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1098);
+  }
+
+  /**
+   * Removes data sharing from zRXSQ4AQu7I, the only category option of the enrollment AOC
+   * wpVV2AvPM89 used in event-with-orgunit-change-create-data.json. The event itself uses the
+   * default AOC.
+   */
+  private void removeDataSharingFromEnrollmentAttributeOptionCombo() {
+    CategoryOption categoryOption = manager.get(CategoryOption.class, "zRXSQ4AQu7I");
+    categoryOption
+        .getSharing()
+        .setPublicAccess(AccessStringHelper.CATEGORY_NO_DATA_SHARING_DEFAULT);
+    manager.update(categoryOption);
+    manager.flush();
   }
 }
