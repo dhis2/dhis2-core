@@ -101,10 +101,9 @@ import org.slf4j.LoggerFactory;
  * its unique EPI, ANC by the ANC ID only, which is not unique ({@link TrackerProgram}).
  *
  * <p>The requests are those of {@link TrackerTest}'s export scenario for its tracker program (Child
- * Programme), which has the shape of EIR: a child with a non-repeatable birth stage. The event
- * program scenario and the bulk imports are left out; the database has no single-event program, and
- * bulk payloads for ANC and EIR do not exist yet. Instead an EIR clerk records the visit of the
- * child she opened, as Capture saves it ({@link RecordVisit}).
+ * Programme), which has the shape of EIR: a child with a non-repeatable birth stage. The writes are
+ * a clerk's in Capture: an EIR clerk records the visit of the child she opened, one event per
+ * request ({@link RecordVisit}).
  *
  * <p>Each iteration goes through the {@link Journey}s of a user, each a task such as searching a
  * child and opening it, grouped by journey and by the screens within it, as Capture shows them:
@@ -193,11 +192,13 @@ public class PerfLandMnchTrackerTest extends Simulation {
   // The screen of a working list.
   private static final String WORKING_LIST = "Working list";
 
-  // EIR searched by both names, as it needs two attributes to search, and by its unique EPI. A
-  // visit
-  // is an Immunization event: the next one is due after the stage's standard interval, 30 days.
-  // The visit records where the child was vaccinated, 9 at the facility, which dbgen fills on every
-  // visit: a dose would have to be the one due, as a rule rejects a dose given before.
+  // EIR searched by both names, as it needs two attributes to search, and by its unique EPI.
+  //
+  // A visit is an Immunization event with the vaccination place "From facility" (option code 9 of
+  // "EIR - Vaccination place"), as dbgen gives 80% of the visits. Its doses stay empty: the rule
+  // "Block answers to previously provided doses" rejects a dose the child got at an earlier visit,
+  // and the doses due depend on each child's history. The next visit is due after the stage's
+  // standard interval, 30 days.
   private static final TrackerProgram EIR =
       new TrackerProgram(
           "SSLpOM0r1U7", // Electronic Immunization Registry
@@ -242,8 +243,6 @@ public class PerfLandMnchTrackerTest extends Simulation {
               "Quick Check",
               // EIR's Names, eq
               p95(42, 102, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "ANC ID, eq")),
-          // A contact is 5 saves, one per stage, the 4 after the Quick Check shown by a rule: not
-          // yet
           Optional.empty());
 
   // Of every dbgen user. Not a property: run-simulation.sh passes the admin's as -Dpassword.
@@ -1395,8 +1394,8 @@ public class PerfLandMnchTrackerTest extends Simulation {
    * which Capture offers after the save (the stage's allowGenerateNextVisit). It is the event she
    * completes the next time she visits the person, in a later iteration or run on the same
    * database, so a person keeps one scheduled visit. Each event's project is that of the scheduled
-   * event, else of the enrollment's first event. Capture reads the enrollment dashboard again after
-   * each save: the test leaves these reads out, it read the dashboard when opening the person.
+   * event, else of the enrollment's first event. The test reads the enrollment dashboard once, when
+   * opening the person, where Capture reads it again after each save.
    */
   private record RecordVisit(
       TrackerProgram program,
