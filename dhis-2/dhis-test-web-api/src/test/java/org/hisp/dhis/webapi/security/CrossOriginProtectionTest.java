@@ -34,6 +34,7 @@ import static org.hisp.dhis.http.HttpClientAdapter.Header;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.util.Set;
 import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.configuration.ConfigurationService;
 import org.hisp.dhis.http.HttpMethod;
@@ -41,7 +42,6 @@ import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.test.webapi.AuthenticationApiTestBase;
 import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -56,7 +56,6 @@ import org.springframework.beans.factory.annotation.Autowired;
  *
  * @author Morten Svanæs <msvanaes@dhis2.org>
  */
-@Disabled
 class CrossOriginProtectionTest extends AuthenticationApiTestBase {
 
   private static final String SELF_ORIGIN = "http://localhost";
@@ -72,7 +71,7 @@ class CrossOriginProtectionTest extends AuthenticationApiTestBase {
 
   @BeforeEach
   void setUpAllowlist() {
-    // configurationService.setCorsWhitelist(Set.of(ALLOWLISTED_ORIGIN));
+    configurationService.setCorsWhitelist(Set.of(ALLOWLISTED_ORIGIN));
   }
 
   @ParameterizedTest
