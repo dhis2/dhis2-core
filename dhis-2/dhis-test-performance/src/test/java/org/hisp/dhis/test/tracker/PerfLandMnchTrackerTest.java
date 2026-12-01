@@ -226,10 +226,11 @@ public class PerfLandMnchTrackerTest extends Simulation {
               p95(42, 102, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "Names, eq"),
               p95(29, 151, AndroidClient.JOURNEY, "Search, like")),
           new Immunization(
-              "s53RFfXA75f",
-              "HdzfEcDLnhX",
-              "9",
-              // dbgen's doses of each visit of WHO's schedule (mnch.toml, IMM_EIR.values)
+              "s53RFfXA75f", // Immunization
+              "HdzfEcDLnhX", // EIR - Vaccination place
+              "9", // From facility
+              // The doses given at the 1st to the 6th visit of WHO's schedule, as dbgen gives them
+              // (mnch.toml, IMM_EIR.values): a visit after n completed ones gives those of index n.
               List.of(
                   // BCG, bOPV 0, hepatitis B birth dose
                   List.of("bpBUOvqy1Jn", "no7SkAxepi7", "qEtgKXZlMLE"),
