@@ -30,7 +30,6 @@
 package org.hisp.dhis.webapi.controller.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -38,6 +37,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.util.HashSet;
 import java.util.Set;
 import org.hisp.dhis.configuration.ConfigurationService;
+import org.hisp.dhis.feedback.ConflictException;
 import org.hisp.dhis.security.twofa.TwoFactorType;
 import org.hisp.dhis.test.webapi.AuthenticationApiTestBase;
 import org.hisp.dhis.user.User;
@@ -62,6 +62,9 @@ class CrossOriginGetFilterChainTest extends AuthenticationApiTestBase {
 
   private static final String DENIED_ORIGIN = "https://denied.example.org";
 
+  private static final String REJECTED_MESSAGE =
+      "Cross-origin request rejected: origin is not allowed";
+
   /** A handler annotated with {@code @RejectCrossOriginGet} that enrolls the user in TOTP 2FA. */
   private static final String QR_CODE_URL = "/api/2fa/qrCode";
 
@@ -72,14 +75,14 @@ class CrossOriginGetFilterChainTest extends AuthenticationApiTestBase {
   private User user;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws ConflictException {
     previousCorsWhitelist = new HashSet<>(configurationService.getCorsWhitelist());
     configurationService.setCorsWhitelist(Set.of(ALLOWED_ORIGIN));
     user = switchToNewUser("crossoriginuser");
   }
 
   @AfterEach
-  void restoreCorsWhitelist() {
+  void restoreCorsWhitelist() throws ConflictException {
     // the allowlist is cached outside the test transaction
     configurationService.setCorsWhitelist(previousCorsWhitelist);
   }
@@ -98,9 +101,10 @@ class CrossOriginGetFilterChainTest extends AuthenticationApiTestBase {
   void testDeniedOriginStopsBeforeHandler() throws Exception {
     MockHttpServletResponse response = getQrCode(DENIED_ORIGIN);
 
-    assertNotEquals(202, response.getStatus());
+    assertEquals(403, response.getStatus(), response.getContentAsString());
     assertNull(response.getHeader("Access-Control-Allow-Origin"));
-    assertEquals(0, response.getContentAsByteArray().length);
+    assertTrue(
+        response.getContentAsString().contains(REJECTED_MESSAGE), response.getContentAsString());
     assertEquals(TwoFactorType.NOT_ENABLED, twoFactorType());
   }
 
