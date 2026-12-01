@@ -35,7 +35,10 @@ import static org.hisp.dhis.schema.DefaultSchemaService.safeInvoke;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.common.EmbeddedObject;
 import org.hisp.dhis.common.IdentifiableObject;
@@ -108,6 +111,11 @@ public class ReferencesCheck implements ValidationCheck {
 
     Schema schema = ctx.getSchemaService().getSchema(HibernateProxyUtils.getRealClass(object));
 
+    IdentifiableObject persistedObject =
+        bundle.isPersisted(object)
+            ? bundle.getPreheat().get(bundle.getPreheatIdentifier(), object)
+            : null;
+
     schema.getProperties().stream()
         .filter(
             p ->
@@ -127,9 +135,9 @@ public class ReferencesCheck implements ValidationCheck {
               }
 
               if (!p.isCollection()) {
-                checkReference(ctx, bundle, object, preheatErrorReports, p);
+                checkReference(ctx, bundle, object, persistedObject, preheatErrorReports, p);
               } else {
-                checkCollection(ctx, bundle, object, preheatErrorReports, p);
+                checkCollection(ctx, bundle, object, persistedObject, preheatErrorReports, p);
               }
             });
 
@@ -169,9 +177,9 @@ public class ReferencesCheck implements ValidationCheck {
               }
 
               if (!property.isCollection()) {
-                checkReference(ctx, bundle, embeddedObject, preheatErrorReports, property);
+                checkReference(ctx, bundle, embeddedObject, null, preheatErrorReports, property);
               } else {
-                checkCollection(ctx, bundle, embeddedObject, preheatErrorReports, property);
+                checkCollection(ctx, bundle, embeddedObject, null, preheatErrorReports, property);
               }
             });
   }
@@ -180,6 +188,7 @@ public class ReferencesCheck implements ValidationCheck {
       ValidationContext ctx,
       ObjectBundle bundle,
       Object object,
+      Object persistedObject,
       List<PreheatErrorReport> preheatErrorReports,
       Property property) {
     IdentifiableObject refObject = safeInvoke(object, property.getGetterMethod());
@@ -203,7 +212,8 @@ public class ReferencesCheck implements ValidationCheck {
 
     if (ref != null
         && ctx.getAclService().isShareable(ref)
-        && !ctx.getAclService().canRead(bundle.getUserDetails(), ref)) {
+        && !ctx.getAclService().canRead(bundle.getUserDetails(), ref)
+        && !isPersistedReference(persistedObject, property, ref)) {
       preheatErrorReports.add(
           createError(bundle.getPreheatIdentifier(), ErrorCode.E5008, object, refObject, property));
     }
@@ -213,6 +223,7 @@ public class ReferencesCheck implements ValidationCheck {
       ValidationContext ctx,
       ObjectBundle bundle,
       Object object,
+      Object persistedObject,
       List<PreheatErrorReport> preheatErrorReports,
       Property property) {
     Collection<IdentifiableObject> objects =
@@ -223,6 +234,8 @@ public class ReferencesCheck implements ValidationCheck {
     }
 
     boolean isShareable = ctx.getAclService().isShareable(refObjects.iterator().next());
+    Set<String> persistedRefUids =
+        isShareable ? getPersistedReferenceUids(persistedObject, property) : Set.of();
 
     for (IdentifiableObject refObject : refObjects) {
       if (bundle.getPreheat().isDefault(refObject)) continue;
@@ -235,7 +248,8 @@ public class ReferencesCheck implements ValidationCheck {
                 bundle.getPreheatIdentifier(), ErrorCode.E5002, object, refObject, property));
       } else if (refObject != null
           && isShareable
-          && !ctx.getAclService().canRead(bundle.getUserDetails(), ref)) {
+          && !ctx.getAclService().canRead(bundle.getUserDetails(), ref)
+          && !persistedRefUids.contains(ref.getUid())) {
         preheatErrorReports.add(
             createError(
                 bundle.getPreheatIdentifier(), ErrorCode.E5008, object, refObject, property));
@@ -317,6 +331,41 @@ public class ReferencesCheck implements ValidationCheck {
                           PreheatIdentifier.UID.getIdentifiersWithName(object),
                           "userAccesses")));
     }
+  }
+
+  /**
+   * @return true if the given reference is the one currently associated with the persisted object
+   *     for the given (non-collection) property
+   */
+  private boolean isPersistedReference(
+      Object persistedObject, Property property, IdentifiableObject ref) {
+    if (persistedObject == null) {
+      return false;
+    }
+    IdentifiableObject persistedRef = safeInvoke(persistedObject, property.getGetterMethod());
+    return persistedRef != null && Objects.equals(persistedRef.getUid(), ref.getUid());
+  }
+
+  /**
+   * @return the UIDs of the references currently associated with the persisted object for the given
+   *     collection property, or an empty set if there is no persisted object
+   */
+  private Set<String> getPersistedReferenceUids(Object persistedObject, Property property) {
+    if (persistedObject == null) {
+      return Set.of();
+    }
+    Collection<IdentifiableObject> persistedRefs =
+        safeInvoke(persistedObject, property.getGetterMethod());
+    if (CollectionUtils.isEmpty(persistedRefs)) {
+      return Set.of();
+    }
+    Set<String> uids = new HashSet<>();
+    for (IdentifiableObject persistedRef : persistedRefs) {
+      if (persistedRef != null) {
+        uids.add(persistedRef.getUid());
+      }
+    }
+    return uids;
   }
 
   private boolean skipCheck(Class<?> type) {
