@@ -279,7 +279,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
                   new ContactStage("eR4sNwxkd9Q", "Laboratory Tests and Imaging"),
                   new ContactStage("gzxj2JB0xCk", "Symptoms and Follow-up"),
                   new ContactStage("n0hqa33uVjb", "Counselling and Treatment")),
-              "d4mOfPlHrEP"));
+              "d4mOfPlHrEP")); // ANC_VISIT_LATEST_DATE
 
   // Of every dbgen user. Not a property: run-simulation.sh passes the admin's as -Dpassword.
   private static final String PASSWORD = "Perf-Test-2026!";
