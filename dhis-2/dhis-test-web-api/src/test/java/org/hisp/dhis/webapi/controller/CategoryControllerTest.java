@@ -45,11 +45,16 @@ import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.DataDimensionType;
+import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonArray;
+import org.hisp.dhis.jsontree.JsonList;
 import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
 import org.hisp.dhis.test.webapi.json.domain.JsonCategory;
+import org.hisp.dhis.test.webapi.json.domain.JsonErrorReport;
 import org.hisp.dhis.test.webapi.json.domain.JsonIdentifiableObject;
+import org.hisp.dhis.test.webapi.json.domain.JsonImportSummary;
+import org.hisp.dhis.test.webapi.json.domain.JsonObjectReport;
 import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
 import org.hisp.dhis.user.User;
 import org.junit.jupiter.api.BeforeEach;
@@ -491,6 +496,63 @@ class CategoryControllerTest extends H2ControllerIntegrationTestBase {
         Set.of("readA1", "hiddenB1", "hiddenB2"),
         getCategoryOptionNames(setup.categoryId()),
         "the readable option left out is removed and the unreadable options are kept");
+  }
+
+  @Test
+  @DisplayName(
+      "In one metadata import, an unreadable CategoryOption is allowed only for the Category that already has it")
+  void importExistingAndNewCategoryWithInaccessibleCategoryOptionTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+    List<String> optionIds = setup.existingOptionIds();
+    String hiddenB1 = optionIds.get(2);
+    String newCategoryId = "NewCatUid01";
+
+    switchToNewUser(setup.user());
+    JsonImportSummary report =
+        POST(
+                "/metadata",
+                """
+                {
+                  'categories': [{
+                    'id': '%s',
+                    'name': 'SharedCategory',
+                    'shortName': 'SharedCategory',
+                    'dataDimensionType': 'DISAGGREGATION',
+                    'categoryOptions': [{'id':'%s'},{'id':'%s'},{'id':'%s'}]
+                  },{
+                    'id': '%s',
+                    'name': 'NewCategory',
+                    'shortName': 'NewCategory',
+                    'dataDimensionType': 'DISAGGREGATION',
+                    'categoryOptions': [{'id':'%s'}]
+                  }]
+                }"""
+                    .formatted(
+                        setup.categoryId(),
+                        optionIds.get(0),
+                        hiddenB1,
+                        optionIds.get(3),
+                        newCategoryId,
+                        hiddenB1))
+            .content(CONFLICT)
+            .get("response")
+            .as(JsonImportSummary.class);
+
+    List<JsonObjectReport> objectReports =
+        report.getTypeReport(Category.class).getObjectReports().stream().toList();
+    assertEquals(1, objectReports.size(), "only the new category is rejected");
+    assertEquals(newCategoryId, objectReports.get(0).getUid());
+    JsonList<JsonErrorReport> errorReports = objectReports.get(0).getErrorReports();
+    assertEquals(1, errorReports.size());
+    assertEquals(ErrorCode.E5008, errorReports.get(0).getErrorCode());
+    assertContains(hiddenB1, errorReports.get(0).getMessage());
+
+    switchToAdminUser();
+    assertEquals(
+        Set.of("readA1", "readA2", "hiddenB1", "hiddenB2"),
+        getCategoryOptionNames(setup.categoryId()),
+        "the existing category is unchanged as the import is atomic");
+    assertStatus(HttpStatus.NOT_FOUND, GET("/categories/" + newCategoryId));
   }
 
   /**
