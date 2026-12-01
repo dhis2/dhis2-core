@@ -35,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import com.google.common.collect.Sets;
@@ -50,6 +52,7 @@ import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramType;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.tracker.TrackerIdSchemeParams;
+import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.domain.Enrollment;
 import org.hisp.dhis.tracker.imports.domain.MetadataIdentifier;
@@ -90,6 +93,7 @@ class CategoryOptionComboValidatorTest extends TrackerTestBase {
             .CategoryOptionComboValidator();
 
     when(bundle.getPreheat()).thenReturn(preheat);
+    lenient().when(bundle.getStrategy(any())).thenReturn(TrackerImportStrategy.CREATE);
 
     TrackerIdSchemeParams idSchemes = TrackerIdSchemeParams.builder().build();
     reporter = new Reporter(idSchemes);
@@ -271,6 +275,194 @@ class CategoryOptionComboValidatorTest extends TrackerTestBase {
             r ->
                 r.getErrorCode() == ValidationCode.E1129
                     && r.getMessage().contains(program.getEnrollmentCategoryCombo().getUid())));
+  }
+
+  @Test
+  void shouldSucceedWhenEnrollmentOrgUnitIsSameAsCategoryOptionOrgUnit() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    Program program = setupProgram(district);
+    CategoryOption option = categoryOption('G', district);
+    CategoryOptionCombo aoc = setupAoc(program, option);
+    Enrollment enrollment = setupEnrollment(program, aoc, district);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertIsEmpty(reporter.getErrors());
+  }
+
+  @Test
+  void shouldSucceedWhenEnrollmentOrgUnitIsDescendantOfCategoryOptionOrgUnit() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit facility = createOrganisationUnit('F', district);
+    Program program = setupProgram(facility);
+    CategoryOption option = categoryOption('G', district);
+    CategoryOptionCombo aoc = setupAoc(program, option);
+    Enrollment enrollment = setupEnrollment(program, aoc, facility);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertIsEmpty(reporter.getErrors());
+  }
+
+  @Test
+  void shouldSucceedWhenEnrollmentOrgUnitIsWithinRestrictedOptionAndOtherOptionHasNoOrgUnits() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit facility = createOrganisationUnit('F', district);
+    Program program = setupProgram(facility);
+    CategoryOption restricted = categoryOption('G', district);
+    CategoryOption unrestricted = categoryOption('M');
+    CategoryOptionCombo aoc = setupAoc(program, restricted, unrestricted);
+    Enrollment enrollment = setupEnrollment(program, aoc, facility);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertIsEmpty(reporter.getErrors());
+  }
+
+  @Test
+  void shouldFailWhenEnrollmentOrgUnitIsNotWithinCategoryOptionOrgUnits() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit otherDistrict = createOrganisationUnit('O');
+    OrganisationUnit otherFacility = createOrganisationUnit('F', otherDistrict);
+    Program program = setupProgram(otherFacility);
+    CategoryOption option = categoryOption('G', district);
+    CategoryOptionCombo aoc = setupAoc(program, option);
+    Enrollment enrollment = setupEnrollment(program, aoc, otherFacility);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertHasOrgUnitError(otherFacility, option, aoc);
+  }
+
+  @Test
+  void shouldFailWhenEnrollmentOrgUnitIsNotWithinOneOfTheAOCCategoryOptions() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit facility = createOrganisationUnit('F', district);
+    OrganisationUnit siblingFacility = createOrganisationUnit('S', district);
+    Program program = setupProgram(facility);
+    CategoryOption fundingSource = categoryOption('G', district);
+    CategoryOption project = categoryOption('P', siblingFacility);
+    CategoryOptionCombo aoc = setupAoc(program, fundingSource, project);
+    Enrollment enrollment = setupEnrollment(program, aoc, facility);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertHasOrgUnitError(facility, project, aoc);
+  }
+
+  @Test
+  void shouldSucceedWhenEnrollmentIsUpdatedWithoutChangingOrgUnitOrAOC() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit otherFacility = createOrganisationUnit('F');
+    Program program = setupProgram(otherFacility);
+    CategoryOption option = categoryOption('G', district);
+    CategoryOptionCombo aoc = setupAoc(program, option);
+    Enrollment enrollment = setupEnrollment(program, aoc, otherFacility);
+    setupExistingEnrollment(otherFacility, aoc);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertIsEmpty(reporter.getErrors());
+  }
+
+  @Test
+  void shouldFailWhenEnrollmentOrgUnitIsUpdatedToOrgUnitNotWithinCategoryOptionOrgUnits() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit facility = createOrganisationUnit('F', district);
+    OrganisationUnit otherFacility = createOrganisationUnit('O');
+    Program program = setupProgram(otherFacility);
+    CategoryOption option = categoryOption('G', district);
+    CategoryOptionCombo aoc = setupAoc(program, option);
+    Enrollment enrollment = setupEnrollment(program, aoc, otherFacility);
+    setupExistingEnrollment(facility, aoc);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertHasOrgUnitError(otherFacility, option, aoc);
+  }
+
+  @Test
+  void shouldFailWhenEnrollmentAOCIsUpdatedToAOCNotAvailableInEnrollmentOrgUnit() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit otherFacility = createOrganisationUnit('F');
+    Program program = setupProgram(otherFacility);
+    CategoryOption option = categoryOption('G', district);
+    CategoryOptionCombo aoc = setupAoc(program, option);
+    Enrollment enrollment = setupEnrollment(program, aoc, otherFacility);
+    CategoryOptionCombo previousAoc = createCategoryOptionCombo(aoc.getCategoryCombo());
+    setupExistingEnrollment(otherFacility, previousAoc);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertHasOrgUnitError(otherFacility, option, aoc);
+  }
+
+  @Test
+  void shouldNotReportOrgUnitErrorWhenAOCIsNotInProgramCC() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit otherFacility = createOrganisationUnit('F');
+    Program program = setupProgram(otherFacility);
+    CategoryOption option = categoryOption('G', district);
+    CategoryOptionCombo aoc = setupAoc(program, option);
+    program.setEnrollmentCategoryCombo(categoryCombo('B'));
+    lenient()
+        .when(preheat.getOrganisationUnit(MetadataIdentifier.ofUid(ORG_UNIT_ID)))
+        .thenReturn(otherFacility);
+    Enrollment enrollment = enrollmentBuilder(program, aoc.getUid());
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertEquals(1, reporter.getErrors().size());
+    assertHasError(reporter, enrollment, ValidationCode.E1130);
+  }
+
+  private CategoryOption categoryOption(char uniqueIdentifier, OrganisationUnit... orgUnits) {
+    CategoryOption option = createCategoryOption(uniqueIdentifier);
+    option.setOrganisationUnits(Sets.newHashSet(orgUnits));
+    return option;
+  }
+
+  /**
+   * Creates an AOC with one category per given option and sets it as the program's enrollment CC.
+   */
+  private CategoryOptionCombo setupAoc(Program program, CategoryOption... options) {
+    Category[] categories = new Category[options.length];
+    for (int i = 0; i < options.length; i++) {
+      categories[i] = createCategory((char) ('A' + i), options[i]);
+    }
+    CategoryCombo cc = createCategoryCombo('R', categories);
+    cc.setDataDimensionType(DataDimensionType.ATTRIBUTE);
+    CategoryOptionCombo aoc = createCategoryOptionCombo(cc, options);
+    cc.setOptionCombos(Sets.newHashSet(aoc));
+    program.setEnrollmentCategoryCombo(cc);
+    when(preheat.getCategoryOptionCombo(MetadataIdentifier.ofUid(aoc))).thenReturn(aoc);
+    return aoc;
+  }
+
+  private Enrollment setupEnrollment(
+      Program program, CategoryOptionCombo aoc, OrganisationUnit orgUnit) {
+    when(preheat.getOrganisationUnit(MetadataIdentifier.ofUid(ORG_UNIT_ID))).thenReturn(orgUnit);
+    return enrollmentBuilder(program, aoc.getUid());
+  }
+
+  private void setupExistingEnrollment(OrganisationUnit orgUnit, CategoryOptionCombo aoc) {
+    org.hisp.dhis.tracker.model.Enrollment existing = new org.hisp.dhis.tracker.model.Enrollment();
+    existing.setOrganisationUnit(orgUnit);
+    existing.setAttributeOptionCombo(aoc);
+    when(bundle.getStrategy(any())).thenReturn(TrackerImportStrategy.UPDATE);
+    when(preheat.getEnrollment(ENROLLMENT_ID)).thenReturn(existing);
+  }
+
+  private void assertHasOrgUnitError(
+      OrganisationUnit orgUnit, CategoryOption option, CategoryOptionCombo aoc) {
+    assertEquals(1, reporter.getErrors().size());
+    assertTrue(
+        reporter.hasErrorReport(
+            r ->
+                r.getErrorCode() == ValidationCode.E1133
+                    && r.getMessage().contains(orgUnit.getUid())
+                    && r.getMessage().contains(option.getUid())
+                    && r.getMessage().contains(aoc.getUid())));
   }
 
   private void setUpDefaultCategoryCombo(Program program) {
