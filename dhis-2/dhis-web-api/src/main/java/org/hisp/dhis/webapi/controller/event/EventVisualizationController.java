@@ -29,10 +29,13 @@
  */
 package org.hisp.dhis.webapi.controller.event;
 
+import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
+import static org.hisp.dhis.analytics.AnalyticsConstants.KEY_LEVEL;
 import static org.hisp.dhis.common.DimensionType.PROGRAM_ATTRIBUTE;
 import static org.hisp.dhis.common.DimensionType.PROGRAM_DATA_ELEMENT;
 import static org.hisp.dhis.common.DimensionalObjectUtils.getQualifiedDimensions;
+import static org.hisp.dhis.common.DimensionalObjectUtils.getValueFromKeywordParam;
 import static org.hisp.dhis.common.IdScheme.UID;
 import static org.hisp.dhis.common.ValueType.ORGANISATION_UNIT;
 import static org.hisp.dhis.common.cache.CacheStrategy.RESPECT_SYSTEM_SETTING;
@@ -41,6 +44,7 @@ import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.conflict;
 import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.notFound;
 import static org.hisp.dhis.eventvisualization.EventVisualizationType.LINE_LIST;
 import static org.hisp.dhis.eventvisualization.EventVisualizationType.PIVOT_TABLE;
+import static org.hisp.dhis.eventvisualization.SimpleDimension.Type.OU;
 import static org.hisp.dhis.system.util.CodecUtils.filenameEncode;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_PNG;
 import static org.hisp.dhis.webapi.utils.FilterUtils.fromFilter;
@@ -51,13 +55,17 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import org.hisp.dhis.analytics.event.data.OrganisationUnitResolver;
+import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.DimensionService;
+import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.MetadataItem;
@@ -65,6 +73,7 @@ import org.hisp.dhis.common.OpenApi;
 import org.hisp.dhis.dxf2.webmessage.WebMessageException;
 import org.hisp.dhis.eventvisualization.EventVisualization;
 import org.hisp.dhis.eventvisualization.EventVisualizationService;
+import org.hisp.dhis.eventvisualization.SimpleDimension;
 import org.hisp.dhis.feedback.ConflictException;
 import org.hisp.dhis.i18n.I18nFormat;
 import org.hisp.dhis.i18n.I18nManager;
@@ -178,11 +187,19 @@ public class EventVisualizationController
       EventVisualization eventVisualization, GetObjectParams params) {
     eventVisualization.populateAnalyticalProperties();
 
+    List<OrganisationUnit> simpleDimensionOrgUnits =
+        resolveSimpleDimensionOrgUnits(
+            union(
+                eventVisualization.getColumns(),
+                eventVisualization.getRows(),
+                eventVisualization.getFilters()));
+
     User currentUser = userService.getUserByUsername(CurrentUserUtil.getCurrentUsername());
 
     if (currentUser != null) {
       Set<OrganisationUnit> roots = currentUser.getDataViewOrganisationUnitsWithFallback();
       addOrganizationUnitsToGraphMap(eventVisualization, roots);
+      addOrganizationUnitsToGraphMap(eventVisualization, simpleDimensionOrgUnits, roots);
       addFilterOrganizationUnitsToResponse(
           union(
               eventVisualization.getColumns(),
@@ -216,9 +233,79 @@ public class EventVisualizationController
 
   private void addOrganizationUnitsToGraphMap(
       EventVisualization eventVisualization, Set<OrganisationUnit> roots) {
-    for (OrganisationUnit ou : eventVisualization.getOrganisationUnits()) {
+    addOrganizationUnitsToGraphMap(
+        eventVisualization, eventVisualization.getOrganisationUnits(), roots);
+  }
+
+  private void addOrganizationUnitsToGraphMap(
+      EventVisualization eventVisualization,
+      List<OrganisationUnit> organisationUnits,
+      Set<OrganisationUnit> roots) {
+    for (OrganisationUnit ou : organisationUnits) {
       eventVisualization.getParentGraphMap().put(ou.getUid(), ou.getParentGraph(roots));
     }
+  }
+
+  /**
+   * Org unit dimensions backed by {@link SimpleDimension} (ie: "enrollmentOu", "registrationOu",
+   * and "ou" in multi-program visualizations) are persisted only as plain uids. So their items do
+   * not carry the org unit names, as the regular "ou" does. This method replaces the items which
+   * are org unit uids by the respective persisted {@link OrganisationUnit}, keeping each dimension
+   * with its own items, in the same order. Keywords like USER_ORGUNIT, LEVEL-x and OU_GROUP-x are
+   * kept untouched.
+   *
+   * @param dimensionalObjects the columns, rows and filters.
+   * @return all {@link OrganisationUnit} resolved.
+   */
+  private List<OrganisationUnit> resolveSimpleDimensionOrgUnits(
+      List<DimensionalObject> dimensionalObjects) {
+    List<DimensionalObject> orgUnitDimensions =
+        dimensionalObjects.stream()
+            .filter(Objects::nonNull)
+            .filter(d -> d.getDimensionType() == DimensionType.ORGANISATION_UNIT)
+            .filter(d -> SimpleDimension.Type.contains(d.getDimension()))
+            .filter(d -> isNotEmpty(d.getItems()))
+            .toList();
+
+    Set<String> uids =
+        orgUnitDimensions.stream()
+            .flatMap(d -> d.getItems().stream())
+            .filter(Objects::nonNull)
+            .filter(item -> !(item instanceof OrganisationUnit))
+            .map(DimensionalItemObject::getUid)
+            .filter(CodeGenerator::isValidUid)
+            .collect(Collectors.toSet());
+
+    if (uids.isEmpty()) {
+      return List.of();
+    }
+
+    List<OrganisationUnit> orgUnits = organisationUnitService.getOrganisationUnitsByUid(uids);
+    Map<String, OrganisationUnit> orgUnitsByUid =
+        orgUnits.stream()
+            .collect(Collectors.toMap(OrganisationUnit::getUid, ou -> ou, (a, b) -> a));
+
+    for (DimensionalObject dimension : orgUnitDimensions) {
+      List<DimensionalItemObject> items = new ArrayList<>();
+      boolean changed = false;
+
+      for (DimensionalItemObject item : dimension.getItems()) {
+        OrganisationUnit orgUnit = item != null ? orgUnitsByUid.get(item.getUid()) : null;
+
+        if (orgUnit != null && orgUnit != item) {
+          items.add(orgUnit);
+          changed = true;
+        } else {
+          items.add(item);
+        }
+      }
+
+      if (changed) {
+        dimension.setItems(items);
+      }
+    }
+
+    return orgUnits;
   }
 
   private void addFilterOrganizationUnitsToResponse(
@@ -323,8 +410,45 @@ public class EventVisualizationController
         .getFilterDimensions()
         .addAll(getQualifiedDimensions(eventVisualization.getFilters()));
     eventVisualization.associateSimpleDimensions();
+    normalizeOrgUnitLevels(eventVisualization);
 
     maybeLoadLegendSetInto(eventVisualization);
+  }
+
+  /**
+   * The "ou" {@link SimpleDimension} values are used, on read, to isolate the org units of each
+   * "ou" dimension (ie: one per program stage). Org unit levels can be posted as "LEVEL-uid", but
+   * are always read back as "LEVEL-number". So, we normalize them here, so both can be matched.
+   *
+   * <p>Multi-program visualizations are not touched, as they read the simple dimension values as
+   * they were posted.
+   */
+  private void normalizeOrgUnitLevels(EventVisualization eventVisualization) {
+    if (eventVisualization.isMultiProgram()) {
+      return;
+    }
+
+    for (SimpleDimension simpleDimension : eventVisualization.getSimpleDimensions()) {
+      if (OU.getDimension().equals(simpleDimension.getDimension())
+          && simpleDimension.getValues() != null) {
+        simpleDimension.setValues(
+            simpleDimension.getValues().stream().map(this::normalizeOrgUnitLevel).toList());
+      }
+    }
+  }
+
+  private String normalizeOrgUnitLevel(String value) {
+    if (value != null && value.startsWith(KEY_LEVEL)) {
+      Integer level =
+          organisationUnitService.getOrganisationUnitLevelByLevelOrUid(
+              getValueFromKeywordParam(value));
+
+      if (level != null) {
+        return KEY_LEVEL + level;
+      }
+    }
+
+    return value;
   }
 
   /**
