@@ -29,6 +29,7 @@ package org.hisp.dhis.user;
 
 import java.io.IOException;
 import java.util.Collection;
+import javax.annotation.CheckForNull;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
@@ -195,7 +196,7 @@ public class DefaultUserAccountService implements UserAccountService {
   }
 
   @Override
-  public boolean canUseEmailPasswordRecovery(User user) {
+  public boolean canUseEmailPasswordRecovery(@CheckForNull User user) {
     if (user == null) {
       return false;
     }
