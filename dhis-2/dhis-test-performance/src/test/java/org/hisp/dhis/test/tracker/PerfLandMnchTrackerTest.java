@@ -873,8 +873,8 @@ public class PerfLandMnchTrackerTest extends Simulation {
 
   /**
    * An immunization visit is an event of the repeatable {@code stage}, with {@code value} for
-   * {@code dataElement} and, given, the {@code doses} of the visit's number: the n-th visit, after
-   * n completed ones, gives {@code doses.get(n)}, none past them. The next one is due {@code
+   * {@code dataElement} and the doses due, each {@code true}: a visit after n completed ones gives
+   * {@code doses.get(n)}, none past the end of {@code doses}. The next one is due {@code
    * daysToNext} after it, the stage's standard interval Capture schedules it with ({@link
    * RecordImmunization}).
    */
