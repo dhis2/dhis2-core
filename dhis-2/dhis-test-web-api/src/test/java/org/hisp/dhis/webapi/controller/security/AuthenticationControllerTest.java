@@ -28,10 +28,12 @@
 package org.hisp.dhis.webapi.controller.security;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hisp.dhis.external.conf.ConfigurationKey.SERVER_BASE_URL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -39,8 +41,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.IOException;
 import java.util.Calendar;
+import java.util.stream.Stream;
 import org.hisp.dhis.appmanager.AppManager;
 import org.hisp.dhis.appmanager.AppStatus;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.setting.SettingKey;
 import org.hisp.dhis.setting.SystemSettingManager;
 import org.hisp.dhis.user.User;
@@ -51,8 +55,13 @@ import org.hisp.dhis.webapi.json.domain.JsonLoginResponse;
 import org.hisp.dhis.webapi.json.domain.JsonWebMessage;
 import org.jboss.aerogear.security.otp.Totp;
 import org.jboss.aerogear.security.otp.api.Base32;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
@@ -66,6 +75,24 @@ class AuthenticationControllerTest extends DhisAuthenticationApiTest {
   @Autowired SystemSettingManager systemSettingManager;
   @Autowired private SessionRegistry sessionRegistry;
   @Autowired private AppManager appManager;
+  @Autowired private DhisConfigurationProvider configurationProvider;
+
+  private String originalServerBaseUrl;
+
+  @BeforeEach
+  void rememberServerBaseUrl() {
+    originalServerBaseUrl =
+        configurationProvider.getProperties().getProperty(SERVER_BASE_URL.getKey());
+  }
+
+  @AfterEach
+  void restoreServerBaseUrl() {
+    if (originalServerBaseUrl == null) {
+      configurationProvider.getProperties().remove(SERVER_BASE_URL.getKey());
+    } else {
+      configurationProvider.getProperties().put(SERVER_BASE_URL.getKey(), originalServerBaseUrl);
+    }
+  }
 
   @Test
   void testSuccessfulLoginWithOldUsername() {
@@ -243,39 +270,38 @@ class AuthenticationControllerTest extends DhisAuthenticationApiTest {
     assertNull(loginResponse.getRedirectUrl());
   }
 
-  @Test
-  void testLoginWithCredentialsExpiredUser() {
-    systemSettingManager.saveSystemSetting(SettingKey.CREDENTIALS_EXPIRES, 1);
-    systemSettingManager.saveSystemSetting(SettingKey.ACCOUNT_RECOVERY, false);
-
-    User admin = userService.getUserByUsername("admin");
-
-    Calendar calendar = Calendar.getInstance();
-    calendar.setTime(admin.getPasswordLastUpdated());
-    calendar.add(Calendar.MONTH, -2);
-
-    admin.setPasswordLastUpdated(calendar.getTime());
-    userService.updateUser(admin);
-
-    JsonLoginResponse loginResponse =
-        POST("/auth/login", "{'username':'admin','password':'district'}")
-            .content(HttpStatus.OK)
-            .as(JsonLoginResponse.class);
-
-    assertEquals("PASSWORD_EXPIRED", loginResponse.getLoginStatus());
-    assertNull(loginResponse.getRedirectUrl());
+  /**
+   * No "SMTP not configured" case: the FakeMessageSender of this test context always reports itself
+   * as configured.
+   */
+  static Stream<Arguments> credentialsExpiredCases() {
+    String email = "admin@dhis2.org";
+    return Stream.of(
+        arguments("recovery disabled", false, true, email, "PASSWORD_EXPIRED"),
+        arguments("email recovery possible", true, true, email, "PASSWORD_EXPIRED_EMAIL_RECOVERY"),
+        arguments("no email", true, true, null, "PASSWORD_EXPIRED"),
+        arguments("server base URL unset", true, false, email, "PASSWORD_EXPIRED"));
   }
 
-  @Test
-  void testLoginWithCredentialsExpiredUserEmailRecovery() {
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("credentialsExpiredCases")
+  void testLoginWithCredentialsExpiredUser(
+      String description,
+      boolean recoveryEnabled,
+      boolean serverBaseUrlSet,
+      String email,
+      String expectedStatus) {
     systemSettingManager.saveSystemSetting(SettingKey.CREDENTIALS_EXPIRES, 1);
-    systemSettingManager.saveSystemSetting(SettingKey.ACCOUNT_RECOVERY, true);
+    systemSettingManager.saveSystemSetting(SettingKey.ACCOUNT_RECOVERY, recoveryEnabled);
     systemSettingManager.saveSystemSetting(SettingKey.EMAIL_HOST_NAME, "mail.example.com");
     systemSettingManager.saveSystemSetting(SettingKey.EMAIL_USERNAME, "noreply");
     systemSettingManager.saveSystemSetting(SettingKey.EMAIL_PASSWORD, "secret");
+    configurationProvider
+        .getProperties()
+        .put(SERVER_BASE_URL.getKey(), serverBaseUrlSet ? "http://localhost:8080" : "");
 
     User admin = userService.getUserByUsername("admin");
-    admin.setEmail("admin@dhis2.org");
+    admin.setEmail(email);
 
     Calendar calendar = Calendar.getInstance();
     calendar.setTime(admin.getPasswordLastUpdated());
@@ -289,34 +315,7 @@ class AuthenticationControllerTest extends DhisAuthenticationApiTest {
             .content(HttpStatus.OK)
             .as(JsonLoginResponse.class);
 
-    assertEquals("PASSWORD_EXPIRED_EMAIL_RECOVERY", loginResponse.getLoginStatus());
-    assertNull(loginResponse.getRedirectUrl());
-  }
-
-  @Test
-  void testLoginWithCredentialsExpiredUserNoEmailKeepsOldPasswordPath() {
-    systemSettingManager.saveSystemSetting(SettingKey.CREDENTIALS_EXPIRES, 1);
-    systemSettingManager.saveSystemSetting(SettingKey.ACCOUNT_RECOVERY, true);
-    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_HOST_NAME, "mail.example.com");
-    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_USERNAME, "noreply");
-    systemSettingManager.saveSystemSetting(SettingKey.EMAIL_PASSWORD, "secret");
-
-    User admin = userService.getUserByUsername("admin");
-    admin.setEmail(null);
-
-    Calendar calendar = Calendar.getInstance();
-    calendar.setTime(admin.getPasswordLastUpdated());
-    calendar.add(Calendar.MONTH, -2);
-
-    admin.setPasswordLastUpdated(calendar.getTime());
-    userService.updateUser(admin);
-
-    JsonLoginResponse loginResponse =
-        POST("/auth/login", "{'username':'admin','password':'district'}")
-            .content(HttpStatus.OK)
-            .as(JsonLoginResponse.class);
-
-    assertEquals("PASSWORD_EXPIRED", loginResponse.getLoginStatus());
+    assertEquals(expectedStatus, loginResponse.getLoginStatus());
     assertNull(loginResponse.getRedirectUrl());
   }
 
