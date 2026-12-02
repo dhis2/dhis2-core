@@ -702,7 +702,7 @@ public abstract class BaseAnalyticalObject extends BaseNameableObject implements
             .distinct()
             .map(itemsByUid::get)
             .filter(Objects::nonNull)
-            .collect(Collectors.toList());
+            .toList();
 
     // The qualified dimension must be used, so the program and program stage are kept.
     return new BaseDimensionalObject(
