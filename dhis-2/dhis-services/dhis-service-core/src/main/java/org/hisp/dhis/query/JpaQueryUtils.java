@@ -293,9 +293,17 @@ public class JpaQueryUtils {
    * is never null, so it can be negated: {@code NOT (condition)} is true exactly when the sharing
    * does not grant the access.
    *
-   * <p>The legacy condition is null when the sharing has no {@code users} map, or when the user's
-   * own entry has no access string. Only an access string grants access: such sharing grants
-   * nothing.
+   * <p>The wrapped condition grants the access only through:
+   *
+   * <ul>
+   *   <li>an owner that is null or the user
+   *   <li>a public access string that is missing (no sharing set) or has the access
+   *   <li>an access string with the access in the user's own entry or a group entry of the user
+   * </ul>
+   *
+   * <p>It is null, not false, when the sharing has no {@code users} map, or when the user's own
+   * entry has no access string. This condition makes such sharing grant nothing: a missing map is
+   * an empty one, and an entry without access string is ignored.
    */
   public static String generateNullSafeSQlQueryForSharingCheck(
       String sharingColumn, UserDetails user, String access) {
