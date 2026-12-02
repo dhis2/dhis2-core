@@ -34,7 +34,6 @@ import static org.hisp.dhis.jsontree.JsonSelector.AT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Set;
@@ -57,8 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Tests that a user manager without ALL can only give a user organisation unit scopes within its
- * own same scope, must leave the user with a data capture organisation unit, and cannot give a
- * looser data view max organisation unit level than its own [DHIS2-19071].
+ * own same scope, and must leave the user with a data capture organisation unit [DHIS2-19071].
  *
  * <p>Hierarchy: country, with the districts bo (with chiefdom badjia) and kenema.
  *
@@ -101,7 +99,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   /** The case of the ticket: data view and search inside the manager's, outside its capture. */
   @Test
   void createWithViewAndSearchInsideManagerScopesButOutsideItsCaptureIsAccepted() {
-    switchToManager(Set.of(bo), Set.of(country), Set.of(country), null);
+    switchToManager(Set.of(bo), Set.of(country), Set.of(country));
 
     assertStatus(
         HttpStatus.CREATED,
@@ -111,7 +109,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   @Test
   void updateWithViewAndSearchInsideManagerScopesButOutsideItsCaptureIsAccepted() {
     User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
-    switchToManager(Set.of(bo), Set.of(country), Set.of(country), null);
+    switchToManager(Set.of(bo), Set.of(country), Set.of(country));
 
     assertStatus(
         HttpStatus.OK,
@@ -123,7 +121,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   @Test
   void patchAddingViewInsideManagerViewButOutsideItsCaptureIsAccepted() {
     User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
-    switchToManager(Set.of(bo), Set.of(country), Set.of(country), null);
+    switchToManager(Set.of(bo), Set.of(country), Set.of(country));
 
     assertStatus(
         HttpStatus.OK,
@@ -136,7 +134,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   /** Inside the manager's capture is not enough when the manager has an explicit data view. */
   @Test
   void viewOutsideExplicitManagerViewIsRejected() {
-    switchToManager(Set.of(country), Set.of(bo), Set.of(bo), null);
+    switchToManager(Set.of(country), Set.of(bo), Set.of(bo));
 
     HttpResponse response =
         POST("/users", userJson("ywide", List.of(kenema), List.of(kenema), List.of(kenema)));
@@ -149,7 +147,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   /** The search scope of the manager is its data capture plus its search units. */
   @Test
   void searchInsideManagerCaptureButOutsideItsExplicitSearchIsAccepted() {
-    switchToManager(Set.of(country), Set.of(), Set.of(bo), null);
+    switchToManager(Set.of(country), Set.of(), Set.of(bo));
 
     assertStatus(
         HttpStatus.CREATED,
@@ -158,7 +156,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
 
   @Test
   void searchOutsideManagerCaptureAndSearchIsRejected() {
-    switchToManager(Set.of(bo), Set.of(), Set.of(kenema), null);
+    switchToManager(Set.of(bo), Set.of(), Set.of(kenema));
 
     assertEquals(
         List.of("teiSearchOrganisationUnits:" + country.getUid()),
@@ -170,7 +168,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
 
   @Test
   void userWithoutSearchUnitsUnderManagerWithNarrowerSearchIsAccepted() {
-    switchToManager(Set.of(country), Set.of(), Set.of(bo), null);
+    switchToManager(Set.of(country), Set.of(), Set.of(bo));
 
     assertStatus(
         HttpStatus.CREATED,
@@ -181,7 +179,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   @ParameterizedTest
   @ValueSource(strings = {"dataViewOrganisationUnits", "teiSearchOrganisationUnits"})
   void managerWithoutScopeFallsBackToItsCapture(String scope) {
-    switchToManager(Set.of(bo), Set.of(), Set.of(), null);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
 
     assertStatus(HttpStatus.CREATED, POST("/users", scopeJson("yinside", scope, badjia)));
     assertEquals(
@@ -195,7 +193,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   /** Without data view units the user views data for its capture: checked against the view. */
   @Test
   void captureOfUserWithoutViewMustBeInsideManagerView() {
-    switchToManager(Set.of(country), Set.of(bo), Set.of(), null);
+    switchToManager(Set.of(country), Set.of(bo), Set.of());
 
     assertStatus(
         HttpStatus.CREATED,
@@ -212,7 +210,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   @Test
   void renameOfUserHoldingUnitOutsideManagerScopeIsRejected() {
     User target = existingUser("target", Set.of(badjia), Set.of(country), Set.of());
-    switchToManager(Set.of(bo), Set.of(), Set.of(), null);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
 
     assertEquals(
         List.of("dataViewOrganisationUnits:" + country.getUid()),
@@ -230,7 +228,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
 
   @Test
   void createWithoutCaptureUnitIsRejected() {
-    switchToManager(Set.of(bo), Set.of(), Set.of(), null);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
 
     assertEquals(
         List.of("organisationUnits:organisationUnits"),
@@ -242,7 +240,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
 
   @Test
   void metadataImportOfUserWithoutCaptureUnitIsRejected() {
-    switchToManager(Set.of(bo), Set.of(), Set.of(), null);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
 
     HttpResponse response =
         POST("/metadata", "{'users':[" + userJson("ynone", List.of(), List.of(), List.of()) + "]}");
@@ -257,7 +255,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   @ValueSource(strings = {"rename", "password", "role"})
   void editOfExistingUserWithoutCaptureUnitIsRejected(String edit) {
     User target = existingUser("target", Set.of(), Set.of(), Set.of());
-    switchToManager(Set.of(country), Set.of(), Set.of(), null);
+    switchToManager(Set.of(country), Set.of(), Set.of());
 
     String patch =
         switch (edit) {
@@ -276,7 +274,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   @Test
   void editOfExistingUserWithoutCaptureUnitIsAcceptedWhenOneIsAdded() {
     User target = existingUser("target", Set.of(), Set.of(), Set.of());
-    switchToManager(Set.of(country), Set.of(), Set.of(), null);
+    switchToManager(Set.of(country), Set.of(), Set.of());
 
     assertStatus(
         HttpStatus.OK,
@@ -286,7 +284,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   @Test
   void removingLastCaptureUnitIsRejected() {
     User target = existingUser("target", Set.of(bo), Set.of(), Set.of());
-    switchToManager(Set.of(country), Set.of(), Set.of(), null);
+    switchToManager(Set.of(country), Set.of(), Set.of());
 
     assertEquals(
         List.of("organisationUnits:organisationUnits"),
@@ -308,186 +306,31 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   }
 
   @Test
-  void superuserMayCreateUserWithoutCaptureUnitOrLevel() {
+  void superuserMayCreateUserWithoutCaptureUnit() {
     assertStatus(
         HttpStatus.CREATED, POST("/users", userJson("ynone", List.of(), List.of(), List.of())));
-  }
-
-  // -------------------------------------------------------------------------
-  // Data view max organisation unit level
-  // -------------------------------------------------------------------------
-
-  /** On create the level may not be looser (none or deeper) than the manager's. */
-  @ParameterizedTest
-  @CsvSource(
-      nullValues = "none",
-      value = {
-        "none, none, CREATED",
-        "none, 4, CREATED",
-        "3, none, CONFLICT",
-        "3, 4, CONFLICT",
-        "3, 3, CREATED",
-        "3, 2, CREATED",
-        "3, 0, CREATED",
-        "3, -1, CREATED",
-        "0, none, CONFLICT",
-        "0, 1, CONFLICT",
-        "0, 0, CREATED",
-        "0, -1, CREATED"
-      })
-  void dataViewMaxLevelMayNotBeLooserThanManagers(
-      Integer managerLevel, Integer userLevel, HttpStatus expected) {
-    switchToManager(Set.of(bo), Set.of(), Set.of(), managerLevel);
-
-    HttpResponse response =
-        POST(
-            "/users",
-            withLevel(userJson("ylevel", List.of(badjia), List.of(), List.of()), userLevel));
-
-    assertEquals(expected, response.status(), () -> response.contentUnchecked().toString());
-    if (expected == HttpStatus.CONFLICT) {
-      assertEquals(
-          List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
-          errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
-    }
-  }
-
-  @ParameterizedTest
-  @CsvSource(
-      nullValues = "none",
-      value = {
-        "3, none, '[1 to 3], but number given was null'",
-        "3, 4, '[1 to 3], but number given was 4'",
-        "0, none, '[0 to 0], but number given was null'",
-        "0, 1, '[0 to 0], but number given was 1'"
-      })
-  void dataViewMaxLevelErrorStatesTheAllowedRange(
-      Integer managerLevel, Integer userLevel, String expected) {
-    switchToManager(Set.of(bo), Set.of(), Set.of(), managerLevel);
-
-    HttpResponse response =
-        POST(
-            "/users",
-            withLevel(userJson("ylevel", List.of(badjia), List.of(), List.of()), userLevel));
-
-    String message = errorReport(response, ErrorCode.E4008).getMessage();
-    assertTrue(message.endsWith(expected), message);
-  }
-
-  /** An update that keeps the persisted level is not checked against the manager's level. */
-  @ParameterizedTest
-  @CsvSource(
-      nullValues = "none",
-      value = {
-        "none, put-rename",
-        "none, patch-rename",
-        "none, patch-role",
-        "5, put-rename",
-        "5, patch-rename"
-      })
-  void updateKeepingThePersistedLevelIsAccepted(Integer persistedLevel, String edit) {
-    User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
-    target.setDataViewMaxOrganisationUnitLevel(persistedLevel);
-    userService.updateUser(target);
-    switchToManager(Set.of(bo), Set.of(), Set.of(), 3);
-
-    String url = "/users/" + target.getUid();
-    HttpResponse response =
-        switch (edit) {
-          case "put-rename" ->
-              PUT(
-                  url,
-                  withLevel(
-                      userJson("target", List.of(badjia), List.of(), List.of())
-                          .replace("'firstName':'F'", "'firstName':'Renamed'"),
-                      persistedLevel));
-          case "patch-rename" -> PATCH(url, "[{'op':'replace','path':'/firstName','value':'R'}]");
-          default ->
-              PATCH(
-                  url,
-                  "[{'op':'add','path':'/userRoles','value':[{'id':'%s'}]}]"
-                      .formatted(plainRole.getUid()));
-        };
-
-    assertStatus(HttpStatus.OK, response);
-  }
-
-  /** An update that changes the level is checked: a PUT without the level clears it. */
-  @ParameterizedTest
-  @CsvSource(
-      nullValues = "none",
-      value = {
-        "none, 4, CONFLICT",
-        "none, 3, OK",
-        "2, none, CONFLICT",
-        "2, 4, CONFLICT",
-        "2, 1, OK",
-        "5, 4, CONFLICT"
-      })
-  void updateChangingTheLevelIsChecked(
-      Integer persistedLevel, Integer newLevel, HttpStatus expected) {
-    User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
-    target.setDataViewMaxOrganisationUnitLevel(persistedLevel);
-    userService.updateUser(target);
-    switchToManager(Set.of(bo), Set.of(), Set.of(), 3);
-
-    HttpResponse response =
-        PUT(
-            "/users/" + target.getUid(),
-            withLevel(userJson("target", List.of(badjia), List.of(), List.of()), newLevel));
-
-    assertEquals(expected, response.status(), () -> response.contentUnchecked().toString());
-    if (expected == HttpStatus.CONFLICT) {
-      assertEquals(
-          List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
-          errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
-    }
-  }
-
-  @Test
-  void patchChangingTheLevelIsChecked() {
-    User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
-    switchToManager(Set.of(bo), Set.of(), Set.of(), 3);
-    String url = "/users/" + target.getUid();
-
-    assertEquals(
-        List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
-        errors(
-            PATCH(url, "[{'op':'add','path':'/dataViewMaxOrganisationUnitLevel','value':4}]"),
-            HttpStatus.CONFLICT,
-            ErrorCode.E4008));
-    assertStatus(
-        HttpStatus.OK,
-        PATCH(url, "[{'op':'add','path':'/dataViewMaxOrganisationUnitLevel','value':2}]"));
   }
 
   // -------------------------------------------------------------------------
   // Delete
   // -------------------------------------------------------------------------
 
-  /** The save rules for data capture unit and level do not apply when a user is deleted. */
-  @ParameterizedTest
-  @CsvSource(
-      nullValues = "none",
-      value = {"no-capture, none", "no-level, 3", "deeper-level, 3"})
-  void deleteOfUserNotFollowingTheSaveRulesIsAccepted(String target, Integer managerLevel) {
-    User user =
-        switch (target) {
-          case "no-capture" -> existingUser("target", Set.of(), Set.of(), Set.of());
-          case "no-level" -> existingUser("target", Set.of(badjia), Set.of(), Set.of());
-          default -> existingUserWithLevel("target", Set.of(badjia), 5);
-        };
-    switchToManager(Set.of(bo), Set.of(), Set.of(), managerLevel, "F_USER_DELETE");
+  /** The data capture unit rule does not apply when a user is deleted. */
+  @Test
+  void deleteOfUserWithoutCaptureUnitIsAccepted() {
+    User user = existingUser("target", Set.of(), Set.of(), Set.of());
+    switchToManager(Set.of(bo), Set.of(), Set.of(), "F_USER_DELETE");
 
     assertStatus(HttpStatus.OK, DELETE("/users/" + user.getUid()));
     switchToAdminUser();
     assertNull(userService.getUser(user.getUid()));
   }
 
+  /** The payload of the delete has only the id, so no data capture unit. */
   @Test
   void metadataImportDeleteOfUserByIdIsAccepted() {
-    User user = existingUserWithLevel("target", Set.of(badjia), 5);
-    switchToManager(Set.of(bo), Set.of(), Set.of(), 3, "F_USER_DELETE");
+    User user = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+    switchToManager(Set.of(bo), Set.of(), Set.of(), "F_USER_DELETE");
 
     assertStatus(
         HttpStatus.OK,
@@ -511,7 +354,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
               existingUser("target", Set.of(badjia), Set.of(country), Set.of());
           default -> existingUser("target", Set.of(badjia), Set.of(), Set.of(country));
         };
-    switchToManager(Set.of(bo), Set.of(country), Set.of(country), null, "F_USER_DELETE");
+    switchToManager(Set.of(bo), Set.of(country), Set.of(country), "F_USER_DELETE");
 
     HttpResponse response = DELETE("/users/" + user.getUid());
 
@@ -528,7 +371,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
 
   @Test
   void inviteFollowingTheRulesIsAccepted() {
-    switchToManager(Set.of(bo), Set.of(), Set.of(), null);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
 
     assertStatus(
         HttpStatus.CREATED, POST("/users/invite", inviteJson("yinvited", List.of(badjia))));
@@ -536,7 +379,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
 
   @Test
   void inviteWithCaptureOutsideManagerCaptureIsRejected() {
-    switchToManager(Set.of(bo), Set.of(), Set.of(), null);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
 
     HttpResponse response = POST("/users/invite", inviteJson("yinvited", List.of(kenema)));
 
@@ -550,7 +393,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
 
   @Test
   void inviteWithoutCaptureUnitIsRejected() {
-    switchToManager(Set.of(bo), Set.of(), Set.of(), null);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
 
     HttpResponse response = POST("/users/invite", inviteJson("yinvited", List.of()));
 
@@ -564,7 +407,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   /** The bulk invite answers 204 and creates only the invites that follow the rules. */
   @Test
   void bulkInviteCreatesOnlyTheInvitesFollowingTheRules() {
-    switchToManager(Set.of(bo), Set.of(), Set.of(), null);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
 
     assertStatus(
         HttpStatus.NO_CONTENT,
@@ -589,28 +432,21 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   @Test
   void replicaOfSourceWithViewInsideManagerViewButOutsideItsCaptureIsAccepted() {
     User source = existingUser("source", Set.of(badjia), Set.of(country), Set.of());
-    switchToManager(Set.of(bo), Set.of(country), Set.of(), null, "F_REPLICATE_USER");
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), "F_REPLICATE_USER");
 
     assertStatus(HttpStatus.CREATED, POST("/users/" + source.getUid() + "/replica", replica()));
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "view-outside, E7617",
-    "capture-outside-view, E7617",
-    "no-capture, E4000",
-    "no-level, E4008"
-  })
+  @CsvSource({"view-outside, E7617", "capture-outside-view, E7617", "no-capture, E4000"})
   void replicaOfSourceBreakingTheRulesIsRejected(String source, ErrorCode expected) {
     User src =
         switch (source) {
           case "view-outside" -> existingUser("source", Set.of(bo), Set.of(kenema), Set.of());
           case "capture-outside-view" -> existingUser("source", Set.of(kenema), Set.of(), Set.of());
-          case "no-capture" -> existingUser("source", Set.of(), Set.of(), Set.of());
-          default -> existingUser("source", Set.of(bo), Set.of(), Set.of());
+          default -> existingUser("source", Set.of(), Set.of(), Set.of());
         };
-    Integer managerLevel = "no-level".equals(source) ? 3 : null;
-    switchToManager(Set.of(country), Set.of(bo), Set.of(), managerLevel, "F_REPLICATE_USER");
+    switchToManager(Set.of(country), Set.of(bo), Set.of(), "F_REPLICATE_USER");
 
     HttpResponse response = POST("/users/" + src.getUid() + "/replica", replica());
 
@@ -638,19 +474,10 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     return user;
   }
 
-  private User existingUserWithLevel(
-      String username, Set<OrganisationUnit> capture, Integer level) {
-    User user = existingUser(username, capture, Set.of(), Set.of());
-    user.setDataViewMaxOrganisationUnitLevel(level);
-    userService.updateUser(user);
-    return user;
-  }
-
   private void switchToManager(
       Set<OrganisationUnit> capture,
       Set<OrganisationUnit> dataView,
       Set<OrganisationUnit> search,
-      Integer maxLevel,
       String... extraAuthorities) {
     String[] authorities = new String[extraAuthorities.length + 1];
     authorities[0] = "F_USER_ADD";
@@ -659,7 +486,6 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     manager.getOrganisationUnits().addAll(capture);
     manager.getDataViewOrganisationUnits().addAll(dataView);
     manager.getTeiSearchOrganisationUnits().addAll(search);
-    manager.setDataViewMaxOrganisationUnitLevel(maxLevel);
     userService.updateUser(manager);
     switchContextToUser(manager);
   }
@@ -682,13 +508,6 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     return "dataViewOrganisationUnits".equals(scope)
         ? userJson(username, List.of(badjia), unitList, List.of())
         : userJson(username, List.of(badjia), List.of(), unitList);
-  }
-
-  private static String withLevel(String userJson, Integer level) {
-    return level == null
-        ? userJson
-        : userJson.replace(
-            "'userRoles'", "'dataViewMaxOrganisationUnitLevel':" + level + ",'userRoles'");
   }
 
   private String inviteJson(String username, List<OrganisationUnit> capture) {

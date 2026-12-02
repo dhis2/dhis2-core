@@ -164,19 +164,12 @@ public class SecurityCheck implements ObjectValidationCheck {
     }
   }
 
-  /**
-   * A user that is created or updated must follow the save rules; an update passes the stored user,
-   * so rules on a changed value only apply when the value changes. A delete has its own check.
-   */
+  /** A user that is created or updated must follow the save rules; a delete has its own check. */
   private static List<ErrorReport> validateUser(
       User user, ImportStrategy importMode, ObjectBundle bundle, ValidationContext ctx) {
     UserService userService = ctx.getUserService();
-    if (importMode.isDelete()) {
-      return userService.validateUserDeleteAccess(user, bundle.getUserDetails());
-    }
-    User persistedUser =
-        importMode.isUpdate() ? bundle.getPreheat().get(bundle.getPreheatIdentifier(), user) : null;
-    return userService.validateUserCreateOrUpdateAccess(
-        user, persistedUser, bundle.getUserDetails());
+    return importMode.isDelete()
+        ? userService.validateUserDeleteAccess(user, bundle.getUserDetails())
+        : userService.validateUserCreateOrUpdateAccess(user, bundle.getUserDetails());
   }
 }

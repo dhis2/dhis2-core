@@ -31,7 +31,6 @@ package org.hisp.dhis.user;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -63,7 +62,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -167,8 +165,7 @@ class UserAuthorizationLookupTest {
             Set.of("OrgUnitIns1", "OrgUnitOut1", "OrgUnitUnk1")))
         .thenReturn(List.of(inside, outside));
 
-    List<ErrorReport> errors =
-        userService.validateUserCreateOrUpdateAccess(user, null, currentUser);
+    List<ErrorReport> errors = userService.validateUserCreateOrUpdateAccess(user, currentUser);
 
     List<String> orgUnitErrors =
         errors.stream()
@@ -183,7 +180,7 @@ class UserAuthorizationLookupTest {
   }
 
   // -------------------------------------------------------------------------
-  // Organisation unit scopes, data capture unit and max level [DHIS2-19071]
+  // Organisation unit scopes and data capture unit [DHIS2-19071]
   // -------------------------------------------------------------------------
 
   private static final OrganisationUnit ROOT = orgUnit("OrgUnitRoot", "/OrgUnitRoot");
@@ -199,7 +196,7 @@ class UserAuthorizationLookupTest {
   @ParameterizedTest
   @EnumSource(names = {"DATA_VIEW_ORG_UNITS", "TEI_SEARCH_ORG_UNITS"})
   void scopeInsideSameAdminScopeButOutsideAdminCaptureIsAccepted(UserOrgUnitProperty scope) {
-    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(ROOT), null);
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(ROOT));
     User user = user(Set.of(BADJIA), Set.of(), Set.of());
     scopeOf(user, scope).add(ROOT);
 
@@ -209,7 +206,7 @@ class UserAuthorizationLookupTest {
   /** A data view inside the admin's capture but outside its explicit data view is not. */
   @Test
   void dataViewInsideAdminCaptureButOutsideExplicitAdminDataViewIsRejected() {
-    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT), null);
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT));
     User user = user(Set.of(BADJIA), Set.of(KENEMA), Set.of());
 
     assertEquals(
@@ -219,7 +216,7 @@ class UserAuthorizationLookupTest {
   /** The search scope of the admin is its capture plus its search units. */
   @Test
   void searchInsideAdminCaptureButOutsideExplicitAdminSearchIsAccepted() {
-    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(BO), null);
+    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(BO));
     User user = user(Set.of(BADJIA), Set.of(), Set.of(KENEMA));
 
     assertEquals(List.of(), errors(validate(user), ErrorCode.E7617));
@@ -227,7 +224,7 @@ class UserAuthorizationLookupTest {
 
   @Test
   void searchOutsideAdminCaptureAndSearchIsRejected() {
-    givenAdmin(Set.of(BO), Set.of(), Set.of(BADJIA), null);
+    givenAdmin(Set.of(BO), Set.of(), Set.of(BADJIA));
     User user = user(Set.of(BADJIA), Set.of(), Set.of(KENEMA));
 
     assertEquals(
@@ -236,7 +233,7 @@ class UserAuthorizationLookupTest {
 
   @Test
   void captureOutsideAdminCaptureIsRejected() {
-    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(ROOT), null);
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(ROOT));
     User user = user(Set.of(KENEMA), Set.of(BADJIA), Set.of());
 
     assertEquals(List.of("organisationUnits:OrgUnitKene"), errors(validate(user), ErrorCode.E7617));
@@ -245,7 +242,7 @@ class UserAuthorizationLookupTest {
   /** Without data view units the user views data for its capture units: checked against view. */
   @Test
   void emptyDataViewChecksCaptureAgainstAdminDataView() {
-    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT), null);
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT));
     User user = user(Set.of(KENEMA), Set.of(), Set.of());
 
     assertEquals(
@@ -254,7 +251,7 @@ class UserAuthorizationLookupTest {
 
   @Test
   void emptyDataViewIsAcceptedWhenCaptureIsInsideAdminDataView() {
-    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT), null);
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT));
     User user = user(Set.of(BADJIA), Set.of(), Set.of());
 
     assertEquals(List.of(), errors(validate(user), ErrorCode.E7617));
@@ -263,7 +260,7 @@ class UserAuthorizationLookupTest {
   /** An unknown capture unit is reported once, also when it stands in for the data view. */
   @Test
   void unknownCaptureUnitIsReportedOnce() {
-    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(ROOT), null);
+    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(ROOT));
     User user = user(Set.of(orgUnit("OrgUnitUnk1", null)), Set.of(), Set.of());
 
     assertEquals(List.of("organisationUnits:OrgUnitUnk1"), errors(validate(user), ErrorCode.E7617));
@@ -271,7 +268,7 @@ class UserAuthorizationLookupTest {
 
   @Test
   void userWithoutCaptureUnitIsRejected() {
-    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(ROOT), null);
+    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(ROOT));
     User user = user(Set.of(), Set.of(BO), Set.of(BO));
 
     assertEquals(
@@ -279,69 +276,16 @@ class UserAuthorizationLookupTest {
   }
 
   @Test
-  void superuserMayLeaveUserWithoutCaptureUnitOrLevel() {
+  void superuserMayLeaveUserWithoutCaptureUnit() {
     when(currentUser.isSuper()).thenReturn(true);
 
     assertEquals(List.of(), validate(user(Set.of(), Set.of(), Set.of())));
     verifyNoInteractions(organisationUnitService);
   }
 
-  /** The max level of the user may not be looser (deeper or none) than the admin's. */
-  @ParameterizedTest
-  @CsvSource(
-      nullValues = "none",
-      value = {
-        "none, none, false",
-        "none, 5, false",
-        "3, none, true",
-        "3, 4, true",
-        "3, 3, false",
-        "3, 2, false"
-      })
-  void dataViewMaxLevelMayNotBeLooserThanAdmins(
-      Integer adminLevel, Integer userLevel, boolean rejected) {
-    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(ROOT), adminLevel);
-    User user = user(Set.of(BO), Set.of(), Set.of());
-    user.setDataViewMaxOrganisationUnitLevel(userLevel);
-
-    List<ErrorReport> levelErrors =
-        validate(user).stream().filter(e -> e.getErrorCode() == ErrorCode.E4008).toList();
-
-    assertEquals(rejected ? 1 : 0, levelErrors.size(), levelErrors::toString);
-    if (rejected) {
-      assertEquals("dataViewMaxOrganisationUnitLevel", levelErrors.get(0).getErrorProperty());
-    }
-  }
-
-  /** An update checks the level only when it differs from the stored one. */
-  @ParameterizedTest
-  @CsvSource(
-      nullValues = "none",
-      value = {
-        "none, none, false",
-        "5, 5, false",
-        "none, 4, true",
-        "2, none, true",
-        "2, 4, true",
-        "5, 2, false"
-      })
-  void updateChecksTheLevelOnlyWhenItChanges(
-      Integer storedLevel, Integer userLevel, boolean rejected) {
-    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(ROOT), 3);
-    User stored = user(Set.of(BO), Set.of(), Set.of());
-    stored.setDataViewMaxOrganisationUnitLevel(storedLevel);
-    User user = user(Set.of(BO), Set.of(), Set.of());
-    user.setDataViewMaxOrganisationUnitLevel(userLevel);
-
-    List<ErrorReport> errors =
-        userService.validateUserCreateOrUpdateAccess(user, stored, currentUser);
-
-    assertEquals(rejected ? 1 : 0, errors(errors, ErrorCode.E4008).size(), errors::toString);
-  }
-
   /**
-   * A delete is not held to the data capture unit and level rules, and checks all organisation
-   * units of the user against the data capture scope of the admin.
+   * A delete is not held to the data capture unit rule, and checks all organisation units of the
+   * user against the data capture scope of the admin.
    */
   @Test
   void deleteChecksAllOrgUnitsAgainstAdminCaptureOnly() {
@@ -361,10 +305,7 @@ class UserAuthorizationLookupTest {
   }
 
   private void givenAdmin(
-      Set<OrganisationUnit> capture,
-      Set<OrganisationUnit> dataView,
-      Set<OrganisationUnit> search,
-      Integer maxLevel) {
+      Set<OrganisationUnit> capture, Set<OrganisationUnit> dataView, Set<OrganisationUnit> search) {
     Set<String> searchWithFallback = uids(search.isEmpty() ? capture : search);
     Set<String> effectiveSearch = new HashSet<>(uids(capture));
     effectiveSearch.addAll(searchWithFallback);
@@ -373,13 +314,12 @@ class UserAuthorizationLookupTest {
     when(currentUser.getUserDataOrgUnitIds())
         .thenReturn(uids(dataView.isEmpty() ? capture : dataView));
     when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(effectiveSearch);
-    when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(maxLevel);
     when(organisationUnitService.getOrganisationUnitsByUid(any()))
         .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
   }
 
   private List<ErrorReport> validate(User user) {
-    return userService.validateUserCreateOrUpdateAccess(user, null, currentUser);
+    return userService.validateUserCreateOrUpdateAccess(user, currentUser);
   }
 
   /** The errors of the given code as {@code errorProperty:firstArg}. */
@@ -396,7 +336,6 @@ class UserAuthorizationLookupTest {
     user.setOrganisationUnits(new HashSet<>(capture));
     user.setDataViewOrganisationUnits(new HashSet<>(dataView));
     user.setTeiSearchOrganisationUnits(new HashSet<>(search));
-    assertNull(user.getDataViewMaxOrganisationUnitLevel());
     return user;
   }
 

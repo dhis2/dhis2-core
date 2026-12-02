@@ -435,17 +435,13 @@ public interface UserService {
    * scope of the current user: data capture, data view and search. The data view scope of the
    * current user falls back to its data capture scope when empty; its search scope is its data
    * capture plus its search organisation units. A user without data view organisation units has its
-   * data capture organisation units checked against the data view scope of the current user. When
-   * the user is created, or an update changes it, the data view max organisation unit level of the
-   * user may not be deeper than the one of the current user, if that is set.
+   * data capture organisation units checked against the data view scope of the current user.
    *
    * @param user the User.
-   * @param persistedUser the stored User when the user is updated, null when it is created.
    * @param currentUser the current User.
    * @return a list of ErrorReport.
    */
-  List<ErrorReport> validateUserCreateOrUpdateAccess(
-      User user, @CheckForNull User persistedUser, UserDetails currentUser);
+  List<ErrorReport> validateUserCreateOrUpdateAccess(User user, UserDetails currentUser);
 
   /**
    * Validate that the current user is allowed to delete the given user. Unless the current user has

@@ -131,8 +131,6 @@ import org.springframework.web.client.RestTemplate;
 @Service("org.hisp.dhis.user.UserService")
 public class DefaultUserService implements UserService {
 
-  private static final String DATA_VIEW_MAX_LEVEL = "dataViewMaxOrganisationUnitLevel";
-
   private final UserStore userStore;
   private final UserGroupService userGroupService;
   private final UserRoleStore userRoleStore;
@@ -707,8 +705,7 @@ public class DefaultUserService implements UserService {
 
   @Override
   @Transactional(readOnly = true)
-  public List<ErrorReport> validateUserCreateOrUpdateAccess(
-      User user, @CheckForNull User persistedUser, UserDetails currentUser) {
+  public List<ErrorReport> validateUserCreateOrUpdateAccess(User user, UserDetails currentUser) {
 
     List<ErrorReport> errors = new ArrayList<>();
 
@@ -720,7 +717,6 @@ public class DefaultUserService implements UserService {
 
     checkHasDataCaptureOrgUnit(user, errors);
     checkIsInOrgUnitScopes(user, currentUser, errors);
-    checkDataViewMaxOrgUnitLevel(user, persistedUser, currentUser, errors);
 
     return errors;
   }
@@ -762,34 +758,6 @@ public class DefaultUserService implements UserService {
       errors.add(
           new ErrorReport(User.class, ErrorCode.E4000, ORG_UNITS.getValue())
               .setErrorProperty(ORG_UNITS.getValue()));
-    }
-  }
-
-  /**
-   * The data view max organisation unit level of the user may not be looser than the one of the
-   * current user: a user limited to a level cannot give a deeper level, or none. It is checked when
-   * the user is created and when an update changes the level.
-   */
-  private static void checkDataViewMaxOrgUnitLevel(
-      User user,
-      @CheckForNull User persistedUser,
-      UserDetails currentUser,
-      List<ErrorReport> errors) {
-    Integer maxLevel = currentUser.getDataViewMaxOrganisationUnitLevel();
-    if (maxLevel == null) {
-      return;
-    }
-    Integer level = user.getDataViewMaxOrganisationUnitLevel();
-    if (persistedUser != null
-        && Objects.equals(level, persistedUser.getDataViewMaxOrganisationUnitLevel())) {
-      return;
-    }
-    if (level == null || level > maxLevel) {
-      int minLevel = Math.min(1, maxLevel);
-      errors.add(
-          new ErrorReport(
-                  User.class, ErrorCode.E4008, DATA_VIEW_MAX_LEVEL, minLevel, maxLevel, level)
-              .setErrorProperty(DATA_VIEW_MAX_LEVEL));
     }
   }
 
@@ -2074,7 +2042,7 @@ public class DefaultUserService implements UserService {
   private void checkCanReplicateUser(User source, UserDetails currentUser)
       throws ForbiddenException {
     checkCanChangeUser(source, currentUser);
-    throwIfAny(validateUserCreateOrUpdateAccess(source, null, currentUser));
+    throwIfAny(validateUserCreateOrUpdateAccess(source, currentUser));
 
     if (currentUser.isSuper()) {
       return;
