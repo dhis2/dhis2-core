@@ -35,9 +35,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.cache.Cache;
 import org.hisp.dhis.cache.CacheProvider;
@@ -206,11 +208,12 @@ public class CategoryOptionComboService {
       @Nonnull Collection<T> items,
       @Nonnull Function<T, CategoryOptionCombo> getter,
       @Nonnull BiConsumer<T, CategoryOptionCombo> setter) {
-    Set<Long> ids = new HashSet<>();
-    for (T item : items) {
-      CategoryOptionCombo placeholder = getter.apply(item);
-      if (placeholder != null) ids.add(placeholder.getId());
-    }
+    Set<Long> ids =
+        items.stream()
+            .map(getter)
+            .filter(Objects::nonNull)
+            .map(CategoryOptionCombo::getId)
+            .collect(Collectors.toSet());
     if (ids.isEmpty()) return;
     Map<Long, CategoryOptionCombo> loaded = new HashMap<>();
     for (CategoryOptionCombo aoc : getAttributeOptionCombosWithOptions(ids)) {
