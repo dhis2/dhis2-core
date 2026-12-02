@@ -999,7 +999,6 @@ left join dataelement de on de.uid = eventdatavalue.dataelement_uid
     }
   }
 
-
   private void addCategoryOptionComboConditions(
       StringBuilder sql,
       MapSqlParameterSource sqlParams,
