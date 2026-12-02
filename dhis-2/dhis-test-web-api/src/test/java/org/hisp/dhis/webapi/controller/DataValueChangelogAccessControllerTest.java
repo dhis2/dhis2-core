@@ -188,7 +188,7 @@ class DataValueChangelogAccessControllerTest extends PostgresControllerIntegrati
   }
 
   @Test
-  @DisplayName("A user sharing entry without access string grants data read, as AclService does")
+  @DisplayName("A user sharing entry without access string grants no data read")
   void testChangelog_userSharingEntryWithoutAccessString() {
     User reader = createAndAddUser("reader", manager.get(OrganisationUnit.class, ou));
     setSharing(
@@ -197,16 +197,10 @@ class DataValueChangelogAccessControllerTest extends PostgresControllerIntegrati
         format("{'public':'rw------','users':{'%1$s':{'id':'%1$s'}}}", reader.getUid()));
 
     switchToNewUser(reader);
-    assertTrue(getChangelogValues("").contains("31"));
-    assertTrue(getChangelogValues("&ds=" + metadataOnlyDs).contains("31"));
-    assertStatus(
-        HttpStatus.OK,
-        GET(
-            "/dataEntry/dataValueContext?de={de}&pe={pe}&ou={ou}&co={co}",
-            metadataOnlyDe,
-            PE,
-            ou,
-            coc));
+    assertFalse(getChangelogValues("").contains("31"));
+    JsonObject error =
+        GET("/audits/dataValue?ds={ds}", metadataOnlyDs).content(HttpStatus.CONFLICT);
+    assertEquals("E2010", error.getString("errorCode").string());
   }
 
   @Test
