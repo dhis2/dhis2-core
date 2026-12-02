@@ -54,8 +54,8 @@ import org.hisp.dhis.common.UID;
 import org.hisp.dhis.commons.util.SqlHelper;
 import org.hisp.dhis.event.EventStatus;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
-import org.hisp.dhis.query.JpaQueryUtils;
-import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.security.acl.AccessControlStore;
+import org.hisp.dhis.security.acl.DataReadableAocs;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
@@ -138,6 +138,8 @@ class JdbcTrackedEntityStore {
           entry("inactive", "inactive"));
 
   private final SystemSettingsProvider settingsProvider;
+
+  private final AccessControlStore accessControlStore;
 
   /** Export reads. Enforces the tracker export deadline. */
   @Qualifier(TrackerExportTimeoutConfig.TRACKER_EXPORT_JDBC_TEMPLATE)
@@ -672,27 +674,30 @@ class JdbcTrackedEntityStore {
       sql.append(" and ").append(ENROLLMENT_ALIAS).append(".deleted is false ");
     }
 
-    addEnrollmentAttributeOptionComboCondition(sql);
+    addEnrollmentAttributeOptionComboCondition(sql, sqlParameters);
   }
 
   /**
-   * Restricts enrollments to those whose attribute option combo is readable by the current user,
-   * meaning the user has data read access to every one of its category options.
+   * Restricts enrollments to those of attribute option combos the user may read data of, as the
+   * enrollment and event exports do ({@link
+   * AccessControlStore#getDataReadableAttributeOptionCombos}).
    */
-  private void addEnrollmentAttributeOptionComboCondition(StringBuilder sql) {
-    if (!getCurrentUserDetails().isSuper()) {
-      sql.append(" and ")
-          .append(ENROLLMENT_ALIAS)
-          .append(".attributeoptioncomboid not in (")
-          .append(
-              "select cocco.categoryoptioncomboid from categoryoptioncombos_categoryoptions cocco ")
-          .append("inner join categoryoption co on co.categoryoptionid = cocco.categoryoptionid ")
-          .append("where not coalesce((")
-          .append(
-              JpaQueryUtils.generateSQlQueryForSharingCheck(
-                  "co.sharing", getCurrentUserDetails(), AclService.LIKE_READ_DATA))
-          .append("), false))");
+  private void addEnrollmentAttributeOptionComboCondition(
+      StringBuilder sql, MapSqlParameterSource sqlParameters) {
+    if (!sqlParameters.hasValue("readableAocs")) {
+      // on the export template, so the lookup is bounded by the export deadline
+      DataReadableAocs readable =
+          accessControlStore.getDataReadableAttributeOptionCombos(
+              namedParameterJdbcTemplate, getCurrentUserDetails(), null);
+      if (readable.isUnrestricted()) {
+        return;
+      }
+      sqlParameters.addValue("readableAocs", readable.ids());
     }
+    sql.append(
+            " and exists (select 1 from unnest(cast(:readableAocs as bigint[])) a(id) where a.id = ")
+        .append(ENROLLMENT_ALIAS)
+        .append(".attributeoptioncomboid)");
   }
 
   /**
