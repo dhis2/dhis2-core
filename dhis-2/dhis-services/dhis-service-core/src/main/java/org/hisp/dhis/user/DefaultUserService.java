@@ -70,6 +70,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
 import javax.annotation.CheckForNull;
@@ -706,7 +707,8 @@ public class DefaultUserService implements UserService {
 
   @Override
   @Transactional(readOnly = true)
-  public List<ErrorReport> validateUserCreateOrUpdateAccess(User user, UserDetails currentUser) {
+  public List<ErrorReport> validateUserCreateOrUpdateAccess(
+      User user, @CheckForNull User persistedUser, UserDetails currentUser) {
 
     List<ErrorReport> errors = new ArrayList<>();
 
@@ -714,6 +716,37 @@ public class DefaultUserService implements UserService {
       return errors;
     }
 
+    checkSuperuserRolesAndGroups(user, currentUser, errors);
+
+    checkHasDataCaptureOrgUnit(user, errors);
+    checkIsInOrgUnitScopes(user, currentUser, errors);
+    checkDataViewMaxOrgUnitLevel(user, persistedUser, currentUser, errors);
+
+    return errors;
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<ErrorReport> validateUserDeleteAccess(User user, UserDetails currentUser) {
+
+    List<ErrorReport> errors = new ArrayList<>();
+
+    if (user == null || currentUser.isSuper()) {
+      return errors;
+    }
+
+    checkSuperuserRolesAndGroups(user, currentUser, errors);
+    checkIsInOrgUnitHierarchy(user, currentUser, errors);
+
+    return errors;
+  }
+
+  /**
+   * Checks that the user does not have the ALL authority and that the current user may give the
+   * roles and groups of the user.
+   */
+  private void checkSuperuserRolesAndGroups(
+      User user, UserDetails currentUser, List<ErrorReport> errors) {
     User userToChange = userStore.get(user.getId());
     if (userToChange != null && userToChange.isSuper()) {
       errors.add(new ErrorReport(User.class, ErrorCode.E3041, currentUser.getUsername()));
@@ -721,12 +754,6 @@ public class DefaultUserService implements UserService {
 
     checkHasAccessToUserRoles(user, currentUser, errors);
     checkHasAccessToUserGroups(user, currentUser, errors);
-
-    checkHasDataCaptureOrgUnit(user, errors);
-    checkIsInOrgUnitScopes(user, currentUser, errors);
-    checkDataViewMaxOrgUnitLevel(user, currentUser, errors);
-
-    return errors;
   }
 
   /** Every user saved by a user without ALL keeps at least one data capture organisation unit. */
@@ -740,18 +767,28 @@ public class DefaultUserService implements UserService {
 
   /**
    * The data view max organisation unit level of the user may not be looser than the one of the
-   * current user: a user limited to a level cannot give a deeper level, or none.
+   * current user: a user limited to a level cannot give a deeper level, or none. It is checked when
+   * the user is created and when an update changes the level.
    */
   private static void checkDataViewMaxOrgUnitLevel(
-      User user, UserDetails currentUser, List<ErrorReport> errors) {
+      User user,
+      @CheckForNull User persistedUser,
+      UserDetails currentUser,
+      List<ErrorReport> errors) {
     Integer maxLevel = currentUser.getDataViewMaxOrganisationUnitLevel();
     if (maxLevel == null) {
       return;
     }
     Integer level = user.getDataViewMaxOrganisationUnitLevel();
+    if (persistedUser != null
+        && Objects.equals(level, persistedUser.getDataViewMaxOrganisationUnitLevel())) {
+      return;
+    }
     if (level == null || level > maxLevel) {
+      int minLevel = Math.min(1, maxLevel);
       errors.add(
-          new ErrorReport(User.class, ErrorCode.E4008, DATA_VIEW_MAX_LEVEL, 1, maxLevel, level)
+          new ErrorReport(
+                  User.class, ErrorCode.E4008, DATA_VIEW_MAX_LEVEL, minLevel, maxLevel, level)
               .setErrorProperty(DATA_VIEW_MAX_LEVEL));
     }
   }
@@ -759,24 +796,61 @@ public class DefaultUserService implements UserService {
   /**
    * Checks that each organisation unit scope of the user is within the same scope of the current
    * user: data capture within data capture, data view within data view and search within search.
-   * The data view and search scopes of the current user fall back to its data capture scope when
-   * empty. A user without data view organisation units views data for its data capture organisation
-   * units, so those are then checked against the data view scope of the current user. The
-   * organisation units are loaded in one query, as the payload objects lack the path.
+   * The data view scope of the current user falls back to its data capture scope when empty. The
+   * search scope of the current user is its data capture plus its search organisation units. A user
+   * without data view organisation units views data for its data capture organisation units, so
+   * those are then checked against the data view scope of the current user.
    */
   private void checkIsInOrgUnitScopes(
       User user, UserDetails currentUser, List<ErrorReport> errors) {
     Set<OrganisationUnit> capture = nonNull(user.getOrganisationUnits());
     Set<OrganisationUnit> dataView = nonNull(user.getDataViewOrganisationUnits());
-    Set<OrganisationUnit> search = nonNull(user.getTeiSearchOrganisationUnits());
     boolean dataViewFromCapture = dataView.isEmpty();
 
     Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope =
         new EnumMap<>(UserOrgUnitProperty.class);
     unitsByScope.put(ORG_UNITS, capture);
     unitsByScope.put(DATA_VIEW_ORG_UNITS, dataViewFromCapture ? capture : dataView);
-    unitsByScope.put(TEI_SEARCH_ORG_UNITS, search);
+    unitsByScope.put(TEI_SEARCH_ORG_UNITS, nonNull(user.getTeiSearchOrganisationUnits()));
 
+    checkOrgUnitsInScopes(
+        unitsByScope,
+        dataViewFromCapture,
+        scope -> getOrgUnitScope(currentUser, scope),
+        currentUser,
+        errors);
+  }
+
+  /**
+   * Checks that all organisation units of the user are within the data capture scope of the current
+   * user. A delete keeps this check, which applied to every save before each scope was compared
+   * with the same scope.
+   */
+  private void checkIsInOrgUnitHierarchy(
+      User user, UserDetails currentUser, List<ErrorReport> errors) {
+    Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope =
+        new EnumMap<>(UserOrgUnitProperty.class);
+    unitsByScope.put(ORG_UNITS, nonNull(user.getOrganisationUnits()));
+    unitsByScope.put(DATA_VIEW_ORG_UNITS, nonNull(user.getDataViewOrganisationUnits()));
+    unitsByScope.put(TEI_SEARCH_ORG_UNITS, nonNull(user.getTeiSearchOrganisationUnits()));
+
+    Set<String> captureScope = currentUser.getUserOrgUnitIds();
+    checkOrgUnitsInScopes(unitsByScope, false, scope -> captureScope, currentUser, errors);
+  }
+
+  /**
+   * Checks the organisation units of each scope of the user against the given bound of the current
+   * user. The organisation units are loaded in one query, as the payload objects lack the path.
+   *
+   * @param dataViewFromCapture the data view entry holds the data capture organisation units, so
+   *     unknown ones are reported only for the data capture scope
+   */
+  private void checkOrgUnitsInScopes(
+      Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope,
+      boolean dataViewFromCapture,
+      Function<UserOrgUnitProperty, Set<String>> scopeBound,
+      UserDetails currentUser,
+      List<ErrorReport> errors) {
     Set<String> uids = new HashSet<>();
     unitsByScope.values().forEach(units -> uids.addAll(getUids(units)));
     if (uids.isEmpty()) {
@@ -788,7 +862,6 @@ public class DefaultUserService implements UserService {
     }
     for (Map.Entry<UserOrgUnitProperty, Set<OrganisationUnit>> entry : unitsByScope.entrySet()) {
       UserOrgUnitProperty scope = entry.getKey();
-      // Unknown capture units are reported once, for the data capture scope.
       boolean reportUnknown = scope != DATA_VIEW_ORG_UNITS || !dataViewFromCapture;
       List<OrganisationUnit> loaded = new ArrayList<>(entry.getValue().size());
       for (OrganisationUnit orgUnit : entry.getValue()) {
@@ -800,17 +873,17 @@ public class DefaultUserService implements UserService {
           errors.add(orgUnitNotInScope(orgUnit, scope, currentUser));
         }
       }
-      checkLoadedOrgUnitsInScope(loaded, scope, currentUser, errors);
+      checkLoadedOrgUnitsInScope(loaded, scope, scopeBound.apply(scope), currentUser, errors);
     }
   }
 
-  /** Like {@link #checkIsInOrgUnitScopes} for organisation units loaded from the store. */
+  /** Checks organisation units loaded from the store against the given scope bound. */
   private static void checkLoadedOrgUnitsInScope(
       Collection<OrganisationUnit> organisationUnits,
       UserOrgUnitProperty scope,
+      Set<String> scopeIds,
       UserDetails currentUser,
       List<ErrorReport> errors) {
-    Set<String> scopeIds = getOrgUnitScope(currentUser, scope);
     for (OrganisationUnit orgUnit : organisationUnits) {
       if (!orgUnit.isDescendant(scopeIds)) {
         errors.add(orgUnitNotInScope(orgUnit, scope, currentUser));
@@ -818,12 +891,15 @@ public class DefaultUserService implements UserService {
     }
   }
 
-  /** The organisation unit UIDs of the given scope of the user, with data capture as fallback. */
+  /**
+   * The organisation unit UIDs of the given scope of the user. Data view falls back to data capture
+   * when empty; search is data capture plus search.
+   */
   private static Set<String> getOrgUnitScope(UserDetails user, UserOrgUnitProperty scope) {
     return switch (scope) {
       case ORG_UNITS -> user.getUserOrgUnitIds();
       case DATA_VIEW_ORG_UNITS -> user.getUserDataOrgUnitIds();
-      case TEI_SEARCH_ORG_UNITS -> user.getUserSearchOrgUnitIds();
+      case TEI_SEARCH_ORG_UNITS -> user.getUserEffectiveSearchOrgUnitIds();
     };
   }
 
@@ -1060,7 +1136,11 @@ public class DefaultUserService implements UserService {
       }
     } else if (OrganisationUnit.class == itemType && !currentUser.isSuper()) {
       checkLoadedOrgUnitsInScope(
-          (Collection<OrganisationUnit>) additions, ORG_UNITS, currentUser, errors);
+          (Collection<OrganisationUnit>) additions,
+          ORG_UNITS,
+          currentUser.getUserOrgUnitIds(),
+          currentUser,
+          errors);
     }
 
     throwIfAny(errors);
@@ -1994,7 +2074,7 @@ public class DefaultUserService implements UserService {
   private void checkCanReplicateUser(User source, UserDetails currentUser)
       throws ForbiddenException {
     checkCanChangeUser(source, currentUser);
-    throwIfAny(validateUserCreateOrUpdateAccess(source, currentUser));
+    throwIfAny(validateUserCreateOrUpdateAccess(source, null, currentUser));
 
     if (currentUser.isSuper()) {
       return;

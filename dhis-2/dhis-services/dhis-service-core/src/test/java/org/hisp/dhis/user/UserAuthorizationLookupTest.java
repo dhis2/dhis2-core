@@ -162,12 +162,13 @@ class UserAuthorizationLookupTest {
     when(settingsProvider.getCurrentSettings()).thenReturn(settings);
     when(currentUser.getUserOrgUnitIds()).thenReturn(Set.of("OrgUnitRoot"));
     when(currentUser.getUserDataOrgUnitIds()).thenReturn(Set.of("OrgUnitRoot"));
-    when(currentUser.getUserSearchOrgUnitIds()).thenReturn(Set.of("OrgUnitRoot"));
+    when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(Set.of("OrgUnitRoot"));
     when(organisationUnitService.getOrganisationUnitsByUid(
             Set.of("OrgUnitIns1", "OrgUnitOut1", "OrgUnitUnk1")))
         .thenReturn(List.of(inside, outside));
 
-    List<ErrorReport> errors = userService.validateUserCreateOrUpdateAccess(user, currentUser);
+    List<ErrorReport> errors =
+        userService.validateUserCreateOrUpdateAccess(user, null, currentUser);
 
     List<String> orgUnitErrors =
         errors.stream()
@@ -205,22 +206,32 @@ class UserAuthorizationLookupTest {
     assertEquals(List.of(), errors(validate(user), ErrorCode.E7617));
   }
 
-  /** A scope of the user inside the admin's capture but outside its explicit scope is not. */
-  @ParameterizedTest
-  @EnumSource(names = {"DATA_VIEW_ORG_UNITS", "TEI_SEARCH_ORG_UNITS"})
-  void scopeInsideAdminCaptureButOutsideExplicitAdminScopeIsRejected(UserOrgUnitProperty scope) {
-    Set<OrganisationUnit> bo = Set.of(BO);
-    Set<OrganisationUnit> root = Set.of(ROOT);
-    givenAdmin(
-        root,
-        scope == UserOrgUnitProperty.DATA_VIEW_ORG_UNITS ? bo : root,
-        scope == UserOrgUnitProperty.TEI_SEARCH_ORG_UNITS ? bo : root,
-        null);
-    User user = user(Set.of(KENEMA), Set.of(), Set.of());
-    scopeOf(user, scope).add(KENEMA);
+  /** A data view inside the admin's capture but outside its explicit data view is not. */
+  @Test
+  void dataViewInsideAdminCaptureButOutsideExplicitAdminDataViewIsRejected() {
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT), null);
+    User user = user(Set.of(BADJIA), Set.of(KENEMA), Set.of());
 
     assertEquals(
-        List.of(scope.getValue() + ":OrgUnitKene"), errors(validate(user), ErrorCode.E7617));
+        List.of("dataViewOrganisationUnits:OrgUnitKene"), errors(validate(user), ErrorCode.E7617));
+  }
+
+  /** The search scope of the admin is its capture plus its search units. */
+  @Test
+  void searchInsideAdminCaptureButOutsideExplicitAdminSearchIsAccepted() {
+    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(BO), null);
+    User user = user(Set.of(BADJIA), Set.of(), Set.of(KENEMA));
+
+    assertEquals(List.of(), errors(validate(user), ErrorCode.E7617));
+  }
+
+  @Test
+  void searchOutsideAdminCaptureAndSearchIsRejected() {
+    givenAdmin(Set.of(BO), Set.of(), Set.of(BADJIA), null);
+    User user = user(Set.of(BADJIA), Set.of(), Set.of(KENEMA));
+
+    assertEquals(
+        List.of("teiSearchOrganisationUnits:OrgUnitKene"), errors(validate(user), ErrorCode.E7617));
   }
 
   @Test
@@ -302,22 +313,73 @@ class UserAuthorizationLookupTest {
     }
   }
 
+  /** An update checks the level only when it differs from the stored one. */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "none, none, false",
+        "5, 5, false",
+        "none, 4, true",
+        "2, none, true",
+        "2, 4, true",
+        "5, 2, false"
+      })
+  void updateChecksTheLevelOnlyWhenItChanges(
+      Integer storedLevel, Integer userLevel, boolean rejected) {
+    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(ROOT), 3);
+    User stored = user(Set.of(BO), Set.of(), Set.of());
+    stored.setDataViewMaxOrganisationUnitLevel(storedLevel);
+    User user = user(Set.of(BO), Set.of(), Set.of());
+    user.setDataViewMaxOrganisationUnitLevel(userLevel);
+
+    List<ErrorReport> errors =
+        userService.validateUserCreateOrUpdateAccess(user, stored, currentUser);
+
+    assertEquals(rejected ? 1 : 0, errors(errors, ErrorCode.E4008).size(), errors::toString);
+  }
+
+  /**
+   * A delete is not held to the data capture unit and level rules, and checks all organisation
+   * units of the user against the data capture scope of the admin.
+   */
+  @Test
+  void deleteChecksAllOrgUnitsAgainstAdminCaptureOnly() {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    when(currentUser.getUserOrgUnitIds()).thenReturn(uids(Set.of(BO)));
+    when(organisationUnitService.getOrganisationUnitsByUid(any()))
+        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
+    User inside = user(Set.of(), Set.of(BADJIA), Set.of(BO));
+    User outside = user(Set.of(BADJIA), Set.of(ROOT), Set.of(KENEMA));
+
+    List<ErrorReport> insideErrors = userService.validateUserDeleteAccess(inside, currentUser);
+    assertEquals(List.of(), errors(insideErrors, ErrorCode.E7617));
+    assertEquals(List.of(), errors(insideErrors, ErrorCode.E4000));
+    assertEquals(
+        List.of("dataViewOrganisationUnits:OrgUnitRoot", "teiSearchOrganisationUnits:OrgUnitKene"),
+        errors(userService.validateUserDeleteAccess(outside, currentUser), ErrorCode.E7617));
+  }
+
   private void givenAdmin(
       Set<OrganisationUnit> capture,
       Set<OrganisationUnit> dataView,
       Set<OrganisationUnit> search,
       Integer maxLevel) {
+    Set<String> searchWithFallback = uids(search.isEmpty() ? capture : search);
+    Set<String> effectiveSearch = new HashSet<>(uids(capture));
+    effectiveSearch.addAll(searchWithFallback);
     when(settingsProvider.getCurrentSettings()).thenReturn(settings);
     when(currentUser.getUserOrgUnitIds()).thenReturn(uids(capture));
-    when(currentUser.getUserDataOrgUnitIds()).thenReturn(uids(dataView));
-    when(currentUser.getUserSearchOrgUnitIds()).thenReturn(uids(search));
+    when(currentUser.getUserDataOrgUnitIds())
+        .thenReturn(uids(dataView.isEmpty() ? capture : dataView));
+    when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(effectiveSearch);
     when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(maxLevel);
     when(organisationUnitService.getOrganisationUnitsByUid(any()))
         .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
   }
 
   private List<ErrorReport> validate(User user) {
-    return userService.validateUserCreateOrUpdateAccess(user, currentUser);
+    return userService.validateUserCreateOrUpdateAccess(user, null, currentUser);
   }
 
   /** The errors of the given code as {@code errorProperty:firstArg}. */
