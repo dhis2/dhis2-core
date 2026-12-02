@@ -284,6 +284,7 @@ jobs:
         echo "* \`pgbadger.html\` - SQL log analysis report (if SQL logging enabled)" >> $GITHUB_STEP_SUMMARY
         echo "* \`gc.log\` - JVM GC and safepoint logs (always captured; analyze with [Eclipse Jifa](https://github.com/eclipse-jifa/jifa))" >> $GITHUB_STEP_SUMMARY
         echo "* \`resources.env\` - What DHIS2, Postgres and Gatling used and waited for during the run (always captured, on Linux)" >> $GITHUB_STEP_SUMMARY
+        echo "* \`sql-stats-top.md\`, \`sql-stats.tsv\` - Per query statistics from pg_stat_statements (if \`CAPTURE_SQL_STATS\` enabled)" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
 
         echo "### Compare with another run" >> $GITHUB_STEP_SUMMARY
