@@ -171,14 +171,11 @@ public class DefaultAclService implements AclService {
     if (canAccess(userDetails, schema.getAuthorityByType(AuthorityType.DATA_READ))) {
 
       if (object instanceof CategoryOptionCombo) {
-        return checkOptionComboSharingPermission(userDetails, object, Permission.DATA_READ)
-            || checkOptionComboSharingPermission(userDetails, object, Permission.DATA_WRITE);
-      } else {
-
-        return schema.isDataShareable()
-            && (checkSharingPermission(userDetails, object, Permission.DATA_READ)
-                || checkSharingPermission(userDetails, object, Permission.DATA_WRITE));
+        return checkOptionComboSharingPermission(userDetails, object, Permission.DATA_READ);
       }
+
+      return schema.isDataShareable()
+          && checkSharingPermission(userDetails, object, Permission.DATA_READ);
     }
 
     return false;
@@ -704,7 +701,8 @@ public class DefaultAclService implements AclService {
   }
 
   /**
-   * If the given user allowed to access the given object using the permissions given.
+   * If the given user allowed to access the given object using the permissions given. A user or
+   * user group entry without a value (JSON {@code null}) grants nothing.
    *
    * @param userDetails to check against
    * @param object Object to check against
@@ -724,7 +722,8 @@ public class DefaultAclService implements AclService {
       for (UserGroupAccess userGroupAccess : sharing.getUserGroups().values()) {
         // Check if user is allowed to read this object through group
         // access
-        if (AccessStringHelper.isEnabled(userGroupAccess.getAccess(), permission)
+        if (userGroupAccess != null
+            && AccessStringHelper.isEnabled(userGroupAccess.getAccess(), permission)
             && hasUserGroupAccess(userDetails.getUserGroupIds(), userGroupAccess.getId())) {
           return true;
         }
@@ -736,7 +735,8 @@ public class DefaultAclService implements AclService {
         // Check if user is allowed to read to this object through user
         // access
 
-        if (AccessStringHelper.isEnabled(userAccess.getAccess(), permission)
+        if (userAccess != null
+            && AccessStringHelper.isEnabled(userAccess.getAccess(), permission)
             && userDetails.getUid().equals(userAccess.getId())) {
           return true;
         }
