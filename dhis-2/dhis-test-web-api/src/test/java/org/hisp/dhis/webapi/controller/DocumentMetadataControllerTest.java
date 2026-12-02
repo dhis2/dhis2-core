@@ -57,7 +57,7 @@ class DocumentMetadataControllerTest extends PostgresControllerIntegrationTestBa
 
   private static final String ATTRIBUTE_UID = "DocAttr0001";
 
-  /** The identifiable object property set, which the dashboard search serializes documents with. */
+  /** The properties of BaseIdentifiableObject. */
   private static final Set<String> IDENTIFIABLE_KEYS =
       Set.of(
           "access",
@@ -141,8 +141,8 @@ class DocumentMetadataControllerTest extends PostgresControllerIntegrationTestBa
   }
 
   /**
-   * The dashboard search serializes documents with the identifiable object properties only. Access
-   * and href are not set on a document read in a new request, so they are left out.
+   * The dashboard search serializes documents as {@code IdentifiableObject}, which does not
+   * annotate user or href. Access is not set on a document read in a new request.
    */
   @Test
   void shouldServeDocumentsInDashboardSearchWithIdentifiableProperties() {
@@ -155,7 +155,7 @@ class DocumentMetadataControllerTest extends PostgresControllerIntegrationTestBa
     assertEquals(1, resources.size());
     JsonObject resource = resources.getObject(0);
     Set<String> expected = new TreeSet<>(IDENTIFIABLE_KEYS);
-    expected.removeAll(Set.of("access", "href"));
+    expected.removeAll(Set.of("access", "href", "user"));
     assertEquals(expected, new TreeSet<>(resource.names()));
     assertEquals(DOCUMENT_UID, resource.getString("id").string());
     assertEquals("Imported document", resource.getString("displayName").string());

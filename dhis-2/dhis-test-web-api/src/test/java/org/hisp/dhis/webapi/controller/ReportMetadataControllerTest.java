@@ -59,7 +59,7 @@ class ReportMetadataControllerTest extends PostgresControllerIntegrationTestBase
 
   private static final String VISUALIZATION_UID = "RepVis00001";
 
-  /** The identifiable object property set, which the dashboard search serializes reports with. */
+  /** The properties of BaseIdentifiableObject. */
   private static final Set<String> IDENTIFIABLE_KEYS =
       Set.of(
           "access",
@@ -172,8 +172,8 @@ class ReportMetadataControllerTest extends PostgresControllerIntegrationTestBase
   }
 
   /**
-   * The dashboard search serializes reports with the identifiable object properties only. Access
-   * and href are not set on a report read in a new request, so they are left out.
+   * The dashboard search serializes reports as {@code IdentifiableObject}, which does not annotate
+   * user or href. Access is not set on a report read in a new request.
    */
   @Test
   void shouldServeReportsInDashboardSearchWithIdentifiableProperties() {
@@ -186,7 +186,7 @@ class ReportMetadataControllerTest extends PostgresControllerIntegrationTestBase
     assertEquals(1, reports.size());
     JsonObject report = reports.getObject(0);
     Set<String> expected = new TreeSet<>(IDENTIFIABLE_KEYS);
-    expected.removeAll(Set.of("access", "href"));
+    expected.removeAll(Set.of("access", "href", "user"));
     assertEquals(expected, new TreeSet<>(report.names()));
     assertEquals(REPORT_UID, report.getString("id").string());
     assertEquals("Imported report", report.getString("displayName").string());
