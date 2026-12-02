@@ -79,6 +79,7 @@ import org.springframework.transaction.annotation.Transactional;
  *       entry that does not grant data read does not take away what another entry grants
  *   <li>only the data read flag counts: metadata read or write and data write do not grant it
  *   <li>a missing public access grants it
+ *   <li>a missing or JSON {@code null} user or group map grants nothing
  *   <li>{@code limitTo} restricts the result to the given combos; null or empty means all
  * </ul>
  */
@@ -217,6 +218,37 @@ class AccessControlStoreTest extends PostgresIntegrationTestBase {
 
     assertEquals(
         Set.of(defaultCoc().getId(), aocOpen.getId(), aocClosed.getId()), readable(details, null));
+  }
+
+  // sharing without user or group map, as migrated or SQL-written sharing may have it
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\"}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"userGroups\": {}}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": null}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}, \"userGroups\": null}"
+      })
+  void missingUserOrGroupMapGrantsNothing(String sharing) {
+    setSharing(coClosed, sharing);
+
+    assertReadable(aocOpen);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\"}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}, \"userGroups\": null}"
+      })
+  void missingUserOrGroupMapGrantsNothingToAUserWithGroups(String sharing) {
+    groupOf('G', user);
+    setSharing(coClosed, sharing);
+
+    assertReadable(aocOpen);
   }
 
   // the user's own entry

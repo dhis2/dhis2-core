@@ -101,7 +101,7 @@ public class HibernateAccessControlStore implements AccessControlStore {
             FROM categoryoptioncombos_categoryoptions coc_co
             JOIN categoryoption co ON coc_co.categoryoptionid = co.categoryoptionid
             WHERE coc_co.categoryoptioncomboid = ccoc.categoryoptioncomboid
-              AND NOT (:access)))
+              AND NOT coalesce((:access), false)))
         AND aoc.uid = ANY(:aoc)""";
     return SQL.of(sql, api)
         .setParameter("aoc", limitTo)
