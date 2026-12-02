@@ -31,6 +31,7 @@ package org.hisp.dhis.dashboard;
 
 import static org.hisp.dhis.common.DxfNamespaces.DXF_2_0;
 
+import com.fasterxml.jackson.annotation.JsonIncludeProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
@@ -40,7 +41,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.hisp.dhis.appmanager.App;
 import org.hisp.dhis.common.BaseIdentifiableObject;
-import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.OpenApi;
 import org.hisp.dhis.document.Document;
 import org.hisp.dhis.eventvisualization.EventVisualization;
@@ -225,8 +225,27 @@ public class DashboardSearchResult {
     this.eventReports = eventReports;
   }
 
+  /**
+   * Serialized with the identifiable object property set only. {@code contentAs =
+   * IdentifiableObject.class} would drop user and href, which the interface does not annotate.
+   */
   @JsonProperty(value = "reports")
-  @JsonSerialize(contentAs = IdentifiableObject.class)
+  @JsonIncludeProperties({
+    "id",
+    "code",
+    "name",
+    "displayName",
+    "created",
+    "lastUpdated",
+    "lastUpdatedBy",
+    "createdBy",
+    "user",
+    "attributeValues",
+    "translations",
+    "sharing",
+    "access",
+    "href"
+  })
   @OpenApi.Property(BaseIdentifiableObject[].class)
   @JacksonXmlElementWrapper(localName = "reports", namespace = DXF_2_0)
   @JacksonXmlProperty(localName = "report", namespace = DXF_2_0)
@@ -238,8 +257,27 @@ public class DashboardSearchResult {
     this.reports = reports;
   }
 
+  /**
+   * Serialized with the identifiable object property set only. {@code contentAs =
+   * IdentifiableObject.class} would drop user and href, which the interface does not annotate.
+   */
   @JsonProperty(value = "resources")
-  @JsonSerialize(contentAs = IdentifiableObject.class)
+  @JsonIncludeProperties({
+    "id",
+    "code",
+    "name",
+    "displayName",
+    "created",
+    "lastUpdated",
+    "lastUpdatedBy",
+    "createdBy",
+    "user",
+    "attributeValues",
+    "translations",
+    "sharing",
+    "access",
+    "href"
+  })
   @OpenApi.Property(BaseIdentifiableObject[].class)
   @JacksonXmlElementWrapper(localName = "resources", namespace = DXF_2_0)
   @JacksonXmlProperty(localName = "resource", namespace = DXF_2_0)
