@@ -294,15 +294,14 @@ public class JpaQueryUtils {
    * does not grant the access.
    *
    * <p>The legacy condition is null when the sharing has no {@code users} map, or when the user's
-   * own entry has no access string. A missing map is an empty one: it grants nothing. An entry of
-   * the user without access string grants the access, as a missing public access string does.
+   * own entry has no access string. Only an access string grants access: such sharing grants
+   * nothing.
    */
   public static String generateNullSafeSQlQueryForSharingCheck(
       String sharingColumn, UserDetails user, String access) {
     if (user.isSuper()) return "1=1";
-    String entry = "%s->'users'->'%s'".formatted(sharingColumn, user.getUid());
-    return "(coalesce((%s), false) OR coalesce(jsonb_typeof(%s) = 'object' AND %s->>'access' IS NULL, false))"
-        .formatted(generateSQlQueryForSharingCheck(sharingColumn, user, access), entry, entry);
+    return "coalesce((%s), false)"
+        .formatted(generateSQlQueryForSharingCheck(sharingColumn, user, access));
   }
 
   public static String generateSQlQueryForSharingCheck(

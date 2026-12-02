@@ -139,14 +139,14 @@ class DataEntrySharingAccessTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void acceptsValueWhenTheUsersOwnEntriesHaveNoAccessString() throws Exception {
+  void rejectsValueWhenTheUsersOwnEntryHasNoAccessString() {
     String ownEntryOnly =
         "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {\"%s\": {\"id\": \"%s\"}}}"
             .formatted(user.getUid(), user.getUid());
     setSharing("dataset", ds, ownEntryOnly);
-    setSharing("categoryoption", option, ownEntryOnly);
 
-    assertEquals(1, upsert().succeeded());
+    ConflictException ex = assertThrows(ConflictException.class, this::upsert);
+    assertEquals(ErrorCode.E8010, ex.getCode());
   }
 
   @Test

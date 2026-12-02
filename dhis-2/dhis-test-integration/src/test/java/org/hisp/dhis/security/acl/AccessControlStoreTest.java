@@ -80,8 +80,7 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>only the data read flag counts: metadata read or write and data write do not grant it
  *   <li>a missing public access grants it
  *   <li>a missing or JSON {@code null} user or group map grants nothing, as an empty one
- *   <li>the user's own entry without access string grants it to that user, whatever the public
- *       access, as a missing public access string does
+ *   <li>a user or group entry without access string grants nothing
  *   <li>{@code limitTo} restricts the result to the given combos; null or empty means all
  * </ul>
  */
@@ -254,13 +253,24 @@ class AccessControlStoreTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void userEntryWithoutAccessStringGrantsDataReadToThatUser() {
+  void userEntryWithoutAccessStringGrantsNothing() {
     setSharing(
         coClosed,
         "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {\"%s\": {\"id\": \"%s\"}}}"
             .formatted(user.getUid(), user.getUid()));
 
-    assertReadable(aocOpen, aocClosed);
+    assertReadable(aocOpen);
+  }
+
+  @Test
+  void groupEntryWithoutAccessStringGrantsNothing() {
+    UserGroup group = groupOf('G', user);
+    setSharing(
+        coClosed,
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}, \"userGroups\": {\"%s\": {\"id\": \"%s\"}}}"
+            .formatted(group.getUid(), group.getUid()));
+
+    assertReadable(aocOpen);
   }
 
   @Test
