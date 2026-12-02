@@ -31,11 +31,9 @@ package org.hisp.dhis.webapi.controller.event;
 
 import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
-import static org.hisp.dhis.analytics.AnalyticsConstants.KEY_LEVEL;
 import static org.hisp.dhis.common.DimensionType.PROGRAM_ATTRIBUTE;
 import static org.hisp.dhis.common.DimensionType.PROGRAM_DATA_ELEMENT;
 import static org.hisp.dhis.common.DimensionalObjectUtils.getQualifiedDimensions;
-import static org.hisp.dhis.common.DimensionalObjectUtils.getValueFromKeywordParam;
 import static org.hisp.dhis.common.IdScheme.UID;
 import static org.hisp.dhis.common.ValueType.ORGANISATION_UNIT;
 import static org.hisp.dhis.common.cache.CacheStrategy.RESPECT_SYSTEM_SETTING;
@@ -44,7 +42,6 @@ import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.conflict;
 import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.notFound;
 import static org.hisp.dhis.eventvisualization.EventVisualizationType.LINE_LIST;
 import static org.hisp.dhis.eventvisualization.EventVisualizationType.PIVOT_TABLE;
-import static org.hisp.dhis.eventvisualization.SimpleDimension.Type.OU;
 import static org.hisp.dhis.system.util.CodecUtils.filenameEncode;
 import static org.hisp.dhis.webapi.utils.ContextUtils.CONTENT_TYPE_PNG;
 import static org.hisp.dhis.webapi.utils.FilterUtils.fromFilter;
@@ -188,7 +185,7 @@ public class EventVisualizationController
     eventVisualization.populateAnalyticalProperties();
 
     List<OrganisationUnit> simpleDimensionOrgUnits =
-        resolveSimpleDimensionOrgUnits(
+        resolveAndReplaceSimpleDimensionOrgUnits(
             union(
                 eventVisualization.getColumns(),
                 eventVisualization.getRows(),
@@ -257,7 +254,7 @@ public class EventVisualizationController
    * @param dimensionalObjects the columns, rows and filters.
    * @return all {@link OrganisationUnit} resolved.
    */
-  private List<OrganisationUnit> resolveSimpleDimensionOrgUnits(
+  private List<OrganisationUnit> resolveAndReplaceSimpleDimensionOrgUnits(
       List<DimensionalObject> dimensionalObjects) {
     List<DimensionalObject> orgUnitDimensions =
         dimensionalObjects.stream()
@@ -410,45 +407,8 @@ public class EventVisualizationController
         .getFilterDimensions()
         .addAll(getQualifiedDimensions(eventVisualization.getFilters()));
     eventVisualization.associateSimpleDimensions();
-    normalizeOrgUnitLevels(eventVisualization);
 
     maybeLoadLegendSetInto(eventVisualization);
-  }
-
-  /**
-   * The "ou" {@link SimpleDimension} values are used, on read, to isolate the org units of each
-   * "ou" dimension (ie: one per program stage). Org unit levels can be posted as "LEVEL-uid", but
-   * are always read back as "LEVEL-number". So, we normalize them here, so both can be matched.
-   *
-   * <p>Multi-program visualizations are not touched, as they read the simple dimension values as
-   * they were posted.
-   */
-  private void normalizeOrgUnitLevels(EventVisualization eventVisualization) {
-    if (eventVisualization.isMultiProgram()) {
-      return;
-    }
-
-    for (SimpleDimension simpleDimension : eventVisualization.getSimpleDimensions()) {
-      if (OU.getDimension().equals(simpleDimension.getDimension())
-          && simpleDimension.getValues() != null) {
-        simpleDimension.setValues(
-            simpleDimension.getValues().stream().map(this::normalizeOrgUnitLevel).toList());
-      }
-    }
-  }
-
-  private String normalizeOrgUnitLevel(String value) {
-    if (value != null && value.startsWith(KEY_LEVEL)) {
-      Integer level =
-          organisationUnitService.getOrganisationUnitLevelByLevelOrUid(
-              getValueFromKeywordParam(value));
-
-      if (level != null) {
-        return KEY_LEVEL + level;
-      }
-    }
-
-    return value;
   }
 
   /**

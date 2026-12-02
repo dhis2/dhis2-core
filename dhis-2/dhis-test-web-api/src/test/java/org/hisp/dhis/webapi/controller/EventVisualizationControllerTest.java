@@ -66,6 +66,7 @@ import org.hisp.dhis.jsontree.JsonList;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitGroup;
+import org.hisp.dhis.organisationunit.OrganisationUnitLevel;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramIndicator;
 import org.hisp.dhis.program.ProgramStage;
@@ -1255,6 +1256,50 @@ class EventVisualizationControllerTest extends H2ControllerIntegrationTestBase {
 
     // Then
     assertStageOrgUnits(uid, dimension, axis, "O6uvpzGd5pu", "ImspTQPwCqd");
+  }
+
+  @Test
+  void testPostKeepsLevelByUidIsolatedPerProgramStage() throws JsonProcessingException {
+    // Given
+    ProgramStage otherProgramStage = createProgramStage('B', mockProgram);
+    otherProgramStage.setUid("deabcdefghT");
+    POST("/programStages", jsonMapper.writeValueAsString(otherProgramStage)).content(CREATED);
+
+    OrganisationUnitLevel level = new OrganisationUnitLevel(1, "Level 1");
+    level.setUid("tTUf91fCytl");
+    manager.save(level);
+
+    String body =
+        """
+        {"name": "stage level isolation", "type": "LINE_LIST",
+        "program": {"id": "deabcdefghP"},
+        "columns": [
+          {"dimension": "ou", "programStage": {"id": "deabcdefghS"},
+           "items": [{"id": "LEVEL-tTUf91fCytl"}]},
+          {"dimension": "ou", "programStage": {"id": "deabcdefghT"},
+           "items": [{"id": "ImspTQPwCqd"}]}
+        ]}
+        """;
+
+    // When
+    String uid = assertStatus(CREATED, POST("/eventVisualizations/", body));
+
+    // Then
+    JsonList<JsonObject> columns =
+        GET("/eventVisualizations/" + uid + "?fields=columns[programStage[id],items[id]]")
+            .content()
+            .getList("columns", JsonObject.class);
+
+    assertEquals(2, columns.size());
+
+    for (JsonObject column : columns) {
+      String stage = column.getString("programStage.id").string();
+      String expected = "deabcdefghS".equals(stage) ? "LEVEL-tTUf91fCytl" : "ImspTQPwCqd";
+      JsonList<JsonObject> items = column.getList("items", JsonObject.class);
+
+      assertEquals(1, items.size(), "Stage " + stage + " should only contain its own item");
+      assertEquals(expected, items.get(0).getString("id").string());
+    }
   }
 
   private void assertStageOrgUnits(

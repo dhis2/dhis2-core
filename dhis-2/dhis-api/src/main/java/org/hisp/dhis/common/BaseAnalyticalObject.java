@@ -636,7 +636,8 @@ public abstract class BaseAnalyticalObject extends BaseNameableObject implements
 
       if (ORGUNIT_DIM_ID.equals(actualDim)) {
         dimensionalObject =
-            isolateOrgUnitItems(eventAnalyticalObject, dimensionalObject, dimension, parent);
+            new SimpleDimensionHandler(eventAnalyticalObject)
+                .isolateOrgUnitItems(dimensionalObject, dimension, parent);
       }
 
       return linkAssociations(eventAnalyticalObject, dimensionalObject, parent);
@@ -648,65 +649,6 @@ public abstract class BaseAnalyticalObject extends BaseNameableObject implements
     } else {
       throw new IllegalArgumentException(format("Not a valid dimension: %s", dimension));
     }
-  }
-
-  /**
-   * Org units are persisted in a single, shared list ({@link #organisationUnits}, levels, groups
-   * and user org unit flags), regardless of how many "ou" dimensions exist (ie: one per program
-   * stage). In order to keep each "ou" dimension isolated, the items selected for each one of them
-   * are also stored as {@link SimpleDimension}. This method uses those to return only the items
-   * that belong to the given qualified dimension and parent attribute.
-   *
-   * <p>If no matching {@link SimpleDimension} is found (ie: objects persisted before this was
-   * introduced), the given dimensional object is returned unchanged.
-   *
-   * @param eventAnalyticalObject the {@link EventAnalyticalObject}.
-   * @param dimensionalObject the "ou" {@link DimensionalObject} holding all org unit items.
-   * @param qualifiedDimension the qualified dimension, ie: ou, program.stage.ou.
-   * @param parent the parent {@link Attribute}.
-   * @return the {@link DimensionalObject} containing only its own org unit items.
-   */
-  private DimensionalObject isolateOrgUnitItems(
-      EventAnalyticalObject eventAnalyticalObject,
-      DimensionalObject dimensionalObject,
-      String qualifiedDimension,
-      Attribute parent) {
-    if (eventAnalyticalObject == null || isEmpty(eventAnalyticalObject.getSimpleDimensions())) {
-      return dimensionalObject;
-    }
-
-    List<SimpleDimension> matches =
-        eventAnalyticalObject.getSimpleDimensions().stream()
-            .filter(Objects::nonNull)
-            .filter(sd -> sd.getParent() == parent)
-            .filter(sd -> qualifiedDimension.equals(sd.asQualifiedDimension()))
-            .toList();
-
-    if (matches.isEmpty()) {
-      return dimensionalObject;
-    }
-
-    Map<String, DimensionalItemObject> itemsByUid = new HashMap<>();
-
-    for (DimensionalItemObject item : dimensionalObject.getItems()) {
-      if (item != null && item.getUid() != null) {
-        itemsByUid.putIfAbsent(item.getUid(), item);
-      }
-    }
-
-    // Keeps the same order of the items as they were defined for this dimension.
-    List<DimensionalItemObject> isolatedItems =
-        matches.stream()
-            .filter(sd -> sd.getValues() != null)
-            .flatMap(sd -> sd.getValues().stream())
-            .distinct()
-            .map(itemsByUid::get)
-            .filter(Objects::nonNull)
-            .toList();
-
-    // The qualified dimension must be used, so the program and program stage are kept.
-    return new BaseDimensionalObject(
-        qualifiedDimension, dimensionalObject.getDimensionType(), isolatedItems);
   }
 
   /**
