@@ -62,6 +62,9 @@ public enum ConfigurationKey {
   /** SQL view write enabled, can be 'on', 'off'. (default: off) */
   SYSTEM_SQL_VIEW_WRITE_ENABLED("system.sql_view_write_enabled", Constants.OFF, false),
 
+  /** JasperReports report designs enabled, can be 'on', 'off'. (default: off) */
+  JASPER_REPORTS_ENABLED("jasper.reports.enabled", Constants.OFF, false),
+
   /**
    * Set the maximum size for the cache instance to be built. If set to 0, no caching will take
    * place. Cannot be a negative value. (default: 0).
@@ -485,6 +488,15 @@ public enum ConfigurationKey {
   ANALYTICS_TABLE_SKIP_COLUMN("analytics.table.skip_column", "", false),
 
   /**
+   * Analytics table SQL hooks feature. When off (default), create/update of {@code
+   * AnalyticsTableHook} metadata is rejected, also for superusers importing with {@code
+   * skipValidation}, and scheduled hook SQL is not executed. High risk when enabled: stored SQL
+   * runs as the DHIS2 database role, and every stored hook runs from the next table generation.
+   * When enabled, only superusers can create or update hooks. Values: on/off.
+   */
+  ANALYTICS_TABLE_HOOKS_ENABLED("analytics.table_hooks.enabled", Constants.OFF, false),
+
+  /**
    * Artemis support mode, 2 modes supported: EMBEDDED (starts up an embedded Artemis which lives in
    * the same process as your DHIS2 instance), NATIVE (connects to an external Artemis instance,
    * remember to set username / password if required). (default: EMBEDDED)
@@ -617,6 +629,17 @@ public enum ConfigurationKey {
    * (default: on)
    */
   CHANGELOG_AGGREGATE("changelog.aggregate", Constants.ON),
+
+  /**
+   * Maximum number of seconds a statement reading the aggregate data value change log ({@code
+   * /api/audits/dataValue}, {@code /api/dataEntry/dataValueContext}) may run for a user who is not
+   * a superuser. A statement that runs longer is cancelled and the request fails with 409. {@code
+   * 0} disables the timeout. (default: 30)
+   *
+   * <p>Set this below any timeout in front of DHIS2, such as a reverse proxy or load balancer: a
+   * client that gives up does not cancel the statement.
+   */
+  CHANGELOG_AGGREGATE_QUERY_TIMEOUT("changelog.aggregate.query.timeout", "30", false),
 
   /** Use in-memory queue before sending audits into the Artemis queue. (default: off). */
   AUDIT_USE_IN_MEMORY_QUEUE_ENABLED(
@@ -775,8 +798,29 @@ public enum ConfigurationKey {
   /** Maximum size for files uploaded as fileResources. */
   MAX_FILE_UPLOAD_SIZE_BYTES("max.file_upload_size", Integer.toString(10_000_000), false),
 
-  /** CSRF feature. Enable or disable the feature. (sensitive) */
-  CSRF_ENABLED("http.security.csrf.enabled", Constants.OFF, true),
+  /**
+   * Reject state-changing browser requests that carry no Origin header but whose Sec-Fetch-Site
+   * header says they come from another site. (default: on)
+   *
+   * <p>Setting it to off does not switch off the origin check: requests whose Origin is neither
+   * this server nor on the CORS allowlist are rejected in every mode. The API already rejected them
+   * before this setting existed. The OAuth2 authorization server endpoints (enabled by {@link
+   * #OAUTH2_SERVER_ENABLED}) had no CORS filter, so the rejection is new there.
+   */
+  CROSS_ORIGIN_PROTECTION_ENABLED(
+      "http.security.cross_origin_protection.enabled", Constants.ON, false),
+
+  /**
+   * Only log, and let through, the requests that the Sec-Fetch-Site rule of {@link
+   * #CROSS_ORIGIN_PROTECTION_ENABLED} would reject. (default: off)
+   *
+   * <p>It does not apply to the origin check: requests whose Origin is neither this server nor on
+   * the CORS allowlist are rejected in every mode. The API already rejected them before this
+   * setting existed. The OAuth2 authorization server endpoints (enabled by {@link
+   * #OAUTH2_SERVER_ENABLED}) had no CORS filter, so the rejection is new there.
+   */
+  CROSS_ORIGIN_PROTECTION_LOG_ONLY(
+      "http.security.cross_origin_protection.log_only", Constants.OFF, false),
 
   /** The maximum number of category options in a single category */
   METADATA_CATEGORIES_MAX_OPTIONS("metadata.categories.max_options", "50", false),

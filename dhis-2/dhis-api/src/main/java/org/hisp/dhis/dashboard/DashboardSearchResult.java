@@ -225,8 +225,28 @@ public class DashboardSearchResult {
     this.eventReports = eventReports;
   }
 
+  /**
+   * Serialized with the identifiable object property set only. {@code contentAs =
+   * IdentifiableObject.class} would drop displayName, which the interface does not annotate.
+   */
   @JsonProperty(value = "reports")
-  @JsonSerialize(contentAs = BaseIdentifiableObject.class)
+  @JsonIncludeProperties({
+    "id",
+    "code",
+    "name",
+    "displayName",
+    "created",
+    "lastUpdated",
+    "lastUpdatedBy",
+    "createdBy",
+    "user",
+    "attributeValues",
+    "translations",
+    "sharing",
+    "access",
+    "href"
+  })
+  @OpenApi.Property(BaseIdentifiableObject[].class)
   @JacksonXmlElementWrapper(localName = "reports", namespace = DXF_2_0)
   @JacksonXmlProperty(localName = "report", namespace = DXF_2_0)
   public List<Report> getReports() {

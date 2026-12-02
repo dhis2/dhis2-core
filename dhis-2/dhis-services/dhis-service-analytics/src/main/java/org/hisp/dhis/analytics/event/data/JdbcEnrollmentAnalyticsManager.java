@@ -82,7 +82,6 @@ import org.hisp.dhis.analytics.event.data.stage.StageQuerySqlFacade;
 import org.hisp.dhis.analytics.table.AbstractJdbcTableManager;
 import org.hisp.dhis.analytics.table.EnrollmentAnalyticsColumnName;
 import org.hisp.dhis.analytics.table.EventAnalyticsColumnName;
-import org.hisp.dhis.analytics.table.util.ColumnMapper;
 import org.hisp.dhis.analytics.util.sql.Condition;
 import org.hisp.dhis.analytics.util.sql.SelectBuilder;
 import org.hisp.dhis.analytics.util.sql.SqlAliasReplacer;
@@ -153,7 +152,6 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
       DhisConfigurationProvider config,
       AnalyticsSqlBuilder sqlBuilder,
       OrganisationUnitResolver organisationUnitResolver,
-      ColumnMapper columnMapper,
       QueryItemFilterBuilder filterBuilder,
       StageQuerySqlFacade stageQuerySqlFacade,
       DateFieldPeriodBucketColumnResolver dateFieldPeriodBucketColumnResolver,
@@ -170,7 +168,6 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
         settingsService,
         config,
         organisationUnitResolver,
-        columnMapper,
         filterBuilder,
         stageQuerySqlFacade,
         dateFieldPeriodBucketColumnResolver);
@@ -335,18 +332,7 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
 
   @Override
   public long getEnrollmentCount(EventQueryParams params) {
-    Optional<ProgramIndicatorCteSql> programIndicatorCte = getProgramIndicatorCteSql(params);
-    String sql = "select count(pi) ";
-
-    sql += getFromClause(params);
-    sql += programIndicatorCte.map(ProgramIndicatorCteSql::joinClause).orElse("");
-
-    sql += getWhereClause(params);
-    sql += addFiltersToWhereClause(params);
-
-    if (programIndicatorCte.isPresent()) {
-      sql = programIndicatorCte.get().withClause() + sql;
-    }
+    String sql = buildAnalyticsCountQuery(params);
 
     long count = 0;
 
@@ -366,10 +352,6 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
     }
 
     return count;
-  }
-
-  private String addFiltersToWhereClause(EventQueryParams params) {
-    return getQueryItemsAndFiltersWhereClause(params, new SqlHelper());
   }
 
   /**
@@ -442,7 +424,7 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
           hlp.whereAnd()
               + " ou in ("
               + getQuotedCommaDelimitedString(
-                  getUids(params.getDimensionOrFilterItems(ORGUNIT_DIM_ID)))
+                  getUids(params.getAllDimensionOrFilterItems(ORGUNIT_DIM_ID)))
               + ") ";
     } else if (params.isOrganisationUnitMode(OrganisationUnitSelectionMode.CHILDREN)) {
       sql +=
@@ -583,7 +565,7 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
    * @return the SQL statement.
    */
   String getDescendantsCondition(EventQueryParams params, SqlHelper hlp) {
-    List<DimensionalItemObject> orgUnitItems = params.getDimensionOrFilterItems(ORGUNIT_DIM_ID);
+    List<DimensionalItemObject> orgUnitItems = params.getAllDimensionOrFilterItems(ORGUNIT_DIM_ID);
     Map<Integer, Set<String>> levelsOus = new HashMap<>();
     String condition = "";
     String orClause = "";
@@ -699,13 +681,14 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
    * Attribute categories are not included in enrollment tables, so category user dimension
    * restrictions (which use attribute categories) do not apply.
    */
-  private boolean isAttributeCategory(DimensionalObject categoryDim) {
-    return ((CategoryOption) categoryDim.getItems().get(0))
-            .getCategories()
-            .iterator()
-            .next()
-            .getDataDimensionType()
-        == ATTRIBUTE;
+  static boolean isAttributeCategory(DimensionalObject categoryDim) {
+    return !categoryDim.getItems().isEmpty()
+        && ((CategoryOption) categoryDim.getItems().get(0))
+                .getCategories()
+                .iterator()
+                .next()
+                .getDataDimensionType()
+            == ATTRIBUTE;
   }
 
   @Override
@@ -757,10 +740,12 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
     sb.addColumn(ENROLLMENT_COL, "ax", ENROLLMENT_COL);
     for (String column : Sets.newHashSet(columns)) {
       String stripped = SqlColumnParser.removeTableAlias(column);
-      sb.addColumn(
+      String projection =
           joinsRegistrationOu
               ? OrgUnitSqlCoordinator.preserveQualifierIfAmbiguous(column, stripped)
-              : stripped);
+              : stripped;
+      // Quoted so mixed-case uid columns (org unit group sets, categories) keep their case
+      sb.addColumn(projection.equals(stripped) ? quote(stripped) : projection);
     }
     OrgUnitSqlCoordinator.baseCteSelectColumn(params, sqlBuilder).ifPresent(sb::addColumn);
 
@@ -934,8 +919,12 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
 
     List<QueryItem> aggregateEventDateFilters = getAggregateEventDateFilters(params);
     Map<TimeField, List<DateRange>> eventTimeDateRanges = getAggregateEventTimeDateRanges(params);
+    Map<TimeField, List<DateRange>> eventFilterTimeDateRanges =
+        params.getFilterTimeDateRanges(EVENT_TIME_FIELDS);
 
-    if (aggregateEventDateFilters.isEmpty() && eventTimeDateRanges.isEmpty()) {
+    if (aggregateEventDateFilters.isEmpty()
+        && eventTimeDateRanges.isEmpty()
+        && eventFilterTimeDateRanges.isEmpty()) {
       return;
     }
 
@@ -957,6 +946,14 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
                 .map(dateRange -> buildEventDateRangeSql(timeField, dateRange))
                 .filter(StringUtils::isNotBlank)
                 .forEach(eventFilters::add));
+
+    // Period filter ranges on the same time field are in the "OR" relation
+    eventFilterTimeDateRanges.forEach(
+        (timeField, dateRanges) ->
+            eventFilters.add(
+                dateRanges.stream()
+                    .map(dateRange -> buildEventDateRangeSql(timeField, dateRange))
+                    .collect(joining(") or (", "((", "))"))));
 
     if (eventFilters.isEmpty()) {
       return;
@@ -1023,12 +1020,10 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
           withoutQueryItems(sanitizedParams, item -> aggregateEventDateFilters.contains(item));
     }
 
-    if (sanitizedParams.hasTimeDateRanges()) {
-      sanitizedParams =
-          new EventQueryParams.Builder(sanitizedParams)
-              .withoutTimeDateRanges(EVENT_TIME_FIELDS)
-              .build();
-    }
+    sanitizedParams =
+        new EventQueryParams.Builder(sanitizedParams)
+            .withoutTimeDateRanges(EVENT_TIME_FIELDS)
+            .build();
 
     return getWhereClause(sanitizedParams);
   }
@@ -1049,7 +1044,8 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
 
   private boolean usesAggregateEventJoin(EventQueryParams params) {
     return !getAggregateEventDateFilters(params).isEmpty()
-        || !getAggregateEventTimeDateRanges(params).isEmpty();
+        || !getAggregateEventTimeDateRanges(params).isEmpty()
+        || !params.getFilterTimeDateRanges(EVENT_TIME_FIELDS).isEmpty();
   }
 
   private String buildAggregatedEnrollmentQueryWithCte(
@@ -1057,36 +1053,44 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
 
     CteContext cteContext = new CteContext(EndpointItem.ENROLLMENT);
 
-    // 1. Generate CTE definitions for filters
+    // Generate CTE definitions for filters
     generateFilterCTEs(params, cteContext, true);
 
-    // 2. Add base aggregation CTE
+    // Add base aggregation CTE
     addBaseAggregationCte(cteContext, params, headers);
 
-    // 3. Add CTE definitions for program indicators, program stages, etc.
+    // Add CTE definitions for program indicators, program stages, etc.
     getCteDefinitions(params, cteContext);
 
-    // 3.1 Add the CTE reading the "value" data element; it reads the base CTE, so it comes after it
+    // Add the CTEs of program indicators used as filters. After the base CTE, which inner joins
+    // every CTE registered before it
+    addProgramIndicatorFilterCtes(params, cteContext);
+
+    // Add the CTE reading the "value" data element; it reads the base CTE, so it comes after it
     addEnrollmentValueCte(cteContext, params);
 
-    // 3. Build up the final SQL using dedicated sub-steps
+    // Build up the final SQL using dedicated sub-steps
     SelectBuilder sb = new SelectBuilder();
     List<AggregatedEnrollmentQueryAssembler.PeriodProjection> periodProjections =
         aggregatedAssembler.resolveAggregatePeriodProjections(params);
 
-    // 3.1: Append the WITH clause if needed
+    // Append the WITH clause if needed
     addCteClause(sb, cteContext);
 
     addAggregateEnrollmentSelectColumnsInHeaderOrder(
         sb, headers, params, cteContext, periodProjections);
 
-    // 3.3: Append the FROM clause (the main enrollment analytics table)
+    // Append the FROM clause (the main enrollment analytics table)
     sb.from(ENROLLMENT_AGGR_BASE, ENROLLMENT_AGGR_BASE_ALIAS);
     appendPeriodBucketJoins(sb, periodProjections);
 
-    // 3.4: Append JOINs for each relevant CTE definition
+    // Append JOINs for each relevant CTE definition. Program indicator inputs are already
+    // joined inside their program indicator CTE
     for (String itemUid : cteContext.getCteKeysExcluding(ENROLLMENT_AGGR_BASE)) {
       CteDefinition cteDef = cteContext.getDefinitionByItemUid(itemUid);
+      if (cteDef.isProgramIndicatorInput()) {
+        continue;
+      }
       String tableName = useItemUidForTable(cteDef) ? itemUid : cteDef.getAlias();
       sb.leftJoin(
           tableName,
@@ -1094,10 +1098,14 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
           tableAlias -> tableAlias + ".enrollment = " + ENROLLMENT_AGGR_BASE_ALIAS + ".enrollment");
     }
 
-    // 3.5: Drop enrollments without a value, so COUNT counts values and empty cells disappear
-    aggregatedAssembler
-        .valueColumn(params)
-        .ifPresent(column -> sb.where(Condition.raw(column + " is not null")));
+    // Drop enrollments without a value, so COUNT counts values and empty cells disappear, and
+    // the enrollments failing a program indicator condition
+    Condition valueNotNull =
+        aggregatedAssembler
+            .valueColumn(params)
+            .map(column -> Condition.raw(column + " is not null"))
+            .orElse(null);
+    sb.where(Condition.and(valueNotNull, programIndicatorConditions(params, cteContext)));
 
     return sb.build();
   }
@@ -1110,11 +1118,11 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
    * @param params the {@link EventQueryParams}.
    */
   private void addEnrollmentValueCte(CteContext cteContext, EventQueryParams params) {
-    if (!params.hasValueProgramStage()) {
+    if (!params.hasValueProgramStage() || !params.hasValueDimension()) {
       return;
     }
 
-    DataElement dataElement = (DataElement) params.getValue();
+    DataElement dataElement = (DataElement) params.getValue().getDimensionalObject();
     QueryItem valueItem =
         new QueryItem(
             dataElement,
@@ -1249,14 +1257,20 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
 
   @Override
   void addSelectClause(SelectBuilder sb, EventQueryParams params, CteContext cteContext) {
-    aggregatedAssembler.addStandardColumns(sb, cteContext, getStandardColumns(params));
+    addAnalyticsTableColumns(sb, getStandardColumns(params));
 
-    OrgUnitSqlCoordinator.querySelectColumns(
-            TrackerOrgUnitDimension.REGISTRATION_OU, params, sqlBuilder)
-        .forEach(sb::addColumn);
+    // Rows are read into the grid by position, so columns follow the header order:
+    // standard columns, dimensions, REGISTRATION_OU, query items.
+    List<String> columns = new ArrayList<>();
+    addDimensionSelectColumns(columns, params, false, false);
+    columns.addAll(
+        OrgUnitSqlCoordinator.querySelectColumns(
+            TrackerOrgUnitDimension.REGISTRATION_OU, params, sqlBuilder));
 
     // Append columns from CTE definitions
-    getSelectColumnsWithCTE(params, cteContext).forEach(sb::addColumn);
+    columns.addAll(getSelectColumnsWithCTE(params, cteContext));
+
+    columns.forEach(sb::addColumn);
   }
 
   /**
