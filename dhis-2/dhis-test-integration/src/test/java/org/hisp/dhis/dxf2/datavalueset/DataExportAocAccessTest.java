@@ -45,6 +45,7 @@ import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.DataDimensionType;
+import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.dataelement.DataElement;
@@ -207,14 +208,14 @@ class DataExportAocAccessTest extends PostgresIntegrationTestBase {
 
   @Test
   void nonSuperuser_restrictedOptionWithoutUserMap_excluded() throws Exception {
-    setSharing("categoryoption", coClosed.getUid(), NO_ACCESS_NO_USER_MAP);
+    setSharing("categoryoption", coClosed, NO_ACCESS_NO_USER_MAP);
     injectSecurityContextUser(user);
     assertEquals(Set.of("1"), exportedValues(null));
   }
 
   @Test
   void nonSuperuser_explicitRestrictedAocWithoutUserMap_E2011() {
-    setSharing("categoryoption", coClosed.getUid(), NO_ACCESS_NO_USER_MAP);
+    setSharing("categoryoption", coClosed, NO_ACCESS_NO_USER_MAP);
     injectSecurityContextUser(user);
     ConflictException ex =
         assertThrows(ConflictException.class, () -> exportedValues(aocClosed.getUid()));
@@ -223,7 +224,7 @@ class DataExportAocAccessTest extends PostgresIntegrationTestBase {
 
   @Test
   void nonSuperuser_dataSetWithoutUserMap_E2010() {
-    setSharing("dataset", ds.getUid(), NO_ACCESS_NO_USER_MAP);
+    setSharing("dataset", ds, NO_ACCESS_NO_USER_MAP);
     injectSecurityContextUser(user);
     ConflictException ex = assertThrows(ConflictException.class, () -> exportedValues(null));
     assertEquals(ErrorCode.E2010, ex.getCode());
@@ -364,9 +365,11 @@ class DataExportAocAccessTest extends PostgresIntegrationTestBase {
       "{\"owner\": \"ownerOther1\", \"public\": \"--------\"}";
 
   /** Stores the sharing JSON as is, as a migration or SQL may have left it. */
-  private void setSharing(String table, String uid, String sharing) {
+  private void setSharing(String table, IdentifiableObject object, String sharing) {
     jdbcTemplate.update(
-        "update " + table + " set sharing = cast(? as jsonb) where uid = ?", sharing, uid);
+        "update " + table + " set sharing = cast(? as jsonb) where uid = ?",
+        sharing,
+        object.getUid());
   }
 
   private User superuser(String uniqueCharacter) {

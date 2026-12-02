@@ -34,7 +34,7 @@ import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toMap;
 import static org.hisp.dhis.commons.util.TextUtils.replace;
-import static org.hisp.dhis.query.JpaQueryUtils.generateSQlQueryForSharingCheck;
+import static org.hisp.dhis.query.JpaQueryUtils.generateNullSafeSQlQueryForSharingCheck;
 import static org.hisp.dhis.security.acl.AclService.LIKE_READ_DATA;
 import static org.hisp.dhis.security.acl.AclService.LIKE_WRITE_DATA;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
@@ -633,13 +633,13 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   public boolean getDataSetCanDataWrite(UID dataSet) {
     UserDetails user = getCurrentUserDetails();
     if (user.isSuper()) return true;
-    String accessSql = generateSQlQueryForSharingCheck("ds.sharing", user, LIKE_WRITE_DATA);
+    String accessSql = generateNullSafeSQlQueryForSharingCheck("ds.sharing", user, LIKE_WRITE_DATA);
     @Language("SQL")
     String sql =
         """
       SELECT ds.uid
       FROM dataset ds
-      WHERE ds.uid = :ds AND NOT coalesce((%s), false)""";
+      WHERE ds.uid = :ds AND NOT (%s)""";
     String ds = dataSet.getValue();
     return listAsStrings(sql.formatted(accessSql), q -> q.setParameter("ds", ds)).isEmpty();
   }
@@ -703,7 +703,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
       Stream<UID> optionCombos, String accessPattern) {
     UserDetails user = getCurrentUserDetails();
     if (user.isSuper()) return List.of();
-    String accessSql = generateSQlQueryForSharingCheck("co.sharing", user, accessPattern);
+    String accessSql = generateNullSafeSQlQueryForSharingCheck("co.sharing", user, accessPattern);
     @Language("SQL")
     String sql =
         """
@@ -712,7 +712,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
       JOIN categoryoptioncombos_categoryoptions aoc_co ON coc.categoryoptioncomboid = aoc_co.categoryoptioncomboid
       JOIN categoryoption co ON aoc_co.categoryoptionid = co.categoryoptionid
       WHERE coc.uid IN (:coc)
-      AND NOT coalesce((%s), false)""";
+      AND NOT (%s)""";
     // ignore nulls (default COC) assuming that it does not have special user restrictions
     String[] coc =
         optionCombos.filter(Objects::nonNull).map(UID::getValue).distinct().toArray(String[]::new);

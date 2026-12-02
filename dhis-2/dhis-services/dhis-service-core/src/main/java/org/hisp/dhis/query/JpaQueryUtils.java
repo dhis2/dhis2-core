@@ -288,6 +288,23 @@ public class JpaQueryUtils {
         sharingColumn, access, user.getUid(), getGroupsIds(user));
   }
 
+  /**
+   * Like {@link #generateSQlQueryForSharingCheck(String, UserDetails, String)}, but the condition
+   * is never null, so it can be negated: {@code NOT (condition)} is true exactly when the sharing
+   * does not grant the access.
+   *
+   * <p>The legacy condition is null when the sharing has no {@code users} map, or when the user's
+   * own entry has no access string. A missing map is an empty one: it grants nothing. An entry of
+   * the user without access string grants the access, as a missing public access string does.
+   */
+  public static String generateNullSafeSQlQueryForSharingCheck(
+      String sharingColumn, UserDetails user, String access) {
+    if (user.isSuper()) return "1=1";
+    String entry = "%s->'users'->'%s'".formatted(sharingColumn, user.getUid());
+    return "(coalesce((%s), false) OR coalesce(jsonb_typeof(%s) = 'object' AND %s->>'access' IS NULL, false))"
+        .formatted(generateSQlQueryForSharingCheck(sharingColumn, user, access), entry, entry);
+  }
+
   public static String generateSQlQueryForSharingCheck(
       String sharingColumn, String userId, List<String> userGroupIds, String access) {
     return generateSQlQueryForSharingCheck(

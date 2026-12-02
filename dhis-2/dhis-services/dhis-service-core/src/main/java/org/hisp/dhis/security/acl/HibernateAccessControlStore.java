@@ -29,7 +29,7 @@
  */
 package org.hisp.dhis.security.acl;
 
-import static org.hisp.dhis.query.JpaQueryUtils.generateSQlQueryForSharingCheck;
+import static org.hisp.dhis.query.JpaQueryUtils.generateNullSafeSQlQueryForSharingCheck;
 import static org.hisp.dhis.security.acl.AclService.LIKE_READ_DATA;
 
 import jakarta.persistence.EntityManager;
@@ -87,7 +87,7 @@ public class HibernateAccessControlStore implements AccessControlStore {
 
   static QueryBuilder createDataReadableAocQuery(
       SQL.QueryAPI api, UserDetails user, @CheckForNull Collection<UID> limitTo) {
-    String accessSql = generateSQlQueryForSharingCheck("co.sharing", user, LIKE_READ_DATA);
+    String accessSql = generateNullSafeSQlQueryForSharingCheck("co.sharing", user, LIKE_READ_DATA);
     String sql =
         """
       SELECT DISTINCT ccoc.categoryoptioncomboid
@@ -101,7 +101,7 @@ public class HibernateAccessControlStore implements AccessControlStore {
             FROM categoryoptioncombos_categoryoptions coc_co
             JOIN categoryoption co ON coc_co.categoryoptionid = co.categoryoptionid
             WHERE coc_co.categoryoptioncomboid = ccoc.categoryoptioncomboid
-              AND NOT coalesce((:access), false)))
+              AND NOT (:access)))
         AND aoc.uid = ANY(:aoc)""";
     return SQL.of(sql, api)
         .setParameter("aoc", limitTo)

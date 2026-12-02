@@ -33,7 +33,6 @@ import static org.hisp.dhis.scheduling.RecordingJobProgress.transitory;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.category.Category;
@@ -42,6 +41,7 @@ import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.category.CategoryOptionComboGenerateService;
 import org.hisp.dhis.common.DataDimensionType;
+import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.dataelement.DataElement;
@@ -79,13 +79,13 @@ class DataEntrySharingAccessTest extends PostgresIntegrationTestBase {
   @Autowired private CategoryOptionComboGenerateService categoryOptionComboGenerateService;
   @Autowired private DataEntryService dataEntryService;
   @Autowired private DataSetService dataSetService;
-  @Autowired private EntityManager entityManager;
 
   private OrganisationUnit ou;
   private CategoryOption option;
   private CategoryOptionCombo aoc;
   private DataElement de;
   private DataSet ds;
+  private User user;
 
   @BeforeEach
   void setUp() {
@@ -110,10 +110,10 @@ class DataEntrySharingAccessTest extends PostgresIntegrationTestBase {
     ds.addDataSetElement(de);
     ds.addOrganisationUnit(ou);
     dataSetService.addDataSet(ds);
-    setSharing("dataset", ds.getUid(), DATA_WRITE_FOR_ALL);
-    setSharing("categoryoption", option.getUid(), DATA_WRITE_FOR_ALL);
+    setSharing("dataset", ds, DATA_WRITE_FOR_ALL);
+    setSharing("categoryoption", option, DATA_WRITE_FOR_ALL);
 
-    User user = createAndAddUser("capture", ou);
+    user = createAndAddUser("capture", ou);
     injectSecurityContextUser(user);
   }
 
@@ -124,7 +124,7 @@ class DataEntrySharingAccessTest extends PostgresIntegrationTestBase {
 
   @Test
   void rejectsDataSetWhoseSharingHasNoUserMap() {
-    setSharing("dataset", ds.getUid(), NO_ACCESS_NO_USER_MAP);
+    setSharing("dataset", ds, NO_ACCESS_NO_USER_MAP);
 
     ConflictException ex = assertThrows(ConflictException.class, this::upsert);
     assertEquals(ErrorCode.E8010, ex.getCode());
@@ -132,15 +132,26 @@ class DataEntrySharingAccessTest extends PostgresIntegrationTestBase {
 
   @Test
   void rejectsOptionWhoseSharingHasNoUserMap() {
-    setSharing("categoryoption", option.getUid(), NO_ACCESS_NO_USER_MAP);
+    setSharing("categoryoption", option, NO_ACCESS_NO_USER_MAP);
 
     ConflictException ex = assertThrows(ConflictException.class, this::upsert);
     assertEquals(ErrorCode.E8012, ex.getCode());
   }
 
   @Test
+  void acceptsValueWhenTheUsersOwnEntriesHaveNoAccessString() throws Exception {
+    String ownEntryOnly =
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {\"%s\": {\"id\": \"%s\"}}}"
+            .formatted(user.getUid(), user.getUid());
+    setSharing("dataset", ds, ownEntryOnly);
+    setSharing("categoryoption", option, ownEntryOnly);
+
+    assertEquals(1, upsert().succeeded());
+  }
+
+  @Test
   void optionWhoseSharingHasNoUserMapIsNotReadable() {
-    setSharing("categoryoption", option.getUid(), NO_ACCESS_NO_USER_MAP);
+    setSharing("categoryoption", option, NO_ACCESS_NO_USER_MAP);
 
     assertEquals(
         Set.of(UID.of(option)),
@@ -162,7 +173,8 @@ class DataEntrySharingAccessTest extends PostgresIntegrationTestBase {
   }
 
   /** Stores the sharing JSON as is, as a migration or SQL may have left it. */
-  private void setSharing(String table, String uid, String sharing) {
+  private void setSharing(String table, IdentifiableObject object, String sharing) {
+    String uid = object.getUid();
     entityManager.flush();
     entityManager
         .createNativeQuery(
