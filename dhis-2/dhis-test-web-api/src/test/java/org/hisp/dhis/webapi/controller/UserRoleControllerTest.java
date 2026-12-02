@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.setting.SystemSettingsService;
 import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
 import org.hisp.dhis.test.webapi.json.domain.JsonError;
@@ -631,16 +632,23 @@ class UserRoleControllerTest extends H2ControllerIntegrationTestBase {
   @Test
   void replicatingUserWithIssuableRolesIsAllowed() {
     UserRole grantable = writableRole("GRANTABLE", "F_METADATA_IMPORT");
+    // A replica needs a data capture unit within the hierarchy of the replicator.
+    OrganisationUnit unit = createOrganisationUnit('U');
+    manager.save(unit);
     User source = createUserWithAuth("source");
     source.getUserRoles().add(grantable);
+    source.getOrganisationUnits().add(unit);
     userService.updateUser(source);
-    switchContextToUser(
+    User replicator =
         createUserWithAuth(
             "replicator",
             "F_REPLICATE_USER",
             "F_USER_ADD",
             "F_USERROLE_PUBLIC_ADD",
-            "F_METADATA_IMPORT"));
+            "F_METADATA_IMPORT");
+    replicator.getOrganisationUnits().add(unit);
+    userService.updateUser(replicator);
+    switchContextToUser(replicator);
 
     assertStatus(
         HttpStatus.CREATED,

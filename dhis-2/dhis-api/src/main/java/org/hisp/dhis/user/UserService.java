@@ -430,6 +430,13 @@ public interface UserService {
 
   /**
    * Validate that the current user are allowed to create or modify properties of the given user.
+   * Unless the current user has the ALL authority, the given user must have at least one data
+   * capture organisation unit, and each of its organisation unit scopes must be within the same
+   * scope of the current user: data capture, data view and search. The data view and search scopes
+   * of the current user fall back to its data capture scope when empty. A user without data view
+   * organisation units has its data capture organisation units checked against the data view scope
+   * of the current user. The data view max organisation unit level of the user may not be deeper
+   * than the one of the current user, if that is set.
    *
    * @param user the User.
    * @param currentUser the current User.

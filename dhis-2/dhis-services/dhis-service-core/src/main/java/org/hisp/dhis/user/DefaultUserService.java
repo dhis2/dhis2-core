@@ -46,6 +46,9 @@ import static org.hisp.dhis.user.UserConstants.RECAPTCHA_VERIFY_URL;
 import static org.hisp.dhis.user.UserConstants.RECOVER_MAX_ATTEMPTS;
 import static org.hisp.dhis.user.UserConstants.RESTORE_PATH;
 import static org.hisp.dhis.user.UserConstants.TBD_NAME;
+import static org.hisp.dhis.user.UserOrgUnitProperty.DATA_VIEW_ORG_UNITS;
+import static org.hisp.dhis.user.UserOrgUnitProperty.ORG_UNITS;
+import static org.hisp.dhis.user.UserOrgUnitProperty.TEI_SEARCH_ORG_UNITS;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.Lists;
@@ -57,6 +60,7 @@ import java.util.Base64;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -125,6 +129,8 @@ import org.springframework.web.client.RestTemplate;
 @Lazy
 @Service("org.hisp.dhis.user.UserService")
 public class DefaultUserService implements UserService {
+
+  private static final String DATA_VIEW_MAX_LEVEL = "dataViewMaxOrganisationUnitLevel";
 
   private final UserStore userStore;
   private final UserGroupService userGroupService;
@@ -716,25 +722,63 @@ public class DefaultUserService implements UserService {
     checkHasAccessToUserRoles(user, currentUser, errors);
     checkHasAccessToUserGroups(user, currentUser, errors);
 
-    checkIsInOrgUnitHierarchy(user, currentUser, errors);
+    checkHasDataCaptureOrgUnit(user, errors);
+    checkIsInOrgUnitScopes(user, currentUser, errors);
+    checkDataViewMaxOrgUnitLevel(user, currentUser, errors);
 
     return errors;
   }
 
+  /** Every user saved by a user without ALL keeps at least one data capture organisation unit. */
+  private static void checkHasDataCaptureOrgUnit(User user, List<ErrorReport> errors) {
+    if (user.getOrganisationUnits() == null || user.getOrganisationUnits().isEmpty()) {
+      errors.add(
+          new ErrorReport(User.class, ErrorCode.E4000, ORG_UNITS.getValue())
+              .setErrorProperty(ORG_UNITS.getValue()));
+    }
+  }
+
   /**
-   * Checks that the organisation units, data view organisation units and search organisation units
-   * of the user are within the hierarchy of the current user. They are loaded in one query, as the
-   * payload objects lack the path.
+   * The data view max organisation unit level of the user may not be looser than the one of the
+   * current user: a user limited to a level cannot give a deeper level, or none.
    */
-  private void checkIsInOrgUnitHierarchy(
+  private static void checkDataViewMaxOrgUnitLevel(
       User user, UserDetails currentUser, List<ErrorReport> errors) {
-    List<Collection<OrganisationUnit>> collections =
-        List.of(
-            user.getOrganisationUnits(),
-            user.getDataViewOrganisationUnits(),
-            user.getTeiSearchOrganisationUnits());
+    Integer maxLevel = currentUser.getDataViewMaxOrganisationUnitLevel();
+    if (maxLevel == null) {
+      return;
+    }
+    Integer level = user.getDataViewMaxOrganisationUnitLevel();
+    if (level == null || level > maxLevel) {
+      errors.add(
+          new ErrorReport(User.class, ErrorCode.E4008, DATA_VIEW_MAX_LEVEL, 1, maxLevel, level)
+              .setErrorProperty(DATA_VIEW_MAX_LEVEL));
+    }
+  }
+
+  /**
+   * Checks that each organisation unit scope of the user is within the same scope of the current
+   * user: data capture within data capture, data view within data view and search within search.
+   * The data view and search scopes of the current user fall back to its data capture scope when
+   * empty. A user without data view organisation units views data for its data capture organisation
+   * units, so those are then checked against the data view scope of the current user. The
+   * organisation units are loaded in one query, as the payload objects lack the path.
+   */
+  private void checkIsInOrgUnitScopes(
+      User user, UserDetails currentUser, List<ErrorReport> errors) {
+    Set<OrganisationUnit> capture = nonNull(user.getOrganisationUnits());
+    Set<OrganisationUnit> dataView = nonNull(user.getDataViewOrganisationUnits());
+    Set<OrganisationUnit> search = nonNull(user.getTeiSearchOrganisationUnits());
+    boolean dataViewFromCapture = dataView.isEmpty();
+
+    Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope =
+        new EnumMap<>(UserOrgUnitProperty.class);
+    unitsByScope.put(ORG_UNITS, capture);
+    unitsByScope.put(DATA_VIEW_ORG_UNITS, dataViewFromCapture ? capture : dataView);
+    unitsByScope.put(TEI_SEARCH_ORG_UNITS, search);
+
     Set<String> uids = new HashSet<>();
-    collections.forEach(units -> uids.addAll(getUids(units)));
+    unitsByScope.values().forEach(units -> uids.addAll(getUids(units)));
     if (uids.isEmpty()) {
       return;
     }
@@ -742,41 +786,56 @@ public class DefaultUserService implements UserService {
     for (OrganisationUnit unit : organisationUnitService.getOrganisationUnitsByUid(uids)) {
       byUid.put(unit.getUid(), unit);
     }
-    for (Collection<OrganisationUnit> units : collections) {
-      List<OrganisationUnit> loaded = new ArrayList<>(units.size());
-      for (OrganisationUnit orgUnit : units) {
+    for (Map.Entry<UserOrgUnitProperty, Set<OrganisationUnit>> entry : unitsByScope.entrySet()) {
+      UserOrgUnitProperty scope = entry.getKey();
+      // Unknown capture units are reported once, for the data capture scope.
+      boolean reportUnknown = scope != DATA_VIEW_ORG_UNITS || !dataViewFromCapture;
+      List<OrganisationUnit> loaded = new ArrayList<>(entry.getValue().size());
+      for (OrganisationUnit orgUnit : entry.getValue()) {
         OrganisationUnit fetched = byUid.get(orgUnit.getUid());
-        if (fetched == null) {
-          // Unknown (or not readable): it cannot be shown to be within the hierarchy.
-          errors.add(
-              new ErrorReport(
-                  OrganisationUnit.class,
-                  ErrorCode.E7617,
-                  orgUnit.getUid(),
-                  currentUser.getUsername()));
-        } else {
+        if (fetched != null) {
           loaded.add(fetched);
+        } else if (reportUnknown) {
+          // Unknown (or not readable): it cannot be shown to be within the scope.
+          errors.add(orgUnitNotInScope(orgUnit, scope, currentUser));
         }
       }
-      checkLoadedOrgUnitsInHierarchy(loaded, currentUser, errors);
+      checkLoadedOrgUnitsInScope(loaded, scope, currentUser, errors);
     }
   }
 
-  /** Like {@link #checkIsInOrgUnitHierarchy} for organisation units loaded from the store. */
-  private void checkLoadedOrgUnitsInHierarchy(
+  /** Like {@link #checkIsInOrgUnitScopes} for organisation units loaded from the store. */
+  private static void checkLoadedOrgUnitsInScope(
       Collection<OrganisationUnit> organisationUnits,
+      UserOrgUnitProperty scope,
       UserDetails currentUser,
       List<ErrorReport> errors) {
+    Set<String> scopeIds = getOrgUnitScope(currentUser, scope);
     for (OrganisationUnit orgUnit : organisationUnits) {
-      if (!orgUnit.isDescendant(currentUser.getUserOrgUnitIds())) {
-        errors.add(
-            new ErrorReport(
-                OrganisationUnit.class,
-                ErrorCode.E7617,
-                orgUnit.getUid(),
-                currentUser.getUsername()));
+      if (!orgUnit.isDescendant(scopeIds)) {
+        errors.add(orgUnitNotInScope(orgUnit, scope, currentUser));
       }
     }
+  }
+
+  /** The organisation unit UIDs of the given scope of the user, with data capture as fallback. */
+  private static Set<String> getOrgUnitScope(UserDetails user, UserOrgUnitProperty scope) {
+    return switch (scope) {
+      case ORG_UNITS -> user.getUserOrgUnitIds();
+      case DATA_VIEW_ORG_UNITS -> user.getUserDataOrgUnitIds();
+      case TEI_SEARCH_ORG_UNITS -> user.getUserSearchOrgUnitIds();
+    };
+  }
+
+  private static ErrorReport orgUnitNotInScope(
+      OrganisationUnit orgUnit, UserOrgUnitProperty scope, UserDetails currentUser) {
+    return new ErrorReport(
+            OrganisationUnit.class, ErrorCode.E7617, orgUnit.getUid(), currentUser.getUsername())
+        .setErrorProperty(scope.getValue());
+  }
+
+  private static <T> Set<T> nonNull(@CheckForNull Set<T> set) {
+    return set == null ? Set.of() : set;
   }
 
   /**
@@ -1000,7 +1059,8 @@ public class DefaultUserService implements UserService {
         }
       }
     } else if (OrganisationUnit.class == itemType && !currentUser.isSuper()) {
-      checkLoadedOrgUnitsInHierarchy((Collection<OrganisationUnit>) additions, currentUser, errors);
+      checkLoadedOrgUnitsInScope(
+          (Collection<OrganisationUnit>) additions, ORG_UNITS, currentUser, errors);
     }
 
     throwIfAny(errors);
