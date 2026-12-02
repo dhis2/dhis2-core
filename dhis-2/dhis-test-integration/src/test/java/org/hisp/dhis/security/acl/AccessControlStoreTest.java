@@ -80,9 +80,9 @@ import org.springframework.transaction.annotation.Transactional;
  *       entry that does not grant data read does not take away what another entry grants
  *   <li>only the data read flag counts: metadata read or write, data write and ownership do not
  *       grant it
- *   <li>a missing public access, or an entry without access string, grants it, as {@link
- *       AccessStringHelper#isEnabled}; an entry that is not a JSON object grants nothing, and
- *       sharing of any shape never fails the lookup
+ *   <li>a missing public access grants it (no sharing set), as {@link AccessStringHelper#isEnabled}
+ *   <li>an entry without access string is ignored: it neither grants nor takes away; an entry that
+ *       is not a JSON object grants nothing, and sharing of any shape never fails the lookup
  *   <li>{@code limitTo} restricts the result to the given combos; null or empty means all
  * </ul>
  */
@@ -385,6 +385,18 @@ class AccessControlStoreTest extends PostgresIntegrationTestBase {
     assertReadable(aocOpen);
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"owner\": \"ownerOther1\", \"users\": {\"%1$s\": {\"id\": \"%1$s\"}}}",
+        "{\"owner\": \"ownerOther1\", \"users\": {\"%1$s\": {\"id\": \"%1$s\", \"access\": \"--------\"}}}"
+      })
+  void userEntryDoesNotTakeAwayWhatAMissingPublicAccessGrants(String sharing) {
+    setSharing(coClosed, sharing.formatted(user.getUid()));
+
+    assertReadable(aocOpen, aocClosed);
+  }
+
   // sharing as a migration or import may have left it
 
   /**
@@ -395,11 +407,11 @@ class AccessControlStoreTest extends PostgresIntegrationTestBase {
   @CsvSource(
       delimiter = '|',
       value = {
-        // an entry without access string grants data read, as AccessStringHelper#isEnabled
-        "{'users': {'USER': {'id': 'USER'}}} | true",
-        "{'users': {'USER': {'id': 'USER', 'access': null}}} | true",
-        "{'userGroups': {'GROUP': {'id': 'GROUP'}}} | true",
-        "{'userGroups': {'GROUP': {'id': 'GROUP', 'access': null}}} | true",
+        // an entry without access string grants nothing
+        "{'users': {'USER': {'id': 'USER'}}} | false",
+        "{'users': {'USER': {'id': 'USER', 'access': null}}} | false",
+        "{'userGroups': {'GROUP': {'id': 'GROUP'}}} | false",
+        "{'userGroups': {'GROUP': {'id': 'GROUP', 'access': null}}} | false",
         // an entry that is not an object grants nothing
         "{'users': {'USER': null}} | false",
         "{'users': {'USER': '--r-----'}} | false",

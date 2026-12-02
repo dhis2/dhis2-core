@@ -114,10 +114,11 @@ public class HibernateAccessControlStore implements AccessControlStore {
   /**
    * A condition that is true exactly when a user who is not a superuser may read data of the object
    * with the given sharing column: the public access, the user's own entry, or the entry of one of
-   * the user's groups grants data read. An entry without access string, or no public access string,
-   * grants access, as {@link AccessStringHelper#isEnabled} does. An entry that is not a JSON object
-   * (JSON {@code null}, a string) grants nothing. The condition is never null and never fails, for
-   * sharing of any shape: user or user group entries missing, JSON {@code null} or not an object.
+   * the user's groups grants data read. No public access string means no sharing is set: the object
+   * is open, as in {@link AccessStringHelper#isEnabled}. An entry without access string grants
+   * nothing and takes nothing away: it is ignored. An entry that is not a JSON object (JSON {@code
+   * null}, a string) grants nothing. The condition is never null and never fails, for sharing of
+   * any shape: user or user group entries missing, JSON {@code null} or not an object.
    *
    * <p>Only data read grants data read. Ownership does not, unlike in {@code
    * JpaQueryUtils.generateSQlQueryForSharingCheck}. Data write does not either, unlike in {@code
@@ -130,7 +131,7 @@ public class HibernateAccessControlStore implements AccessControlStore {
     String check =
         "%s OR jsonb_typeof(%s->'users'->'%s') = 'object' AND (%s)"
             .formatted(
-                grantsDataRead(publicAccess),
+                publicAccessGrantsDataRead(publicAccess),
                 sharing,
                 uid,
                 grantsDataRead("(%s->'users'->'%s'->>'access')".formatted(sharing, uid)));
@@ -150,9 +151,16 @@ public class HibernateAccessControlStore implements AccessControlStore {
     return "(%s) IS TRUE".formatted(check);
   }
 
-  /** An access string grants data read when it is missing, or allows data read. */
-  private static String grantsDataRead(String access) {
+  /** A public access string grants data read when it is missing (no sharing set), or allows it. */
+  private static String publicAccessGrantsDataRead(String access) {
     return "(%1$s IS NULL OR %1$s LIKE '%2$s')".formatted(access, LIKE_READ_DATA);
+  }
+
+  /**
+   * An entry's access string grants data read only when it allows it; a missing one grants none.
+   */
+  private static String grantsDataRead(String access) {
+    return "(%s LIKE '%s')".formatted(access, LIKE_READ_DATA);
   }
 
   private Session getSession() {
