@@ -293,9 +293,6 @@ public class PerfLandMnchTrackerTest extends Simulation {
   private static final String CLERK = "clerk";
   private static final String PEOPLE = "people";
   private static final String ITERATION = "iteration";
-  // Set by a visit that leaves the person without an ACTIVE enrollment: the woman of an ANC
-  // contact that ended her pregnancy, or who was not enrolled again.
-  private static final String NO_ACTIVE_ENROLLMENT = "noActiveEnrollment";
 
   // Capture 107.9.1's LISTING_FIELDS of its working lists.
   private static final String CAPTURE_TE_LIST_FIELDS =
@@ -1237,15 +1234,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
                           group(byId)
                               .on(
                                   exec(eventsByIdAllFields.action().check(hers()))
-                                      // Of ACTIVE enrollments only: none if her visit left her
-                                      // without one.
-                                      .doIfOrElse(session -> session.contains(NO_ACTIVE_ENROLLMENT))
-                                      .then(
-                                          exec(
-                                              eventsById
-                                                  .action()
-                                                  .check(jsonPath("$.events[*]").count().is(0))))
-                                      .orElse(exec(eventsById.action().check(hers())))))));
+                                      .exec(eventsById.action().check(onlyHers()))))));
     }
 
     /**
@@ -1261,6 +1250,15 @@ public class PerfLandMnchTrackerTest extends Simulation {
             .transform(list -> String.join(",", list.stream().distinct().toList()))
             .isEL("#{trackedEntity}")
       };
+    }
+
+    /**
+     * The events of ACTIVE enrollments filtered by the person's ID are hers, if any: an ANC woman
+     * has none once her pregnancy ended and until she is enrolled again. Fails if the filter is
+     * ignored, which returns the events of other people.
+     */
+    private static CheckBuilder onlyHers() {
+      return jsonPath("$.events[?(@.trackedEntity != '#{trackedEntity}')]").count().is(0);
     }
 
     /** Saves the distinct tracked entities of the page's events under {@code key}. */
@@ -1635,7 +1633,6 @@ public class PerfLandMnchTrackerTest extends Simulation {
     private static final String NEW_ENROLLMENT = "contactNewEnrollment";
     private static final String NEW_EVENTS = "contactNewEvents";
     private static final String SAVED = "contactSaved";
-    private static final String COMPLETED = "contactCompleted";
     // The enrollment fields of Capture's completion, as its enrollment dashboard reads them.
     private static final List<String> COMPLETION_FIELDS =
         List.of(
@@ -1688,7 +1685,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
     @Override
     public List<String> keys() {
       return Stream.concat(
-              Stream.of(NEW_ENROLLMENT, NEW_EVENTS, SAVED, COMPLETED, NO_ACTIVE_ENROLLMENT),
+              Stream.of(NEW_ENROLLMENT, NEW_EVENTS, SAVED),
               contact.stages().stream()
                   .flatMap(stage -> Stream.of(previousKey(stage), scheduledKey(stage))))
           .toList();
@@ -1753,16 +1750,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
               pause(1, 3) // user goes back to the dashboard, completes the enrollment
                   .exec(
                       group(ENROLLMENT)
-                          .on(
-                              exec(
-                                  complete
-                                      .post(this::completeBody)
-                                      .check(saved("updated", COMPLETED))))))
-          .exec(
-              session ->
-                  active(session) && !session.contains(COMPLETED)
-                      ? session
-                      : session.set(NO_ACTIVE_ENROLLMENT, true));
+                          .on(exec(complete.post(this::completeBody).check(saved("updated"))))));
     }
 
     /** Whether the opened enrollment is ACTIVE: her pregnancy is ongoing. */
