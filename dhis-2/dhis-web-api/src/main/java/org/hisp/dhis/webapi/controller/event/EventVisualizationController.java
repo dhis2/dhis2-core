@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.webapi.controller.event;
 
+import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.hisp.dhis.common.DimensionType.PROGRAM_ATTRIBUTE;
 import static org.hisp.dhis.common.DimensionType.PROGRAM_DATA_ELEMENT;
@@ -51,13 +52,17 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import org.hisp.dhis.analytics.event.data.OrganisationUnitResolver;
+import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.DimensionService;
+import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.MetadataItem;
@@ -65,6 +70,7 @@ import org.hisp.dhis.common.OpenApi;
 import org.hisp.dhis.dxf2.webmessage.WebMessageException;
 import org.hisp.dhis.eventvisualization.EventVisualization;
 import org.hisp.dhis.eventvisualization.EventVisualizationService;
+import org.hisp.dhis.eventvisualization.SimpleDimension;
 import org.hisp.dhis.feedback.ConflictException;
 import org.hisp.dhis.i18n.I18nFormat;
 import org.hisp.dhis.i18n.I18nManager;
@@ -175,11 +181,19 @@ public class EventVisualizationController
       EventVisualization eventVisualization, GetObjectParams params) {
     eventVisualization.populateAnalyticalProperties();
 
+    List<OrganisationUnit> simpleDimensionOrgUnits =
+        resolveAndReplaceSimpleDimensionOrgUnits(
+            union(
+                eventVisualization.getColumns(),
+                eventVisualization.getRows(),
+                eventVisualization.getFilters()));
+
     User currentUser = userService.getUserByUsername(CurrentUserUtil.getCurrentUsername());
 
     if (currentUser != null) {
       Set<OrganisationUnit> roots = currentUser.getDataViewOrganisationUnitsWithFallback();
       addOrganizationUnitsToGraphMap(eventVisualization, roots);
+      addOrganizationUnitsToGraphMap(eventVisualization, simpleDimensionOrgUnits, roots);
       addFilterOrganizationUnitsToResponse(
           union(
               eventVisualization.getColumns(),
@@ -213,9 +227,79 @@ public class EventVisualizationController
 
   private void addOrganizationUnitsToGraphMap(
       EventVisualization eventVisualization, Set<OrganisationUnit> roots) {
-    for (OrganisationUnit ou : eventVisualization.getOrganisationUnits()) {
+    addOrganizationUnitsToGraphMap(
+        eventVisualization, eventVisualization.getOrganisationUnits(), roots);
+  }
+
+  private void addOrganizationUnitsToGraphMap(
+      EventVisualization eventVisualization,
+      List<OrganisationUnit> organisationUnits,
+      Set<OrganisationUnit> roots) {
+    for (OrganisationUnit ou : organisationUnits) {
       eventVisualization.getParentGraphMap().put(ou.getUid(), ou.getParentGraph(roots));
     }
+  }
+
+  /**
+   * Org unit dimensions backed by {@link SimpleDimension} (ie: "enrollmentOu", "registrationOu",
+   * and "ou" in multi-program visualizations) are persisted only as plain uids. So their items do
+   * not carry the org unit names, as the regular "ou" does. This method replaces the items which
+   * are org unit uids by the respective persisted {@link OrganisationUnit}, keeping each dimension
+   * with its own items, in the same order. Keywords like USER_ORGUNIT, LEVEL-x and OU_GROUP-x are
+   * kept untouched.
+   *
+   * @param dimensionalObjects the columns, rows and filters.
+   * @return all {@link OrganisationUnit} resolved.
+   */
+  private List<OrganisationUnit> resolveAndReplaceSimpleDimensionOrgUnits(
+      List<DimensionalObject> dimensionalObjects) {
+    List<DimensionalObject> orgUnitDimensions =
+        dimensionalObjects.stream()
+            .filter(Objects::nonNull)
+            .filter(d -> d.getDimensionType() == DimensionType.ORGANISATION_UNIT)
+            .filter(d -> SimpleDimension.Type.contains(d.getDimension()))
+            .filter(d -> isNotEmpty(d.getItems()))
+            .toList();
+
+    Set<String> uids =
+        orgUnitDimensions.stream()
+            .flatMap(d -> d.getItems().stream())
+            .filter(Objects::nonNull)
+            .filter(item -> !(item instanceof OrganisationUnit))
+            .map(DimensionalItemObject::getUid)
+            .filter(CodeGenerator::isValidUid)
+            .collect(Collectors.toSet());
+
+    if (uids.isEmpty()) {
+      return List.of();
+    }
+
+    List<OrganisationUnit> orgUnits = organisationUnitService.getOrganisationUnitsByUid(uids);
+    Map<String, OrganisationUnit> orgUnitsByUid =
+        orgUnits.stream()
+            .collect(Collectors.toMap(OrganisationUnit::getUid, ou -> ou, (a, b) -> a));
+
+    for (DimensionalObject dimension : orgUnitDimensions) {
+      List<DimensionalItemObject> items = new ArrayList<>();
+      boolean changed = false;
+
+      for (DimensionalItemObject item : dimension.getItems()) {
+        OrganisationUnit orgUnit = item != null ? orgUnitsByUid.get(item.getUid()) : null;
+
+        if (orgUnit != null && orgUnit != item) {
+          items.add(orgUnit);
+          changed = true;
+        } else {
+          items.add(item);
+        }
+      }
+
+      if (changed) {
+        dimension.setItems(items);
+      }
+    }
+
+    return orgUnits;
   }
 
   private void addFilterOrganizationUnitsToResponse(
