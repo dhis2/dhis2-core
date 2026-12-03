@@ -48,3 +48,5 @@ docker-compose.override.yml
 jmh-result*.csv
 # ignore performance test results downloaded from CI
 gatling-report-*/
+# ignore released WAR downloaded by dhis-2/build-docker-image.sh to rebuild an image
+/dhis2-war/
