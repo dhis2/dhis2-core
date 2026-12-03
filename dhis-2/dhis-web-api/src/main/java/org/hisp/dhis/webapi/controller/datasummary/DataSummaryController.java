@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -30,6 +30,7 @@
 package org.hisp.dhis.webapi.controller.datasummary;
 
 import static org.hisp.dhis.security.Authorities.F_PERFORM_MAINTENANCE;
+import static org.hisp.dhis.webapi.utils.PrometheusTextBuilder.escapeLabelValue;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 import static org.springframework.http.MediaType.TEXT_PLAIN_VALUE;
 
@@ -86,13 +87,18 @@ public class DataSummaryController {
       }
       metrics.append(
           String.format(
-              "%s{version=\"%s\", commit=\"%s\"} %s%n",
-              metricName, systemInfo.getVersion(), systemInfo.getRevision(), buildTime));
+              "%s{version=\"%s\", commit=\"%s\"} %s\n",
+              metricName,
+              escapeLabelValue(systemInfo.getVersion()),
+              escapeLabelValue(systemInfo.getRevision()),
+              buildTime));
 
       metrics.addHelp("data_summary_system_id", "System ID");
       metrics.addType("data_summary_system_id");
       metrics.append(
-          String.format("data_summary_system_id{system_id=\"%s\"} 1%n", systemInfo.getSystemId()));
+          String.format(
+              "data_summary_system_id{system_id=\"%s\"} 1\n",
+              escapeLabelValue(systemInfo.getSystemId())));
     }
   }
 
