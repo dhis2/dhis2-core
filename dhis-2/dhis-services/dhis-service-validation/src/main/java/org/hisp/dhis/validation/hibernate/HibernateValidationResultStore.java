@@ -156,6 +156,19 @@ public class HibernateValidationResultStore extends HibernateGenericStore<Valida
     }
   }
 
+  private static final String ROWS_SELECT =
+      "select vr.id, vr.validationRule.id, vr.period.id, vr.organisationUnit.id,"
+          + " vr.attributeOptionCombo.id, vr.dayInPeriod, vr.notificationSent"
+          + " from ValidationResult vr where ";
+
+  private static final String ROWS_FILTER =
+      "vr.validationRule in :validationRules and vr.period in :periods";
+
+  private static final String ROWS_QUERY = ROWS_SELECT + ROWS_FILTER;
+
+  private static final String ROWS_IN_ORG_UNIT_QUERY =
+      ROWS_SELECT + "vr.organisationUnit.path like :orgUnitPath and " + ROWS_FILTER;
+
   @Override
   public List<Row> getRows(
       OrganisationUnit orgUnit,
@@ -165,16 +178,9 @@ public class HibernateValidationResultStore extends HibernateGenericStore<Valida
     if (isEmpty(validationRules) || isEmpty(periods)) {
       return new ArrayList<>();
     }
-    String orgUnitFilter = orgUnit == null ? "" : "vr.organisationUnit.path like :orgUnitPath and ";
     Query<Object[]> query =
         getSession()
-            .createQuery(
-                "select vr.id, vr.validationRule.id, vr.period.id, vr.organisationUnit.id,"
-                    + " vr.attributeOptionCombo.id, vr.dayInPeriod, vr.notificationSent"
-                    + " from ValidationResult vr where "
-                    + orgUnitFilter
-                    + "vr.validationRule in :validationRules and vr.period in :periods",
-                Object[].class);
+            .createQuery(orgUnit == null ? ROWS_QUERY : ROWS_IN_ORG_UNIT_QUERY, Object[].class);
     if (orgUnit != null) {
       query.setParameter(
           "orgUnitPath", orgUnit.getStoredPath() + (includeOrgUnitDescendants ? "%" : ""));
