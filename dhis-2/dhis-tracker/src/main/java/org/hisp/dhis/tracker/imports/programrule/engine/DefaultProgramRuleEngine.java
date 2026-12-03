@@ -46,7 +46,6 @@ import org.hisp.dhis.rules.api.ExpressionFunction;
 import org.hisp.dhis.rules.api.ExpressionFunctionParameter;
 import org.hisp.dhis.rules.api.ExpressionOperator;
 import org.hisp.dhis.rules.api.ExpressionValueType;
-import org.hisp.dhis.rules.api.ItemValueType;
 import org.hisp.dhis.rules.api.RuleContextRequirements;
 import org.hisp.dhis.rules.api.RuleEngine;
 import org.hisp.dhis.rules.api.RuleEngineContext;
@@ -204,7 +203,9 @@ public class DefaultProgramRuleEngine implements ProgramRuleEngine {
   private static ProgramRuleExpressionSyntax.EnvironmentVariable toEnvironmentVariable(
       EnvironmentVariable variable) {
     return new ProgramRuleExpressionSyntax.EnvironmentVariable(
-        variable.getName(), toValueType(variable.getValueType()));
+        variable.getName(),
+        toValueType(variable.getValueType()),
+        variable.getAvailableForSingleEvents());
   }
 
   private static ValueType toValueType(ExpressionValueType type) {
@@ -215,15 +216,6 @@ public class DefaultProgramRuleEngine implements ProgramRuleEngine {
       case DATE -> ValueType.DATE;
       case STRING -> ValueType.STRING;
       case SAME -> ValueType.SAME;
-    };
-  }
-
-  private static ValueType toValueType(ItemValueType type) {
-    return switch (type) {
-      case NUMBER -> ValueType.NUMBER;
-      case DATE -> ValueType.DATE;
-      case TEXT -> ValueType.STRING;
-      case BOOLEAN -> ValueType.BOOLEAN;
     };
   }
 }

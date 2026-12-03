@@ -61,8 +61,9 @@ import org.hisp.dhis.programrule.ProgramRule;
 import org.hisp.dhis.programrule.ProgramRuleAction;
 import org.hisp.dhis.programrule.ProgramRuleVariable;
 import org.hisp.dhis.rules.api.DataItem;
-import org.hisp.dhis.rules.api.EnvironmentVariables;
+import org.hisp.dhis.rules.api.ExpressionValueType;
 import org.hisp.dhis.rules.api.ItemValueType;
+import org.hisp.dhis.rules.api.RuleEngine;
 import org.hisp.dhis.rules.models.AttributeType;
 import org.hisp.dhis.rules.models.Option;
 import org.hisp.dhis.rules.models.Rule;
@@ -125,16 +126,19 @@ public class DefaultProgramRuleEntityMapperService implements ProgramRuleEntityM
                         constant.getName()),
                     ItemValueType.NUMBER)));
 
-    // program variables
-    EnvironmentVariables.INSTANCE
-        .getENV_VARIABLES()
+    // environment variables
+    RuleEngine.getInstance()
+        .getExpressionSyntax()
+        .getEnvironmentVariables()
         .forEach(
-            (key, value) ->
+            variable ->
                 itemStore.put(
-                    key,
+                    variable.getName(),
                     new DataItem(
-                        ObjectUtils.firstNonNull(i18nManager.getI18n().getString(key), key),
-                        value)));
+                        ObjectUtils.firstNonNull(
+                            i18nManager.getI18n().getString(variable.getName()),
+                            variable.getName()),
+                        toItemValueType(variable.getValueType()))));
 
     return itemStore;
   }
@@ -419,6 +423,19 @@ public class DefaultProgramRuleEntityMapperService implements ProgramRuleEntityM
     }
 
     return StringUtils.EMPTY;
+  }
+
+  /**
+   * Environment variables are only typed as number, boolean, date or string. {@code MIXED} and
+   * {@code SAME} are only used by function and operator signatures, so they fall back to text.
+   */
+  private static ItemValueType toItemValueType(ExpressionValueType valueType) {
+    return switch (valueType) {
+      case NUMBER -> ItemValueType.NUMBER;
+      case BOOLEAN -> ItemValueType.BOOLEAN;
+      case DATE -> ItemValueType.DATE;
+      case STRING, MIXED, SAME -> ItemValueType.TEXT;
+    };
   }
 
   private ItemValueType getItemValueType(ValueType valueType) {

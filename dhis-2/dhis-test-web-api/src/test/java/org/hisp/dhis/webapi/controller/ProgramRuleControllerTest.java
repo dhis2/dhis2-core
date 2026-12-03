@@ -183,6 +183,11 @@ class ProgramRuleControllerTest extends H2ControllerIntegrationTestBase {
     JsonObject currentDate =
         findByName(syntax.getList("environmentVariables", JsonObject.class), "current_date");
     assertEquals("DATE", currentDate.getString("valueType").string());
+    assertTrue(currentDate.getBoolean("availableForSingleEvents").booleanValue());
+
+    JsonObject enrollmentDate =
+        findByName(syntax.getList("environmentVariables", JsonObject.class), "enrollment_date");
+    assertFalse(enrollmentDate.getBoolean("availableForSingleEvents").booleanValue());
   }
 
   private static JsonObject findByName(JsonList<JsonObject> objects, String name) {

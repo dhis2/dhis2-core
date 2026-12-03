@@ -118,9 +118,13 @@ public record ProgramRuleExpressionSyntax(
    * @param name the name of the variable as referenced in {@code V{name}}, e.g. {@code
    *     current_date}
    * @param valueType the type of the value of the variable
+   * @param availableForSingleEvents true, if the variable has a value when evaluating events
+   *     without an enrollment (single events); variables derived from the enrollment are false
    */
   public record EnvironmentVariable(
-      @JsonProperty @Nonnull String name, @JsonProperty @Nonnull ValueType valueType) {}
+      @JsonProperty @Nonnull String name,
+      @JsonProperty @Nonnull ValueType valueType,
+      @JsonProperty boolean availableForSingleEvents) {}
 
   /** The type of a value accepted or returned by a function, operator or variable. */
   public enum ValueType {
