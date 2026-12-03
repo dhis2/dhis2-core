@@ -79,6 +79,8 @@ import org.springframework.transaction.annotation.Transactional;
  *       entry that does not grant data read does not take away what another entry grants
  *   <li>only the data read flag counts: metadata read or write and data write do not grant it
  *   <li>a missing public access grants it
+ *   <li>a missing or JSON {@code null} user or group map grants nothing, as an empty one
+ *   <li>a user or group entry without access string is ignored: it neither grants nor takes away
  *   <li>{@code limitTo} restricts the result to the given combos; null or empty means all
  * </ul>
  */
@@ -217,6 +219,89 @@ class AccessControlStoreTest extends PostgresIntegrationTestBase {
 
     assertEquals(
         Set.of(defaultCoc().getId(), aocOpen.getId(), aocClosed.getId()), readable(details, null));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"owner\": \"ownerOther1\", \"users\": {\"%1$s\": {\"id\": \"%1$s\"}}}",
+        "{\"owner\": \"ownerOther1\", \"users\": {\"%1$s\": {\"id\": \"%1$s\", \"access\": \"--------\"}}}"
+      })
+  void userEntryDoesNotTakeAwayWhatAMissingPublicAccessGrants(String sharing) {
+    setSharing(coClosed, sharing.formatted(user.getUid()));
+
+    assertReadable(aocOpen, aocClosed);
+  }
+
+  // sharing without user or group map, as migrated or SQL-written sharing may have it
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\"}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"userGroups\": {}}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": null}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}, \"userGroups\": null}"
+      })
+  void missingUserOrGroupMapGrantsNothing(String sharing) {
+    setSharing(coClosed, sharing);
+
+    assertReadable(aocOpen);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\"}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}}",
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}, \"userGroups\": null}"
+      })
+  void missingUserOrGroupMapGrantsNothingToAUserWithGroups(String sharing) {
+    groupOf('G', user);
+    setSharing(coClosed, sharing);
+
+    assertReadable(aocOpen);
+  }
+
+  @Test
+  void userEntryWithoutAccessStringGrantsNothing() {
+    setSharing(
+        coClosed,
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {\"%s\": {\"id\": \"%s\"}}}"
+            .formatted(user.getUid(), user.getUid()));
+
+    assertReadable(aocOpen);
+  }
+
+  @Test
+  void groupEntryWithoutAccessStringGrantsNothing() {
+    UserGroup group = groupOf('G', user);
+    setSharing(
+        coClosed,
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {}, \"userGroups\": {\"%s\": {\"id\": \"%s\"}}}"
+            .formatted(group.getUid(), group.getUid()));
+
+    assertReadable(aocOpen);
+  }
+
+  @Test
+  void userEntryWithoutAccessStringOfAnotherUserGrantsNothing() {
+    setSharing(
+        coClosed,
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {\"otherUser01\": {\"id\": \"otherUser01\"}}}");
+
+    assertReadable(aocOpen);
+  }
+
+  @Test
+  void jsonNullUserEntryGrantsNothing() {
+    setSharing(
+        coClosed,
+        "{\"owner\": \"ownerOther1\", \"public\": \"--------\", \"users\": {\"%s\": null}}"
+            .formatted(user.getUid()));
+
+    assertReadable(aocOpen);
   }
 
   // the user's own entry
