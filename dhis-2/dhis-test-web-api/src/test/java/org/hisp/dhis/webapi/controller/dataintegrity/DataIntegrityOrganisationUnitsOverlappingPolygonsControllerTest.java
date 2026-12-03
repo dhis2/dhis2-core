@@ -60,19 +60,21 @@ class DataIntegrityOrganisationUnitsOverlappingPolygonsControllerTest
     String districtA = createOrgUnit("District A", country, square(0, 0, 2));
     String districtB = createOrgUnit("District B", country, square(1, 1, 2));
     createOrgUnit("District C", country, square(5, 5, 1));
+    String districtD = createOrgUnit("District D", country, square(0.25, 0.25, 0.5));
 
-    // 2 of the 4 polygon org units overlap a unit at their own level
+    // District A counts once even though it overlaps two other districts.
     assertHasDataIntegrityIssues(
         DETAILS_ID_TYPE,
         CHECK,
-        50,
-        Set.of(districtA, districtB),
-        Set.of("District A", "District B"),
+        60,
+        Set.of(districtA, districtB, districtD),
+        Set.of("District A", "District B", "District D"),
         Set.of(),
         true);
 
     Map<String, String> comments = comments();
     assertTrue(comments.get(districtA).startsWith("District B (" + districtB + "): "));
+    assertTrue(comments.get(districtA).contains("; District D (" + districtD + "): "));
     assertTrue(comments.get(districtA).contains(" km2, "));
     assertTrue(comments.get(districtA).endsWith("% of this unit"));
     assertTrue(comments.get(districtB).startsWith("District A (" + districtA + "): "));
@@ -82,7 +84,7 @@ class DataIntegrityOrganisationUnitsOverlappingPolygonsControllerTest
   void testPolygonStackedInsideSiblingIsFlagged() {
     String country = createOrgUnit("Country", null, square(0, 0, 10));
     String large = createOrgUnit("Large district", country, square(0, 0, 4));
-    String small = createOrgUnit("Small district", country, square(1, 1, 1));
+    String small = createOrgUnit("Small district", country, square(1, 1, 0.0001));
 
     assertHasDataIntegrityIssues(
         DETAILS_ID_TYPE,
@@ -93,7 +95,38 @@ class DataIntegrityOrganisationUnitsOverlappingPolygonsControllerTest
         Set.of(),
         true);
 
-    assertTrue(comments().get(small).endsWith("100.0% of this unit"));
+    assertEquals(small, getDetails(CHECK).getIssues().get(0).getId());
+    Map<String, String> comments = comments();
+    assertTrue(comments.get(small).contains(" m2, "));
+    assertTrue(comments.get(small).endsWith("100.0% of this unit"));
+    assertTrue(comments.get(large).endsWith("<0.1% of this unit"));
+  }
+
+  @Test
+  void testOverlappingMultiPolygonUnderDifferentParentIsFlagged() {
+    String country = createOrgUnit("Country", null, null);
+    String districtA = createOrgUnit("District A", country, null);
+    String districtB = createOrgUnit("District B", country, null);
+    String chiefdomA = createOrgUnit("Chiefdom A", districtA, square(0, 0, 2));
+    String chiefdomB =
+        createOrgUnit(
+            "Chiefdom B",
+            districtB,
+            """
+            {'type': 'MultiPolygon', 'coordinates': [
+              [[[1,1],[3,1],[3,3],[1,3],[1,1]]],
+              [[[5,5],[6,5],[6,6],[5,6],[5,5]]]
+            ]}
+            """);
+
+    assertHasDataIntegrityIssues(
+        DETAILS_ID_TYPE,
+        CHECK,
+        100,
+        Set.of(chiefdomA, chiefdomB),
+        Set.of("Chiefdom A", "Chiefdom B"),
+        Set.of(),
+        true);
   }
 
   @Test
