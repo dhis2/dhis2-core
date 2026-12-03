@@ -39,7 +39,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.ObjectUtils;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
-import org.hisp.dhis.i18n.I18nFormat;
 import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
@@ -81,15 +80,14 @@ class CategoryOptValidator implements Validator<Event> {
       eventDate =
           DateUtils.fromInstant(ObjectUtils.firstNonNull(event.getOccurredAt(), Instant.now()));
     }
-    I18nFormat i18nFormat = i18nManager.getI18nFormat();
 
     for (CategoryOption option : categoryOptionCombo.getCategoryOptions()) {
       if (option.getStartDate() != null && eventDate.compareTo(option.getStartDate()) < 0) {
         reporter.addError(
             event,
             E1056,
-            i18nFormat.formatDate(eventDate),
-            i18nFormat.formatDate(option.getStartDate()),
+            formatDate(eventDate),
+            formatDate(option.getStartDate()),
             option.getName());
       }
 
@@ -98,11 +96,19 @@ class CategoryOptValidator implements Validator<Event> {
         reporter.addError(
             event,
             E1057,
-            i18nFormat.formatDate(eventDate),
-            i18nFormat.formatDate(option.getAdjustedEndDate(program)),
+            formatDate(eventDate),
+            formatDate(option.getAdjustedEndDate(program)),
             option.getName(),
             program.getName());
       }
     }
+  }
+
+  /**
+   * Only call this when reporting an error. {@link I18nManager#getI18nFormat()} builds a new
+   * formatter on each call, which is too expensive to do for every imported entity.
+   */
+  private String formatDate(Date date) {
+    return i18nManager.getI18nFormat().formatDate(date);
   }
 }

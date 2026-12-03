@@ -35,6 +35,7 @@ import static org.hisp.dhis.test.utils.Assertions.assertIsEmpty;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1058;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1059;
 import static org.hisp.dhis.tracker.imports.validation.validator.AssertValidations.assertHasError;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -128,7 +129,6 @@ class CategoryOptValidatorTest extends TrackerTestBase {
     bundle = TrackerBundle.builder().preheat(preheat).build();
 
     when(preheat.getProgram(MetadataIdentifier.ofUid(program))).thenReturn(program);
-    when(i18nManager.getI18nFormat()).thenReturn(I18N_FORMAT);
 
     reporter = new Reporter(TrackerIdSchemeParams.builder().build());
   }
@@ -143,6 +143,7 @@ class CategoryOptValidatorTest extends TrackerTestBase {
     validator.validate(reporter, bundle, enrollment);
 
     assertIsEmpty(reporter.getErrors());
+    verifyNoInteractions(i18nManager);
   }
 
   @Test
@@ -153,6 +154,7 @@ class CategoryOptValidatorTest extends TrackerTestBase {
     validator.validate(reporter, bundle, enrollment);
 
     assertIsEmpty(reporter.getErrors());
+    verifyNoInteractions(i18nManager);
   }
 
   @Test
@@ -165,10 +167,12 @@ class CategoryOptValidatorTest extends TrackerTestBase {
     validator.validate(reporter, bundle, enrollment);
 
     assertIsEmpty(reporter.getErrors());
+    verifyNoInteractions(i18nManager);
   }
 
   @Test
   void shouldFailWhenEnrolledAtIsBeforeCategoryOptionStartDate() {
+    when(i18nManager.getI18nFormat()).thenReturn(I18N_FORMAT);
     when(preheat.getCategoryOptionCombo(enrollment.getAttributeOptionCombo()))
         .thenReturn(attOptionCombo);
     catOption.setStartDate(ONE_YEAR_AFTER_ENROLLMENT);
@@ -180,6 +184,7 @@ class CategoryOptValidatorTest extends TrackerTestBase {
 
   @Test
   void shouldFailWhenEnrolledAtIsAfterCategoryOptionEndDate() {
+    when(i18nManager.getI18nFormat()).thenReturn(I18N_FORMAT);
     when(preheat.getCategoryOptionCombo(enrollment.getAttributeOptionCombo()))
         .thenReturn(attOptionCombo);
     catOption.setEndDate(ONE_YEAR_BEFORE_ENROLLMENT);
@@ -199,5 +204,6 @@ class CategoryOptValidatorTest extends TrackerTestBase {
     validator.validate(reporter, bundle, enrollment);
 
     assertIsEmpty(reporter.getErrors());
+    verifyNoInteractions(i18nManager);
   }
 }
