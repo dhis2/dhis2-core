@@ -42,7 +42,6 @@ import org.hisp.dhis.rules.models.RuleValidationResult;
 import org.hisp.dhis.tracker.imports.programrule.engine.ProgramRuleEngine;
 import org.hisp.dhis.tracker.imports.programrule.engine.ProgramRuleExpressionSyntax;
 import org.hisp.dhis.webapi.controller.AbstractCrudController;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -70,7 +69,7 @@ public class ProgramRuleController
       @RequestBody String condition, @RequestParam UID programId) throws BadRequestException {
     RuleValidationResult result = programRuleEngine.getDescription(condition, programId);
 
-    return ProgramRuleExpressionWebMessage.of(result, i18nManager.getI18n(), HttpStatus.OK);
+    return ProgramRuleExpressionWebMessage.of(result, i18nManager.getI18n());
   }
 
   @GetMapping(value = "/expressionSyntax", produces = APPLICATION_JSON_VALUE)
