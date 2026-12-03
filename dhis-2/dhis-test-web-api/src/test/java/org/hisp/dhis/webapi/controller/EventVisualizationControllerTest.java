@@ -46,13 +46,17 @@ import static org.hisp.dhis.security.acl.AccessStringHelper.DEFAULT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
@@ -60,9 +64,11 @@ import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.eventvisualization.EventRepetition;
 import org.hisp.dhis.eventvisualization.EventVisualization;
+import org.hisp.dhis.jsontree.JsonList;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitGroup;
+import org.hisp.dhis.organisationunit.OrganisationUnitLevel;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramIndicator;
 import org.hisp.dhis.program.ProgramStage;
@@ -73,6 +79,8 @@ import org.hisp.dhis.user.sharing.Sharing;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -161,6 +169,212 @@ class EventVisualizationControllerTest extends H2ControllerIntegrationTestBase {
     assertThat(response.get("columns").toString(), containsString(eventDateDimension));
     assertThat(response.get("rows").toString(), not(containsString(eventDateDimension)));
     assertThat(response.get("filters").toString(), not(containsString(eventDateDimension)));
+  }
+
+  @Test
+  void testPostWithValueProgramStage() {
+    // Given
+    String body =
+        """
+        {
+          "name": "Name Test",
+          "type": "LINE_LIST",
+          "program": {"id": "%s"},
+          "value": {
+            "id": "deabcdefghC",
+            "programStage": {"id": "%s"}
+          }
+        }
+        """
+            .formatted(mockProgram.getUid(), mockProgramStage.getUid());
+
+    // When
+    String uid = assertStatus(CREATED, POST("/eventVisualizations/", body));
+
+    // Then
+    JsonObject response =
+        GET("/eventVisualizations/" + uid + "?fields=value[id,programStage[id]]").content();
+
+    assertEquals("deabcdefghC", response.getString("value.id").string());
+    assertEquals(mockProgramStage.getUid(), response.getString("value.programStage.id").string());
+  }
+
+  @Test
+  void testPutWithValueProgramStage() {
+    // Given
+    String body = valueProgramStageBody("deabcdefghC", mockProgramStage.getUid());
+    String uid = assertStatus(CREATED, POST("/eventVisualizations/", body));
+
+    // When
+    assertStatus(OK, PUT("/eventVisualizations/" + uid, body));
+
+    // Then
+    assertValueProgramStage(uid, "deabcdefghC", mockProgramStage.getUid());
+  }
+
+  @Test
+  void testPutWithValueProgramStageFromGetResponse() {
+    // Given
+    String uid =
+        assertStatus(
+            CREATED,
+            POST(
+                "/eventVisualizations/",
+                valueProgramStageBody("deabcdefghC", mockProgramStage.getUid())));
+
+    // Round trip, the way the apps do it: GET the object and PUT it back.
+    String body =
+        GET("/eventVisualizations/"
+                + uid
+                + "?fields=name,type,program[id],value[id,programStage[id]],"
+                + "programStageValueDimension[id]")
+            .content()
+            .toJson();
+
+    // When
+    assertStatus(OK, PUT("/eventVisualizations/" + uid, body));
+
+    // Then
+    assertValueProgramStage(uid, "deabcdefghC", mockProgramStage.getUid());
+  }
+
+  @Test
+  void testPutWithValueProgramStageChanged() throws JsonProcessingException {
+    // Given
+    ProgramStage otherProgramStage = createProgramStage('B', mockProgram);
+    otherProgramStage.setUid("deabcdefghT");
+    POST("/programStages", jsonMapper.writeValueAsString(otherProgramStage)).content(CREATED);
+
+    String uid =
+        assertStatus(
+            CREATED,
+            POST(
+                "/eventVisualizations/",
+                valueProgramStageBody("deabcdefghC", mockProgramStage.getUid())));
+
+    // When
+    assertStatus(
+        OK,
+        PUT(
+            "/eventVisualizations/" + uid,
+            valueProgramStageBody("deabcdefghC", otherProgramStage.getUid())));
+
+    // Then
+    assertValueProgramStage(uid, "deabcdefghC", otherProgramStage.getUid());
+  }
+
+  @Test
+  void testPutAddingValueProgramStage() {
+    // Given
+    String bodyWithoutStage =
+        """
+        {
+          "name": "Name Test",
+          "type": "LINE_LIST",
+          "program": {"id": "%s"},
+          "value": {"id": "deabcdefghC"}
+        }
+        """
+            .formatted(mockProgram.getUid());
+    String uid = assertStatus(CREATED, POST("/eventVisualizations/", bodyWithoutStage));
+
+    // When
+    assertStatus(
+        OK,
+        PUT(
+            "/eventVisualizations/" + uid,
+            valueProgramStageBody("deabcdefghC", mockProgramStage.getUid())));
+
+    // Then
+    assertValueProgramStage(uid, "deabcdefghC", mockProgramStage.getUid());
+  }
+
+  @Test
+  void testPostWithInvalidValueProgramStage() {
+    // Given
+    String body = valueProgramStageBody("deabcdefghC", "invalidUid1");
+
+    // Then
+    assertStatus(CONFLICT, POST("/eventVisualizations/", body));
+  }
+
+  @Test
+  void testPutWithInvalidValueProgramStage() {
+    // Given
+    String uid =
+        assertStatus(
+            CREATED,
+            POST(
+                "/eventVisualizations/",
+                valueProgramStageBody("deabcdefghC", mockProgramStage.getUid())));
+
+    // Then
+    assertStatus(
+        CONFLICT,
+        PUT("/eventVisualizations/" + uid, valueProgramStageBody("deabcdefghC", "invalidUid1")));
+  }
+
+  @Test
+  void testPutWithInvalidValueProgramStageWhenNoneBefore() {
+    // Given
+    String bodyWithoutStage =
+        """
+        {
+          "name": "Name Test",
+          "type": "LINE_LIST",
+          "program": {"id": "%s"},
+          "value": {"id": "deabcdefghC"}
+        }
+        """
+            .formatted(mockProgram.getUid());
+    String uid = assertStatus(CREATED, POST("/eventVisualizations/", bodyWithoutStage));
+
+    // When
+    assertStatus(
+        CONFLICT,
+        PUT("/eventVisualizations/" + uid, valueProgramStageBody("deabcdefghC", "invalidUid1")));
+
+    // Then
+    assertValueWithoutProgramStage(uid, "deabcdefghC");
+  }
+
+  private String valueProgramStageBody(String valueUid, String programStageUid) {
+    return """
+        {
+          "name": "Name Test",
+          "type": "LINE_LIST",
+          "program": {"id": "%s"},
+          "value": {
+            "id": "%s",
+            "programStage": {"id": "%s"}
+          }
+        }
+        """
+        .formatted(mockProgram.getUid(), valueUid, programStageUid);
+  }
+
+  private void assertValueProgramStage(String uid, String valueUid, String programStageUid) {
+    JsonObject response =
+        GET("/eventVisualizations/"
+                + uid
+                + "?fields=value[id,programStage[id]],programStageValueDimension[id]")
+            .content();
+
+    assertEquals(valueUid, response.getString("value.id").string());
+    assertEquals(programStageUid, response.getString("value.programStage.id").string());
+    assertEquals(programStageUid, response.getString("programStageValueDimension.id").string());
+  }
+
+  private void assertValueWithoutProgramStage(String uid, String valueUid) {
+    JsonObject response =
+        GET("/eventVisualizations/"
+                + uid
+                + "?fields=value[id,programStage[id]],programStageValueDimension[id]")
+            .content();
+
+    assertEquals(valueUid, response.getString("value.id").string());
+    assertFalse(response.get("value.programStage").exists());
+    assertFalse(response.get("programStageValueDimension").exists());
   }
 
   @Test
@@ -988,6 +1202,228 @@ class EventVisualizationControllerTest extends H2ControllerIntegrationTestBase {
     assertEquals("ERROR", error.getStatus());
     assertEquals(
         "Cannot generate chart for multi-program visualization " + uid, error.getMessage());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "ou,columns",
+    "ou,rows",
+    "ou,filters",
+    "enrollmentOu,columns",
+    "enrollmentOu,rows",
+    "enrollmentOu,filters",
+    "registrationOu,columns",
+    "registrationOu,rows",
+    "registrationOu,filters"
+  })
+  void testPostAndPutKeepOrgUnitsIsolatedPerProgramStage(String dimension, String axis)
+      throws JsonProcessingException {
+    // Given
+    ProgramStage otherProgramStage = createProgramStage('B', mockProgram);
+    otherProgramStage.setUid("deabcdefghT");
+    POST("/programStages", jsonMapper.writeValueAsString(otherProgramStage)).content(CREATED);
+
+    OrganisationUnit otherOrganisationUnit = createOrganisationUnit('B');
+    otherOrganisationUnit.setUid("O6uvpzGd5pu");
+    POST("/organisationUnits", jsonMapper.writeValueAsString(otherOrganisationUnit))
+        .content(CREATED);
+
+    String bodyTemplate =
+        """
+        {"name": "stage org unit isolation", "type": "LINE_LIST",
+        "program": {"id": "deabcdefghP"},
+        "%1$s": [
+          {"dimension": "%2$s", "programStage": {"id": "deabcdefghS"}, "items": [{"id": "%3$s"}]},
+          {"dimension": "%2$s", "programStage": {"id": "deabcdefghT"}, "items": [{"id": "%4$s"}]}
+        ]}
+        """;
+
+    // When
+    String uid =
+        assertStatus(
+            CREATED,
+            POST(
+                "/eventVisualizations/",
+                bodyTemplate.formatted(axis, dimension, "ImspTQPwCqd", "O6uvpzGd5pu")));
+
+    // Then
+    assertStageOrgUnits(uid, dimension, axis, "ImspTQPwCqd", "O6uvpzGd5pu");
+
+    // When
+    assertStatus(
+        OK,
+        PUT(
+            "/eventVisualizations/" + uid,
+            bodyTemplate.formatted(axis, dimension, "O6uvpzGd5pu", "ImspTQPwCqd")));
+
+    // Then
+    assertStageOrgUnits(uid, dimension, axis, "O6uvpzGd5pu", "ImspTQPwCqd");
+  }
+
+  @Test
+  void testPostKeepsLevelByUidIsolatedPerProgramStage() throws JsonProcessingException {
+    // Given
+    ProgramStage otherProgramStage = createProgramStage('B', mockProgram);
+    otherProgramStage.setUid("deabcdefghT");
+    POST("/programStages", jsonMapper.writeValueAsString(otherProgramStage)).content(CREATED);
+
+    OrganisationUnitLevel level = new OrganisationUnitLevel(1, "Level 1");
+    level.setUid("tTUf91fCytl");
+    manager.save(level);
+
+    String body =
+        """
+        {"name": "stage level isolation", "type": "LINE_LIST",
+        "program": {"id": "deabcdefghP"},
+        "columns": [
+          {"dimension": "ou", "programStage": {"id": "deabcdefghS"},
+           "items": [{"id": "LEVEL-tTUf91fCytl"}]},
+          {"dimension": "ou", "programStage": {"id": "deabcdefghT"},
+           "items": [{"id": "ImspTQPwCqd"}]}
+        ]}
+        """;
+
+    // When
+    String uid = assertStatus(CREATED, POST("/eventVisualizations/", body));
+
+    // Then
+    JsonList<JsonObject> columns =
+        GET("/eventVisualizations/" + uid + "?fields=columns[programStage[id],items[id]]")
+            .content()
+            .getList("columns", JsonObject.class);
+
+    assertEquals(2, columns.size());
+
+    for (JsonObject column : columns) {
+      String stage = column.getString("programStage.id").string();
+      String expected = "deabcdefghS".equals(stage) ? "LEVEL-tTUf91fCytl" : "ImspTQPwCqd";
+      JsonList<JsonObject> items = column.getList("items", JsonObject.class);
+
+      assertEquals(1, items.size(), "Stage " + stage + " should only contain its own item");
+      assertEquals(expected, items.get(0).getString("id").string());
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "ou,columns",
+    "ou,rows",
+    "ou,filters",
+    "enrollmentOu,columns",
+    "enrollmentOu,rows",
+    "enrollmentOu,filters",
+    "registrationOu,columns",
+    "registrationOu,rows",
+    "registrationOu,filters"
+  })
+  void testPostSameOrgUnitForDifferentProgramStages(String dimension, String axis)
+      throws JsonProcessingException {
+    // Given
+    ProgramStage otherProgramStage = createProgramStage('B', mockProgram);
+    otherProgramStage.setUid("deabcdefghT");
+    POST("/programStages", jsonMapper.writeValueAsString(otherProgramStage)).content(CREATED);
+
+    OrganisationUnit otherOrganisationUnit = createOrganisationUnit('B');
+    otherOrganisationUnit.setUid("O6uvpzGd5pu");
+    POST("/organisationUnits", jsonMapper.writeValueAsString(otherOrganisationUnit))
+        .content(CREATED);
+
+    // "ImspTQPwCqd" is assigned to both stages. "O6uvpzGd5pu" only to the first one.
+    String body =
+        """
+        {"name": "same org unit in different stages", "type": "LINE_LIST",
+        "program": {"id": "deabcdefghP"},
+        "%1$s": [
+          {"dimension": "%2$s", "programStage": {"id": "deabcdefghS"},
+           "items": [{"id": "ImspTQPwCqd"}, {"id": "O6uvpzGd5pu"}]},
+          {"dimension": "%2$s", "programStage": {"id": "deabcdefghT"},
+           "items": [{"id": "ImspTQPwCqd"}]}
+        ]}
+        """
+            .formatted(axis, dimension);
+
+    // When
+    String uid = assertStatus(CREATED, POST("/eventVisualizations/", body));
+
+    // Then
+    Map<String, List<String>> expectedOrgUnitsByStage =
+        Map.of(
+            "deabcdefghS", List.of("ImspTQPwCqd", "O6uvpzGd5pu"),
+            "deabcdefghT", List.of("ImspTQPwCqd"));
+    Map<String, String> orgUnitNames =
+        Map.of("ImspTQPwCqd", "OrganisationUnitA", "O6uvpzGd5pu", "OrganisationUnitB");
+
+    JsonList<JsonObject> dimensions =
+        GET("/eventVisualizations/"
+                + uid
+                + "?fields="
+                + axis
+                + "[dimension,program[id],programStage[id],items[id,name]]")
+            .content()
+            .getList(axis, JsonObject.class);
+
+    assertEquals(2, dimensions.size());
+
+    Set<String> stagesFound = new HashSet<>();
+
+    for (JsonObject dim : dimensions) {
+      assertEquals(dimension, dim.getString("dimension").string());
+      assertEquals(mockProgram.getUid(), dim.getString("program.id").string());
+
+      String stage = dim.getString("programStage.id").string();
+      assertTrue(expectedOrgUnitsByStage.containsKey(stage), "Unexpected program stage: " + stage);
+      stagesFound.add(stage);
+
+      JsonList<JsonObject> items = dim.getList("items", JsonObject.class);
+      List<String> itemIds = new ArrayList<>();
+
+      for (int i = 0; i < items.size(); i++) {
+        String id = items.get(i).getString("id").string();
+        itemIds.add(id);
+        assertEquals(orgUnitNames.get(id), items.get(i).getString("name").string());
+      }
+
+      assertEquals(
+          expectedOrgUnitsByStage.get(stage),
+          itemIds,
+          "Stage " + stage + " should contain exactly its own org units");
+    }
+
+    assertEquals(expectedOrgUnitsByStage.keySet(), stagesFound);
+  }
+
+  private void assertStageOrgUnits(
+      String uid, String dimension, String axis, String firstStageOu, String secondStageOu) {
+    Map<String, String> orgUnitNames =
+        Map.of("ImspTQPwCqd", "OrganisationUnitA", "O6uvpzGd5pu", "OrganisationUnitB");
+
+    JsonList<JsonObject> dimensions =
+        GET("/eventVisualizations/"
+                + uid
+                + "?fields="
+                + axis
+                + "[dimension,program[id],programStage[id],items[id,name]]")
+            .content()
+            .getList(axis, JsonObject.class);
+
+    assertEquals(2, dimensions.size());
+
+    for (JsonObject dim : dimensions) {
+      assertEquals(dimension, dim.getString("dimension").string());
+      assertEquals(mockProgram.getUid(), dim.getString("program.id").string());
+
+      String stage = dim.getString("programStage.id").string();
+      assertTrue(
+          "deabcdefghS".equals(stage) || "deabcdefghT".equals(stage),
+          "Unexpected program stage: " + stage);
+
+      String expectedOu = "deabcdefghS".equals(stage) ? firstStageOu : secondStageOu;
+      JsonList<JsonObject> items = dim.getList("items", JsonObject.class);
+
+      assertEquals(1, items.size(), "Stage " + stage + " should only contain its own org unit");
+      assertEquals(expectedOu, items.get(0).getString("id").string());
+      assertEquals(orgUnitNames.get(expectedOu), items.get(0).getString("name").string());
+    }
   }
 
   @Test

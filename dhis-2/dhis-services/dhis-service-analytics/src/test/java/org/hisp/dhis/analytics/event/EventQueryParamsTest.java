@@ -63,6 +63,7 @@ import org.hisp.dhis.common.RepeatableStageParams;
 import org.hisp.dhis.common.RequestTypeAware;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
+import org.hisp.dhis.eventvisualization.Value;
 import org.hisp.dhis.legend.Legend;
 import org.hisp.dhis.legend.LegendSet;
 import org.hisp.dhis.option.Option;
@@ -266,7 +267,7 @@ class EventQueryParamsTest extends TestBase {
     EventQueryParams paramsA =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deA)
+            .withValue(new Value(deA))
             .build();
 
     assertTrue(paramsA.hasValueDimension());
@@ -277,13 +278,13 @@ class EventQueryParamsTest extends TestBase {
     EventQueryParams paramsA =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deA)
+            .withValue(new Value(deA))
             .build();
 
     EventQueryParams paramsB =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deC)
+            .withValue(new Value(deC))
             .build();
 
     assertTrue(paramsA.hasNumericValueDimension());
@@ -300,13 +301,13 @@ class EventQueryParamsTest extends TestBase {
     EventQueryParams paramsA =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(boolElement)
+            .withValue(new Value(boolElement))
             .build();
 
     EventQueryParams paramsB =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(notBoolElement)
+            .withValue(new Value(notBoolElement))
             .build();
 
     assertTrue(paramsA.hasBooleanValueDimension());
@@ -318,13 +319,13 @@ class EventQueryParamsTest extends TestBase {
     EventQueryParams paramsA =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deE)
+            .withValue(new Value(deE))
             .build();
 
     EventQueryParams paramsB =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deA)
+            .withValue(new Value(deA))
             .build();
 
     assertTrue(paramsA.hasTextValueDimension());
@@ -1223,7 +1224,7 @@ class EventQueryParamsTest extends TestBase {
   }
 
   @Test
-  void testGetStageOfStageSpecificItemsWithoutFilterWithBareEventStatusItem() {
+  void testGetStageOfUnfilteredStageItemsWithBareEventStatusItem() {
     BaseDimensionalItemObject item =
         new BaseDimensionalItemObject(EventAnalyticsColumnName.EVENT_STATUS_COLUMN_NAME);
     QueryItem qi = new QueryItem(item, prA, null, ValueType.TEXT, AggregationType.NONE, null);
@@ -1231,11 +1232,11 @@ class EventQueryParamsTest extends TestBase {
 
     EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
 
-    assertEquals(Optional.of(psA), params.getStageOfStageSpecificItemsWithoutFilter());
+    assertEquals(Optional.of(psA), params.getStageOfUnfilteredStageItems());
   }
 
   @Test
-  void testGetStageOfStageSpecificItemsWithoutFilterWithFilteredEventStatusItem() {
+  void testGetStageOfUnfilteredStageItemsWithFilteredEventStatusItem() {
     BaseDimensionalItemObject item =
         new BaseDimensionalItemObject(EventAnalyticsColumnName.EVENT_STATUS_COLUMN_NAME);
     QueryItem qi = new QueryItem(item, prA, null, ValueType.TEXT, AggregationType.NONE, null);
@@ -1244,24 +1245,42 @@ class EventQueryParamsTest extends TestBase {
 
     EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
 
-    assertEquals(Optional.empty(), params.getStageOfStageSpecificItemsWithoutFilter());
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
   }
 
   @Test
-  void testGetStageOfStageSpecificItemsWithoutFilterWithRegularDataElementWithStage() {
+  void testGetStageOfUnfilteredStageItemsWithStageDataElementWithoutFilter() {
     QueryItem qi = new QueryItem(deA);
     qi.setProgramStage(psA);
 
     EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
 
-    assertEquals(Optional.empty(), params.getStageOfStageSpecificItemsWithoutFilter());
+    assertEquals(Optional.of(psA), params.getStageOfUnfilteredStageItems());
   }
 
   @Test
-  void testGetStageOfStageSpecificItemsWithoutFilterWithNoItems() {
+  void testGetStageOfUnfilteredStageItemsWithFilteredStageDataElement() {
+    QueryItem qi = new QueryItem(deA);
+    qi.setProgramStage(psA);
+    qi.addFilter(new QueryFilter(QueryOperator.GT, "5"));
+
+    EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
+
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithDataElementWithoutStage() {
+    EventQueryParams params = new EventQueryParams.Builder().addItem(new QueryItem(deA)).build();
+
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithNoItems() {
     EventQueryParams params = new EventQueryParams.Builder().build();
 
-    assertEquals(Optional.empty(), params.getStageOfStageSpecificItemsWithoutFilter());
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
   }
 
   @Test
