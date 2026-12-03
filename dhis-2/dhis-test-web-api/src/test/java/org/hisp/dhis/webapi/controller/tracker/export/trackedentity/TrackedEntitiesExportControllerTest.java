@@ -228,8 +228,12 @@ class TrackedEntitiesExportControllerTest extends PostgresControllerIntegrationT
 
   @Test
   void shouldFilterByProgramAttributeWithTrackedEntityTypeWhenUserCanReadProgramData() {
-    GET("/tracker/trackedEntities?trackedEntityType=ja8NY4PW7Xm&filter=fRGt4l6yIRb:eq:foo")
-        .content(HttpStatus.OK);
+    JsonList<JsonTrackedEntity> trackedEntities =
+        GET("/tracker/trackedEntities?trackedEntityType=ja8NY4PW7Xm&filter=fRGt4l6yIRb:eq:foo")
+            .content(HttpStatus.OK)
+            .getList("trackedEntities", JsonTrackedEntity.class);
+
+    assertEquals(0, trackedEntities.size());
   }
 
   @Test
