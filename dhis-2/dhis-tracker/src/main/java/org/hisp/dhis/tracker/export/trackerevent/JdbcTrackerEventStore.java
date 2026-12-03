@@ -1014,6 +1014,10 @@ left join dataelement de on de.uid = eventdatavalue.dataelement_uid
       sql.append(hlp.whereAnd())
           .append(
               " exists (select 1 from unnest(cast(:readableAocs as bigint[])) a(id) where a.id = ev.attributeoptioncomboid) ");
+      // the event's enrollment AOC must be readable too
+      sql.append(hlp.whereAnd())
+          .append(
+              " exists (select 1 from unnest(cast(:readableAocs as bigint[])) a(id) where a.id = en.attributeoptioncomboid) ");
     }
   }
 
