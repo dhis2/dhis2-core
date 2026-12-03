@@ -64,6 +64,8 @@ public interface IdentifiableObject
   @JacksonXmlProperty(isAttribute = true)
   String getName();
 
+  @JsonProperty
+  @JacksonXmlProperty(namespace = DxfNamespaces.DXF_2_0)
   String getDisplayName();
 
   @JsonProperty
