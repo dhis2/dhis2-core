@@ -222,7 +222,7 @@ class SystemSettingControllerTest extends DhisControllerConvenienceTest {
     JsonObject content =
         GET("/systemSettings?key=keyDateFormat,jobsRescheduleAfterMinutes").content(HttpStatus.OK);
     assertEquals(
-        "{\"keyDateFormat\":\"yyyy-MM-dd\",\"jobsRescheduleAfterMinutes\":10}", content.toString());
+        "{\"keyDateFormat\":\"yyyy-MM-dd\",\"jobsRescheduleAfterMinutes\":120}", content.toString());
   }
 
   @Test
@@ -230,6 +230,6 @@ class SystemSettingControllerTest extends DhisControllerConvenienceTest {
     JsonObject content =
         GET("/systemSettings?key=keyDoesNotExist,jobsRescheduleAfterMinutes")
             .content(HttpStatus.OK);
-    assertEquals("{\"jobsRescheduleAfterMinutes\":10}", content.toString());
+    assertEquals("{\"jobsRescheduleAfterMinutes\":120}", content.toString());
   }
 }
