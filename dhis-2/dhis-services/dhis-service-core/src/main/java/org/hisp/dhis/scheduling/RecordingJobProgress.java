@@ -481,7 +481,11 @@ public class RecordingJobProgress implements JobProgress {
           process -> {
             if (!process.isComplete()) {
               process.completeExceptionally(error, cause);
-              logWarn(process, "aborted", "aborted after error: " + error);
+              if (isExpectedFailure(cause)) {
+                logDebug(process, "aborted", "aborted after error: " + error);
+              } else {
+                logWarn(process, "aborted", "aborted after error: " + error);
+              }
             }
           });
     }
