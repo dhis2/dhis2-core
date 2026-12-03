@@ -743,13 +743,35 @@ class TrackedEntityOperationParamsMapperTest {
   }
 
   @Test
-  void shouldFailToMapFilterWhenProgramAttributeIsRequestedWithTrackedEntityType()
+  void shouldMapFilterWhenReadableProgramAttributeIsRequestedWithTrackedEntityType()
       throws BadRequestException, ForbiddenException {
     when(aclService.canDataRead(any(UserDetails.class), any(TrackedEntityType.class)))
         .thenReturn(true);
     when(paramsValidator.validateTrackedEntityType(UID.of(trackedEntityType), user))
         .thenReturn(trackedEntityType);
     when(trackedEntityTypeService.getAllTrackedEntityType()).thenReturn(List.of(trackedEntityType));
+
+    TrackedEntityOperationParams operationParams =
+        TrackedEntityOperationParams.builder()
+            .trackedEntityType(trackedEntityType)
+            .filterBy(PROGRAM_TEA_UID, List.of(new QueryFilter(NNULL)))
+            .build();
+
+    TrackedEntityQueryParams params = mapper.map(operationParams, user);
+
+    assertContainsOnly(
+        List.of(PROGRAM_TEA_UID.getValue()), UID.toUidValueSet(params.getFilters().keySet()));
+  }
+
+  @Test
+  void shouldFailToMapFilterWhenUnreadableProgramAttributeIsRequestedWithTrackedEntityType()
+      throws BadRequestException, ForbiddenException {
+    when(aclService.canDataRead(any(UserDetails.class), any(TrackedEntityType.class)))
+        .thenReturn(true);
+    when(paramsValidator.validateTrackedEntityType(UID.of(trackedEntityType), user))
+        .thenReturn(trackedEntityType);
+    when(trackedEntityTypeService.getAllTrackedEntityType()).thenReturn(List.of(trackedEntityType));
+    when(trackerProgramService.getTrackerProgramsWithDataReadAccess()).thenReturn(List.of());
 
     TrackedEntityOperationParams operationParams =
         TrackedEntityOperationParams.builder()
@@ -793,10 +815,36 @@ class TrackedEntityOperationParamsMapperTest {
   }
 
   @Test
-  void shouldFailToMapFilterWhenProgramAttributeIsRequestedWithTrackedEntities() {
+  void shouldMapFilterWhenReadableProgramAttributeIsRequestedWithTrackedEntities()
+      throws BadRequestException, ForbiddenException {
     when(aclService.canDataRead(any(UserDetails.class), any(TrackedEntityType.class)))
         .thenReturn(true);
     when(trackedEntityTypeService.getAllTrackedEntityType()).thenReturn(List.of(trackedEntityType));
+    when(paramsValidator.validateOrgUnits(Set.of(ORG_UNIT_1_UID), user))
+        .thenReturn(Set.of(orgUnit1));
+    when(organisationUnitService.getOrganisationUnitsByUid(user.getUserOrgUnitIds()))
+        .thenReturn(List.of(orgUnit1, orgUnit2));
+
+    TrackedEntityOperationParams operationParams =
+        TrackedEntityOperationParams.builder()
+            .orgUnitMode(OrganisationUnitSelectionMode.SELECTED)
+            .organisationUnits(Set.of(ORG_UNIT_1_UID))
+            .trackedEntities(Set.of(UID.generate()))
+            .filterBy(PROGRAM_TEA_UID, List.of(new QueryFilter(EQ, "QA12345")))
+            .build();
+
+    TrackedEntityQueryParams params = mapper.map(operationParams, user);
+
+    assertContainsOnly(
+        List.of(PROGRAM_TEA_UID.getValue()), UID.toUidValueSet(params.getFilters().keySet()));
+  }
+
+  @Test
+  void shouldFailToMapFilterWhenUnreadableProgramAttributeIsRequestedWithTrackedEntities() {
+    when(aclService.canDataRead(any(UserDetails.class), any(TrackedEntityType.class)))
+        .thenReturn(true);
+    when(trackedEntityTypeService.getAllTrackedEntityType()).thenReturn(List.of(trackedEntityType));
+    when(trackerProgramService.getTrackerProgramsWithDataReadAccess()).thenReturn(List.of());
 
     TrackedEntityOperationParams operationParams =
         TrackedEntityOperationParams.builder()
