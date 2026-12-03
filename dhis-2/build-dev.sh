@@ -10,14 +10,12 @@ IMAGE=${IMAGE:="dhis2/core-dev:local"}
 BUILD_REVISION=$(git --git-dir "$DIR/../.git" rev-parse HEAD)
 BUILD_BRANCH=$(git --git-dir "$DIR/../.git" branch --show-current)
 
-# Choosing this approach over automatically activating a maven profile based on the architecture.
-# This is to not risk running both the jibBuild and jibBuildArmOnly profiles in our pipelines.
-# There might be ways like using https://maven.apache.org/enforcer/enforcer-rules/requireActiveProfile.html
-# to prevent that but they would require more work.
-ARCH=$(mvn help:system | grep "os\.arch")
-JIB_PROFILE=
+# Jib builds the image for linux/amd64 unless told otherwise. Build for the architecture of this machine, so the image
+# runs without emulation, for example on a Mac with Apple silicon.
+ARCH=$(uname -m)
+PLATFORM="linux/amd64"
 if [[ "$ARCH" == *arm64* || "$ARCH" == *aarch64* ]]; then
-  JIB_PROFILE="-P jibBuildArmOnly"
+  PLATFORM="linux/arm64"
 fi
 
 echo "Building dhis2-core and Docker image..."
@@ -25,8 +23,9 @@ echo "Building dhis2-core and Docker image..."
 export MAVEN_OPTS="-Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.http.retryHandler.class=standard -Dmaven.wagon.http.retryHandler.count=3 -Dmaven.wagon.httpconnectionManager.ttlSeconds=25"
 mvn clean install --threads 2C -DskipTests -Dmaven.test.skip=true -f "${DIR}/pom.xml" -pl -dhis-web-embedded-jetty,-dhis-test-integration,-dhis-test-coverage
 mvn clean install --threads 2C -DskipTests -Dmaven.test.skip=true -f "${DIR}/dhis-web/pom.xml"
-mvn -DskipTests -Dmaven.test.skip=true -f "${DIR}/dhis-web/dhis-web-portal/pom.xml" jib:dockerBuild $JIB_PROFILE \
-  -Djib.to.image="$IMAGE" -Djib.container.labels=DHIS2_BUILD_REVISION="${BUILD_REVISION}",DHIS2_BUILD_BRANCH="${BUILD_BRANCH}"
+# The image is built from the WAR, see docker/image/pom.xml.
+mvn -f "${DIR}/../docker/image/pom.xml" antrun:run@prepare jib:dockerBuild \
+  -Djib.from.platforms="$PLATFORM" -Djib.to.image="$IMAGE" -Djib.container.labels=DHIS2_BUILD_REVISION="${BUILD_REVISION}",DHIS2_BUILD_BRANCH="${BUILD_BRANCH}"
 
 if test -z "$D2CLUSTER"; then
     echo "No cluster name specified, skipping deploy"

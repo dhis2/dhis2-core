@@ -45,12 +45,14 @@ jobs:
           if [ "$DOCKERHUB_PUSH" = "true" ]; then
             # build and publish multi-arch images using Jib. Image is used for api tests in
             # this workflow and can be pulled from Dockerhub by devs to run locally, ...
-            mvn --batch-mode --no-transfer-progress -DskipTests -Dmaven.test.skip=true -f dhis-2/dhis-web/dhis-web-portal/pom.xml jib:build -PjibBuild \
-                -Djib.to.image=$CORE_IMAGE_NAME -Djib.container.labels=DHIS2_BUILD_REVISION=${{github.event.pull_request.head.sha}},DHIS2_BUILD_BRANCH=${{github.head_ref}}
+            DHIS2_VERSION=$(mvn help:evaluate --quiet -DforceStdout -Dexpression=project.version -f dhis-2/pom.xml)
+            mvn --batch-mode --no-transfer-progress -f docker/image/pom.xml \
+                antrun:run@prepare jib:build -Djib.from.platforms=linux/amd64,linux/arm64 \
+                -Djib.to.image=$CORE_IMAGE_NAME -Djib.container.labels=DHIS2_VERSION=$DHIS2_VERSION,DHIS2_BUILD_REVISION=${{github.event.pull_request.head.sha}},DHIS2_BUILD_BRANCH=${{github.head_ref}}
           else
             # only build image for running api tests in this workflow i.e. master, 2.39, ...
-            mvn --batch-mode --no-transfer-progress -DskipTests -Dmaven.test.skip=true -f ./dhis-2/dhis-web/dhis-web-portal/pom.xml jib:dockerBuild \
-                -Djib.to.image=$CORE_IMAGE_NAME
+            mvn --batch-mode --no-transfer-progress -f docker/image/pom.xml \
+                antrun:run@prepare jib:dockerBuild -Djib.to.image=$CORE_IMAGE_NAME
           fi
 
       - name: Run tests
