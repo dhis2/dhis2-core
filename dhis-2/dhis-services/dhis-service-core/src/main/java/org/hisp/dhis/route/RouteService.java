@@ -39,8 +39,6 @@ import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -259,7 +257,8 @@ public class RouteService {
     }
 
     if (!isRouteUrlAllowed(url)) {
-      throw new ConflictException("Route URL is not permitted");
+      throw new ConflictException(
+          "Route URL is not permitted. Ask your DHIS2 server administrator to allow it");
     }
 
     if (route.getResponseTimeoutSeconds() < 1 || route.getResponseTimeoutSeconds() > 60) {
@@ -499,9 +498,8 @@ public class RouteService {
   }
 
   protected MultiValueMap<String, String> getQueryParams(HttpServletRequest request) {
-    if (request.getQueryString() != null) {
-      return UriComponentsBuilder.fromUriString(
-              "?" + URLDecoder.decode(request.getQueryString(), StandardCharsets.UTF_8))
+    if (request.getQueryString() != null && !request.getQueryString().isEmpty()) {
+      return UriComponentsBuilder.fromUriString("?" + request.getQueryString())
           .build()
           .getQueryParams();
     } else {
