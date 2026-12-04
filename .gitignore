@@ -44,3 +44,5 @@ docker/artifacts
 docker-compose.override.yml
 # ignore JMH benchmark results
 jmh-result*.csv
+# ignore released WAR downloaded by dhis-2/build-docker-image.sh to rebuild an image
+/dhis2-war/
