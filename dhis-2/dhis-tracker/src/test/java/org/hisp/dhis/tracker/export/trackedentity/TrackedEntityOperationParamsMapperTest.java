@@ -858,7 +858,7 @@ class TrackedEntityOperationParamsMapperTest {
     assertEquals(
         "Tracked entity attribute '"
             + PROGRAM_TEA_UID
-            + "' cannot be used to filter, it is not an attribute of any tracked entity type you can read.",
+            + "' cannot be used to filter, it is not an attribute of any tracked entity type or program you can read.",
         exception.getMessage());
   }
 

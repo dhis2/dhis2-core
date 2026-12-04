@@ -560,7 +560,7 @@ class OperationsParamsValidatorTest {
     assertEquals(
         "Tracked entity attribute '"
             + notReadable.getUID()
-            + "' cannot be used to filter, it is not an attribute of any tracked entity type you can read.",
+            + "' cannot be used to filter, it is not an attribute of any tracked entity type or program you can read.",
         exception.getMessage());
   }
 
@@ -619,7 +619,7 @@ class OperationsParamsValidatorTest {
     assertEquals(
         "Tracked entity attribute '"
             + notReadable.getUID()
-            + "' cannot be used to order by, it is not an attribute of any tracked entity type you can read.",
+            + "' cannot be used to order by, it is not an attribute of any tracked entity type or program you can read.",
         exception.getMessage());
   }
 
