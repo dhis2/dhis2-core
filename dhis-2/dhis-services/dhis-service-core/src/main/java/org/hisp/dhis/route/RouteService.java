@@ -492,8 +492,7 @@ public class RouteService {
   }
 
   protected WebClient.RequestHeadersSpec<?> buildUpstreamRequestHeaderSpec(
-      HttpServletRequest request, WebClient.RequestBodySpec requestBodySpec)
-      throws BadGatewayException {
+      HttpServletRequest request, WebClient.RequestBodySpec requestBodySpec) {
     Flux<DataBuffer> requestBodyFlux =
         DataBufferUtils.readInputStream(request::getInputStream, dataBufferFactory, 8192);
     return requestBodySpec.body(requestBodyFlux, DataBuffer.class);
