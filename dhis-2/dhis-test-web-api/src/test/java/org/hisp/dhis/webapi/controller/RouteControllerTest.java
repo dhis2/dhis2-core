@@ -1009,7 +1009,7 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
         MockMvcRequestBuilders.multipart(
                 org.springframework.http.HttpMethod.POST,
                 makeApiUrl(
-                    "/routes/"
+                    "routes/"
                         + postHttpResponse
                             .content()
                             .get("response.uid")
@@ -1017,6 +1017,9 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
                             .string()
                         + "/run"))
             .part(new MockPart("domain", "DOCUMENT".getBytes()))
+            .part(
+                new MockPart(
+                    "file", "foo", "bar".getBytes(), org.springframework.http.MediaType.TEXT_PLAIN))
             .file(new MockMultipartFile("file", "foo", "text/plain", "bar".getBytes()));
     MvcResult mvcResult = webRequestWithAsyncMvcResult(multipartHttpServletRequestBuilder);
 
