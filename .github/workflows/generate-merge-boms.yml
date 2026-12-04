@@ -28,15 +28,20 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-      - name: Cache Maven repository
-        uses: actions/cache@v6
+      # Restore only. One job per cache role saves the cache, on push and schedule runs.
+      # A PR falls back to its base branch cache, then to master's.
+      - name: Restore Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
         with:
-          # Same path and key as setup-java's `cache: maven` (the cache version hashes the literal
-          # path), so its caches are reused; restore-keys lets a pom change start from the newest
-          # older cache instead of an empty repo (GeoTools is only on repo.osgeo.org).
-          path: /home/runner/.m2/repository
-          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: setup-java-Linux-x64-maven-
+          path: |
+            /home/runner/.m2/repository
+            !/home/runner/.m2/repository/org/hisp/dhis/dhis
+            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
+          key: maven-boms-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-boms-
+            maven-
 
       - name: Install CycloneDX CLI
         run: |
@@ -47,6 +52,17 @@ jobs:
       - name: Generate BOMs
         run: mvn cyclonedx:makeBom
 
+      # Saves the cache of role boms. Only push and schedule runs save: a PR cache is visible to
+      # that PR only and fills the 10 GB repo limit. A run saves only for a new pom hash.
+      - name: Save Maven repository
+        if: github.event_name != 'pull_request' && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            /home/runner/.m2/repository
+            !/home/runner/.m2/repository/org/hisp/dhis/dhis
+            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       - name: Merge BOMs
         run: cyclonedx-linux-x64 merge --input-files $(find . -name 'dxbom.json') --input-format json --output-file target/merged-bom.json --output-format json
 

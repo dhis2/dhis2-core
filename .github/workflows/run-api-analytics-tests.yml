@@ -1,7 +1,7 @@
 name: Run analytics api tests [Postgres]
 env:
-  # This is to make sure Maven don't timeout fetching dependencies. See: https://github.com/actions/virtual-environments/issues/1499
-  MAVEN_OPTS: -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.http.retryHandler.class=standard -Dmaven.wagon.http.retryHandler.count=3 -Dmaven.wagon.httpconnectionManager.ttlSeconds=125
+  # Maven 3.9 retries HTTP 429 and 503 from Maven Central with a linear backoff (10 s, 20 s, ...).
+  MAVEN_OPTS: -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000
   # PR → quiet (unless ci-verbose label), push/schedule → info, workflow_dispatch → user choice
   MAVEN_ARGS: ${{ (inputs.maven_log == 'debug' && '-X') || (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci-verbose') && '-q') || (inputs.maven_log == 'quiet' && '-q') || '' }}
   # Controls log4j2 suppression of expected test errors. ci-verbose label sets to error to show them.
@@ -55,15 +55,20 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-      - name: Cache Maven repository
-        uses: actions/cache@v6
+      # Restore only. One job per cache role saves the cache, on push and schedule runs.
+      # A PR falls back to its base branch cache, then to master's.
+      - name: Restore Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
         with:
-          # Same path and key as setup-java's `cache: maven` (the cache version hashes the literal
-          # path), so its caches are reused; restore-keys lets a pom change start from the newest
-          # older cache instead of an empty repo (GeoTools is only on repo.osgeo.org).
-          path: /home/runner/.m2/repository
-          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: setup-java-Linux-x64-maven-
+          path: |
+            /home/runner/.m2/repository
+            !/home/runner/.m2/repository/org/hisp/dhis/dhis
+            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
+          key: maven-image-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-image-
+            maven-
 
       - name: Build container image
         run: |
