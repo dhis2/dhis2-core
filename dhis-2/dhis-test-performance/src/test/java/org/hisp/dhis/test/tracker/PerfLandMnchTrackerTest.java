@@ -33,6 +33,8 @@ import static io.gatling.javaapi.core.CoreDsl.StringBody;
 import static io.gatling.javaapi.core.CoreDsl.constantConcurrentUsers;
 import static io.gatling.javaapi.core.CoreDsl.csv;
 import static io.gatling.javaapi.core.CoreDsl.details;
+import static io.gatling.javaapi.core.CoreDsl.doIf;
+import static io.gatling.javaapi.core.CoreDsl.doIfOrElse;
 import static io.gatling.javaapi.core.CoreDsl.during;
 import static io.gatling.javaapi.core.CoreDsl.exec;
 import static io.gatling.javaapi.core.CoreDsl.feed;
@@ -51,6 +53,8 @@ import static io.gatling.javaapi.http.HttpDsl.http;
 import static io.gatling.javaapi.http.HttpDsl.httpConcurrentRequests;
 import static io.gatling.javaapi.http.HttpDsl.status;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gatling.javaapi.core.Assertion;
 import io.gatling.javaapi.core.ChainBuilder;
 import io.gatling.javaapi.core.CheckBuilder;
@@ -60,7 +64,9 @@ import io.gatling.javaapi.core.Session;
 import io.gatling.javaapi.core.Simulation;
 import io.gatling.javaapi.http.HttpProtocolBuilder;
 import io.gatling.javaapi.http.HttpRequestActionBuilder;
+import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -70,6 +76,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -79,24 +86,28 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Tracker exports of the WHO Electronic Immunization Registry (EIR) on the synthetic Perf Land MNCH
- * database (DHIS2-21406), as data clerks of district QP1613 send them: they search children by name
- * and by their unique identifier, list them (first page, enrollment status, Birth events), and open
- * one with its enrollment, event and relationships. The same clerks send these requests for women
- * of the WHO Antenatal Care Registry (ANC), with its repeatable Quick Check stage as the event
- * working list's stage. Each program is searched as its WHO package sets it up: EIR by names and by
- * its unique EPI, ANC by the ANC ID only, which is not unique ({@link TrackerProgram}).
+ * Tracker requests of the WHO Electronic Immunization Registry (EIR) on the synthetic Perf Land
+ * MNCH database (DHIS2-21406), as data clerks of district QP1613 send them: they search children by
+ * name and by their unique identifier, list them (first page, enrollment status, Birth events),
+ * open one with its enrollment, event and relationships, and record its visit. The same clerks send
+ * these requests for women of the WHO Antenatal Care Registry (ANC), with its repeatable Quick
+ * Check stage as the event working list's stage. Each program is searched as its WHO package sets
+ * it up: EIR by names and by its unique EPI, ANC by the ANC ID only, which is not unique ({@link
+ * TrackerProgram}).
  *
- * <p>The requests are those of {@link TrackerTest}'s export scenario for its tracker program (Child
- * Programme), which has the shape of EIR: a child with a non-repeatable birth stage. The event
- * program scenario and the imports are left out; the database has no single-event program, and
- * import payloads for ANC and EIR do not exist yet.
+ * <p>The requests are what Capture 107.9 and the android-sdk 1.15.0 send on these screens. The test
+ * started from {@link TrackerTest}'s export of its tracker program (Child Programme), which has the
+ * shape of EIR: a child with a non-repeatable birth stage. Its requests that differ from Capture's
+ * stay as variants, such as "..., all fields" (see below). The writes are a clerk's in Capture: she
+ * records the visit of the person she opened, one event per request, an EIR child's immunization
+ * ({@link RecordImmunization}) or an ANC woman's contact, an event per stage, which can end her
+ * pregnancy, and a new pregnancy when she visits again ({@link RecordContact}).
  *
  * <p>Each iteration goes through the {@link Journey}s of a user, each a task such as searching a
  * child and opening it, grouped by journey and by the screens within it, as Capture shows them:
- * "EIR / Search and open / Enrollment dashboard / Tracked entity". A request is named after what it
- * reads, not after the client that sends it: where a screen has more than one variant of a request,
- * the name says how they differ, such as "First page" and "First page, all fields".
+ * "EIR / Visit / Enrollment dashboard / Tracked entity". A request is named after what it reads,
+ * not after the client that sends it: where a screen has more than one variant of a request, the
+ * name says how they differ, such as "First page" and "First page, all fields".
  *
  * <p>Differences to {@link TrackerTest}, for the data this database holds:
  *
@@ -143,8 +154,8 @@ import org.slf4j.LoggerFactory;
  *       like.
  *   <li>The test opens the child it searched by its EPI, which can be of any age, or the woman its
  *       like search found by her ANC ID, and the first person of the working list's first page, as
- *       {@link TrackerTest} does: the enrollment dashboard of "Search and open" and of "Tracked
- *       entity working list".
+ *       {@link TrackerTest} does: the enrollment dashboard of "Visit" and of "Tracked entity
+ *       working list".
  *   <li>{@link TrackerTest}'s lists are those of Capture before v106.2.8 ({@code fields=*} and
  *       {@code :all}), which its CSV download still sends: the variants "..., all fields". They
  *       stay, as they read relationships and notes that Capture's lists no longer do, and fixes
@@ -166,18 +177,27 @@ import org.slf4j.LoggerFactory;
  *
  * <p>The journeys are built for a {@link TrackerProgram}, {@link #EIR} or {@link #ANC}, with its
  * UIDs: the values of {@code children.csv} belong to EIR's attributes, those of {@code women.csv}
- * to ANC's. The profiles' injections and parameters are those of {@link TrackerTest}, except who
- * the virtual users are.
+ * to ANC's. The profiles' injections are those of {@link TrackerTest}, with its parameters but who
+ * the virtual users are and load's 600 s, for the samples of a p95 per request.
  */
 public class PerfLandMnchTrackerTest extends Simulation {
   private static final Logger logger = LoggerFactory.getLogger(PerfLandMnchTrackerTest.class);
 
   private static final AtomicLong REQUEST_COUNTER = new AtomicLong();
 
+  private static final ObjectMapper JSON = new ObjectMapper();
+
   // The screen of a working list.
   private static final String WORKING_LIST = "Working list";
 
   // EIR searched by both names, as it needs two attributes to search, and by its unique EPI.
+  //
+  // A visit is an Immunization event with the vaccination place "From facility" (option code 9 of
+  // "EIR - Vaccination place"), as dbgen gives 80% of the visits, and the doses due: dbgen's doses
+  // of the visit's number in WHO's schedule, the child's completed Immunization events so far. A
+  // child past the schedule (6 visits) gets none. Doses of earlier visits would be rejected by the
+  // rule "Block answers to previously provided doses". The next visit is due after the stage's
+  // standard interval, 30 days.
   private static final TrackerProgram EIR =
       new TrackerProgram(
           "SSLpOM0r1U7", // Electronic Immunization Registry
@@ -195,10 +215,30 @@ public class PerfLandMnchTrackerTest extends Simulation {
           new Identifier("KSr2yTdu1AI", "unique ID", true, "#{epi}"),
           thresholds(
               "Birth",
-              p95(25, 116, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "No match, like"),
-              p95(51, 172, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "Names, like"),
-              p95(42, 102, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "Names, eq"),
-              p95(29, 151, AndroidClient.JOURNEY, "Search, like")));
+              p95(25, 116, Visit.JOURNEY, Visit.SEARCH, "No match, like"),
+              p95(51, 172, Visit.JOURNEY, Visit.SEARCH, "Names, like"),
+              p95(42, 102, Visit.JOURNEY, Visit.SEARCH, "Names, eq"),
+              p95(29, 151, AndroidClient.JOURNEY, "Search, like")),
+          new Immunization(
+              "s53RFfXA75f", // Immunization
+              "HdzfEcDLnhX", // EIR - Vaccination place
+              "9", // From facility
+              // The doses given at the 1st to the 6th visit of WHO's schedule, as dbgen gives them
+              // (mnch.toml, IMM_EIR.values): a visit after n completed ones gives those of index n.
+              List.of(
+                  // BCG, bOPV 0, hepatitis B birth dose
+                  List.of("bpBUOvqy1Jn", "no7SkAxepi7", "qEtgKXZlMLE"),
+                  // bOPV 1, penta 1, PCV 1, rotavirus 1
+                  List.of("CfPM8lsEMzH", "K3TcJM1ySQA", "fmXCCPENnwR", "nIqQYeSwU9E"),
+                  // bOPV 2, penta 2, PCV 2, rotavirus 2
+                  List.of("sDORmAKh32v", "GPOoPDqle3V", "PvHUllrtPiy", "wYg2gOWSyJG"),
+                  // bOPV 3, penta 3, PCV 3, IPV 1
+                  List.of("nQeUfqPjK5o", "pxCZNoqDVJC", "B4eJCy6LFLZ", "Fu83xQ4NKuQ"),
+                  // measles 1, rubella 1
+                  List.of("g8dMiUOTFla", "q7KhhAnm5GA"),
+                  // measles 2
+                  List.of("Bxh1xgIY9nA")),
+              30));
 
   // ANC as its WHO package (1.0.0) sets it up: searchable by the ANC ID and the phone number, not
   // by names. The test searches by the ANC ID, the woman's whole ID for like as for eq, as one ID
@@ -206,6 +246,15 @@ public class PerfLandMnchTrackerTest extends Simulation {
   // working list filters it with like. Repeatable Quick Check as the event working list's stage.
   // EIR's thresholds of the requests ANC shares with it, but not of its like searches: without a
   // trigram index on the ANC ID they read every ANC ID, 2 to 5 times over EIR's smoke thresholds.
+  //
+  // A visit is a contact: an event of each of the 5 stages dbgen fills on a contact, Quick Check
+  // first, as a rule shows the other 4 only once its "No danger signs" is ticked. The values are
+  // those of her previous contact, which the dump's rules accept, but the Quick Check's visit date
+  // (ANC_VISIT_LATEST_DATE), which a rule assigns today. A contact ends her pregnancy with a chance
+  // of 1 in 4, as a pregnancy in the dump has a median of 3 to 4 contacts, and the clerk completes
+  // the enrollment. When the woman visits again, the clerk enrolls her again: a new pregnancy with
+  // a Quick Check and a Laboratory Tests and Imaging scheduled today, the stages the package
+  // generates on enrollment, which her next contact completes.
   private static final TrackerProgram ANC =
       new TrackerProgram(
           "WSGAb5XwJ3Y", // Antenatal care registry (ANC)
@@ -220,7 +269,21 @@ public class PerfLandMnchTrackerTest extends Simulation {
           thresholds(
               "Quick Check",
               // EIR's Names, eq
-              p95(42, 102, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "ANC ID, eq")));
+              p95(42, 102, Visit.JOURNEY, Visit.SEARCH, "ANC ID, eq")),
+          new Contact(
+              List.of(
+                  new ContactStage("XznDErihed9", "Quick Check"),
+                  new ContactStage("JqW7c9HYjVr", "Physical Examinations"),
+                  new ContactStage("eR4sNwxkd9Q", "Laboratory Tests and Imaging"),
+                  new ContactStage("gzxj2JB0xCk", "Symptoms and Follow-up"),
+                  new ContactStage("n0hqa33uVjb", "Counselling and Treatment")),
+              "d4mOfPlHrEP", // ANC_VISIT_LATEST_DATE
+              4,
+              "MCPQUTHX1Ze", // Person
+              // Quick Check, Laboratory Tests and Imaging
+              List.of("XznDErihed9", "eR4sNwxkd9Q"),
+              "B6TnnFMgmCk", // Age (years)
+              49)); // the rule "Validate age (10-49)"
 
   // Of every dbgen user. Not a property: run-simulation.sh passes the admin's as -Dpassword.
   private static final String PASSWORD = "Perf-Test-2026!";
@@ -302,9 +365,12 @@ public class PerfLandMnchTrackerTest extends Simulation {
           // slowest samples, so one slow sample moves it less than with 30. One program per run.
           case SMOKE -> new ProfileDefaults(1, 60, 1, 1, 1, 0);
           // 32 clerks: about 1.3 requests in flight on the perf runner, 4 kept it idle 87% of the
-          // time (0.13 in flight), and a p95 rests on about 225 samples instead of 28. 48 users
-          // still ran without errors and with the same medians.
-          case LOAD -> new ProfileDefaults(32, 1, 15, 180, 1, 0.5);
+          // time (0.13 in flight). 48 users still ran without errors and with the same medians.
+          // 600 s: split between the programs, 180 s gave 77 EIR visits per run, where a p95 is
+          // the 4th slowest sample and lies anywhere from p88 to p100 by chance alone. 600 s gave
+          // 267 per EIR visit request and 217 to 221 per ANC stage of a contact on the runner, a
+          // p95 within about p92 to p98, as smoke's 240. Every other request gains the same.
+          case LOAD -> new ProfileDefaults(32, 1, 15, 600, 1, 0.5);
           case CAPACITY -> new ProfileDefaults(8, 1, 10, 30, 4, 0.5);
         };
     this.concurrentUsers = Integer.getInteger("concurrentUsers", defaults.concurrentUsers());
@@ -436,7 +502,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
   /** The journeys of an iteration on {@code program}, in their order. */
   private static List<Journey> journeys(TrackerProgram program, Band facility) {
     return List.of(
-        SearchAndOpen.of(program),
+        Visit.of(program),
         EventWorkingList.of(program, facility),
         TrackedEntityWorkingList.of(program, facility),
         AndroidClient.of(program, facility));
@@ -451,7 +517,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
     if (this.profile == Profile.CAPACITY) {
       requireStepsOf(program, users);
     }
-    // Bands only in smoke, 60 iterations each. Load's clerks run about 8 iterations each, too
+    // Bands only in smoke, 60 iterations each. Load's clerks run about 15 iterations each, too
     // few for a p95 per band unless a run has many clerks in each.
     Band facility = this.profile == Profile.SMOKE ? Band.FACILITY : Band.NONE;
     List<Journey> journeys = journeys(program, facility);
@@ -466,7 +532,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
         exec(session -> session.removeAll(keys)).exec(group(program.group()).on(inOrder));
 
     ScenarioBuilder scenarioBuilder =
-        scenario(program.group() + " export")
+        scenario(program.group() + " clerks")
             .exec(clerksAtWork(iteration, withPeople(clerks, program), users));
 
     return new ScenarioWithRequests(
@@ -653,7 +719,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
       String stageName, Map.Entry<String, Map<Profile, Integer>>... own) {
     return Stream.concat(
             Stream.of(
-                p95(25, 35, SearchAndOpen.JOURNEY, SearchAndOpen.SEARCH, "No match, eq"),
+                p95(25, 35, Visit.JOURNEY, Visit.SEARCH, "No match, eq"),
                 p95(
                     25,
                     28,
@@ -701,7 +767,8 @@ public class PerfLandMnchTrackerTest extends Simulation {
    * her {@code people} of {@code perfland-mnch/<people>.csv}. {@code p95Thresholds} maps the path
    * of a request below {@code group}, with its band such as {@code "Tracked entity working list /
    * First page [small]"}, to its p95 threshold per profile. A request without a threshold asserts
-   * nothing, a threshold without a request fails the run.
+   * nothing, a threshold without a request fails the run. A clerk records the {@code visit} of the
+   * person she searched and opened.
    */
   private record TrackerProgram(
       String uid,
@@ -712,7 +779,8 @@ public class PerfLandMnchTrackerTest extends Simulation {
       String searchedBy,
       List<SearchAttribute> searchAttributes,
       Identifier id,
-      Map<String, Map<Profile, Integer>> p95Thresholds) {
+      Map<String, Map<Profile, Integer>> p95Thresholds,
+      VisitData visitData) {
 
     /** A filter with {@code operator} on each search attribute, with the value {@code value}. */
     String searchFilters(String operator, Function<SearchAttribute, String> value) {
@@ -740,6 +808,57 @@ public class PerfLandMnchTrackerTest extends Simulation {
    * whole value for eq, what she types for like.
    */
   private record SearchAttribute(String uid, String eq, String like) {}
+
+  /**
+   * What a clerk records when a person she opened visits: an {@link Immunization} or a {@link
+   * Contact}.
+   */
+  private sealed interface VisitData permits Immunization, Contact {
+    /** Records this visit of the person opened under {@code key}. */
+    RecordVisit record(TrackerProgram program, String key, String journey);
+  }
+
+  /**
+   * An immunization visit is an event of the repeatable {@code stage}, with {@code value} for
+   * {@code dataElement} and the doses due, each {@code true}: a visit after n completed ones gives
+   * {@code doses.get(n)}, none past the end of {@code doses}. The next one is due {@code
+   * daysToNext} after it, the stage's standard interval Capture schedules it with ({@link
+   * RecordImmunization}).
+   */
+  private record Immunization(
+      String stage, String dataElement, String value, List<List<String>> doses, int daysToNext)
+      implements VisitData {
+    @Override
+    public RecordVisit record(TrackerProgram program, String key, String journey) {
+      return RecordImmunization.of(program, this, key, journey);
+    }
+  }
+
+  /**
+   * A contact is an event of each of its {@code stages}, in the order the clerk saves them, the
+   * values copied from the person's previous contact but {@code visitDate}, today's. It ends the
+   * pregnancy with a chance of 1 in {@code contactsPerPregnancy}, which a pregnancy has on average.
+   * A woman whose pregnancy ended is enrolled again, as a {@code trackedEntityType}, with an event
+   * of each of the {@code autoGenerated} stages scheduled, unless her {@code age} attribute is over
+   * {@code maxAge}, which a program rule rejects ({@link RecordContact}).
+   */
+  private record Contact(
+      List<ContactStage> stages,
+      String visitDate,
+      int contactsPerPregnancy,
+      String trackedEntityType,
+      List<String> autoGenerated,
+      String age,
+      int maxAge)
+      implements VisitData {
+    @Override
+    public RecordVisit record(TrackerProgram program, String key, String journey) {
+      return RecordContact.of(program, this, key, journey);
+    }
+  }
+
+  /** A stage of a {@link Contact}, and its name in the request that completes it. */
+  private record ContactStage(String uid, String name) {}
 
   /**
    * The attribute a person is looked up by, named {@code name} in the requests' names, and the
@@ -780,6 +899,15 @@ public class PerfLandMnchTrackerTest extends Simulation {
       return http(this::name)
           .get(url)
           .header("X-Request-ID", session -> nextRequestId(name(session)));
+    }
+
+    /** Posts the JSON {@code body} to the request's URL. */
+    HttpRequestActionBuilder post(Function<Session, String> body) {
+      return http(this::name)
+          .post(url)
+          .header("Content-Type", "application/json")
+          .header("X-Request-ID", session -> nextRequestId(name(session)))
+          .body(StringBody(body::apply));
     }
 
     Stream<Assertion> assertions(Profile profile) {
@@ -840,29 +968,30 @@ public class PerfLandMnchTrackerTest extends Simulation {
   }
 
   /**
-   * The user searches a person on Capture's search screen by the program's search attributes:
-   * values that match no one, with like and eq, then hers with like, as she types them, and with
-   * eq. Capture sends like for these attributes; eq is {@link TrackerTest}'s. Then she searches by
-   * her unique ID, which Capture does in a form of its own that opens the enrollment dashboard of
-   * its match. A program whose ID is not unique has no such search: the user opens the person her
-   * like search found, by her whole ID.
+   * A person visits: the user searches her on Capture's search screen by the program's search
+   * attributes: values that match no one, with like and eq, then hers with like, as she types them,
+   * and with eq. Capture sends like for these attributes; eq is {@link TrackerTest}'s. Then she
+   * searches by her unique ID, which Capture does in a form of its own that opens the enrollment
+   * dashboard of its match. A program whose ID is not unique has no such search: the user opens the
+   * person her like search found, by her whole ID. Then she records the visit.
    */
-  private record SearchAndOpen(
+  private record Visit(
       Request noMatchLike,
       Request noMatchEq,
       Request like,
       Request eq,
       Optional<Request> uniqueId,
-      OpenTrackedEntity open)
+      OpenTrackedEntity open,
+      RecordVisit recordVisit)
       implements Journey {
-    static final String JOURNEY = "Search and open";
+    static final String JOURNEY = "Visit";
     static final String SEARCH = "Search";
 
-    static SearchAndOpen of(TrackerProgram program) {
+    static Visit of(TrackerProgram program) {
       String searchedBy =
           program.searchedBy().substring(0, 1).toUpperCase() + program.searchedBy().substring(1);
       Identifier id = program.id();
-      return new SearchAndOpen(
+      return new Visit(
           program.request(
               searchUrl(program, program.searchFilters("like", attribute -> "notfoundname"), ""),
               "No match, like",
@@ -899,7 +1028,8 @@ public class PerfLandMnchTrackerTest extends Simulation {
                       JOURNEY,
                       SEARCH))
               : Optional.empty(),
-          OpenTrackedEntity.of(program, "searched", JOURNEY));
+          OpenTrackedEntity.of(program, "searched", JOURNEY),
+          program.visitData().record(program, "searched", JOURNEY));
     }
 
     private static String searchUrl(TrackerProgram program, String filters, String moreFields) {
@@ -917,14 +1047,15 @@ public class PerfLandMnchTrackerTest extends Simulation {
       return Stream.of(
               Stream.of(noMatchLike, noMatchEq, like, eq),
               uniqueId.stream(),
-              open.requests().stream())
+              open.requests().stream(),
+              recordVisit.requests().stream())
           .flatMap(requests -> requests)
           .toList();
     }
 
     @Override
     public List<String> keys() {
-      return open.keys();
+      return Stream.concat(open.keys().stream(), recordVisit.keys().stream()).toList();
     }
 
     @Override
@@ -951,7 +1082,11 @@ public class PerfLandMnchTrackerTest extends Simulation {
       }
       // Capture's search by a unique ID opens her dashboard itself. Otherwise the user reads the
       // results and opens her.
-      ChainBuilder openHer = uniqueId.isPresent() ? open.chain() : pause(1, 3).exec(open.chain());
+      ChainBuilder openHer =
+          (uniqueId.isPresent() ? open.chain() : pause(1, 3).exec(open.chain()))
+              .pause(1, 3) // user reads the enrollment dashboard, records the visit
+              .doIf(session -> session.contains(open.eventsKey()))
+              .then(recordVisit.chain());
       return exec(
           group(JOURNEY)
               .on(
@@ -1099,7 +1234,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
                           group(byId)
                               .on(
                                   exec(eventsByIdAllFields.action().check(hers()))
-                                      .exec(eventsById.action().check(hers()))))));
+                                      .exec(eventsById.action().check(onlyHers()))))));
     }
 
     /**
@@ -1115,6 +1250,15 @@ public class PerfLandMnchTrackerTest extends Simulation {
             .transform(list -> String.join(",", list.stream().distinct().toList()))
             .isEL("#{trackedEntity}")
       };
+    }
+
+    /**
+     * The events of ACTIVE enrollments filtered by the person's ID are hers, if any: an ANC woman
+     * has none once her pregnancy ended and until she is enrolled again. Fails if the filter is
+     * ignored, which returns the events of other people.
+     */
+    private static CheckBuilder onlyHers() {
+      return jsonPath("$.events[?(@.trackedEntity != '#{trackedEntity}')]").count().is(0);
     }
 
     /** Saves the distinct tracked entities of the page's events under {@code key}. */
@@ -1276,11 +1420,671 @@ public class PerfLandMnchTrackerTest extends Simulation {
   }
 
   /**
+   * The user records the visit of the person she opened, as Capture 107.9.5 saves it: each save is
+   * a {@code POST /api/tracker?async=false} of one event, as her. She completes the event of the
+   * visit's stage that is scheduled in the opened enrollment, which Capture sends as an update with
+   * every data element of the stage, null the ones she leaves empty. Capture knows them from the
+   * program's metadata it caches when it loads: the test reads them before a virtual user's first
+   * update, silent, as it is no request of the save. Without a scheduled event she adds a completed
+   * one, which Capture sends with her values only. Once saved, she schedules the next visit, which
+   * Capture offers after the save (the stage's allowGenerateNextVisit). It is the event she
+   * completes the next time she visits the person, in a later iteration or run on the same
+   * database, so a person keeps one scheduled visit. Each event's project is that of the scheduled
+   * event, else of the enrollment's newest event. The test reads the enrollment dashboard once,
+   * when opening the person, where Capture reads it again after each save.
+   */
+  private record RecordImmunization(
+      TrackerProgram program,
+      Immunization visit,
+      String key,
+      Request completeScheduled,
+      Request addCompleted,
+      Request scheduleNext)
+      implements RecordVisit {
+    static final String IMMUNIZATION = "Immunization";
+    private static final String SCHEDULED = "visitScheduled";
+    private static final String OPTIONS = "visitCategoryOptions";
+    private static final String DOSES = "visitDoses";
+    private static final String SAVED = "visitSaved";
+    // Not removed each iteration: Capture caches the metadata.
+    private static final String DATA_ELEMENTS = "visitDataElements";
+
+    /** The visit of the person opened under {@code key} by {@link OpenTrackedEntity}. */
+    static RecordImmunization of(
+        TrackerProgram program, Immunization visit, String key, String journey) {
+      return new RecordImmunization(
+          program,
+          visit,
+          key,
+          program.request(
+              "/api/tracker?async=false&importStrategy=UPDATE",
+              "Complete scheduled event",
+              journey,
+              IMMUNIZATION),
+          program.request("/api/tracker?async=false", "Add completed event", journey, IMMUNIZATION),
+          program.request(
+              "/api/tracker?async=false", "Schedule next event", journey, IMMUNIZATION));
+    }
+
+    @Override
+    public List<Request> requests() {
+      return List.of(completeScheduled, addCompleted, scheduleNext);
+    }
+
+    @Override
+    public List<String> keys() {
+      return List.of(SCHEDULED, OPTIONS, DOSES, SAVED);
+    }
+
+    @Override
+    public ChainBuilder chain() {
+      return exec(this::findScheduled)
+          .exec(
+              group(IMMUNIZATION)
+                  .on(
+                      doIfOrElse(session -> session.contains(SCHEDULED))
+                          .then(
+                              exec(stageDataElements(visit.stage(), DATA_ELEMENTS))
+                                  .exec(
+                                      completeScheduled
+                                          .post(this::completeScheduledBody)
+                                          .check(saved("updated", SAVED))))
+                          .orElse(
+                              exec(
+                                  addCompleted
+                                      .post(this::addCompletedBody)
+                                      .check(saved("created", SAVED))))
+                          .doIf(session -> session.contains(SAVED))
+                          .then(
+                              pause(1, 3) // user accepts Capture's offer of the next visit
+                                  .exec(
+                                      scheduleNext
+                                          .post(this::scheduleNextBody)
+                                          .check(saved("created"))))));
+    }
+
+    /**
+     * Saves the scheduled event of the visit's stage, if any, the project of the events, and the
+     * doses of the visit's number.
+     */
+    private Session findScheduled(Session session) {
+      List<Map<String, Object>> events = session.getList(key + "Events");
+      int number =
+          (int)
+              events.stream()
+                  .filter(
+                      event ->
+                          "COMPLETED".equals(event.get("status"))
+                              && visit.stage().equals(event.get("programStage")))
+                  .count();
+      List<String> doses = number < visit.doses().size() ? visit.doses().get(number) : List.of();
+      Optional<Map<String, Object>> scheduled =
+          events.stream()
+              .filter(
+                  event ->
+                      "SCHEDULE".equals(event.get("status"))
+                          && visit.stage().equals(event.get("programStage")))
+              .findFirst();
+      Session withOptions =
+          session
+              .set(DOSES, doses)
+              .set(
+                  OPTIONS,
+                  scheduled.or(() -> newest(events)).orElseThrow().get("attributeCategoryOptions"));
+      return scheduled.map(event -> withOptions.set(SCHEDULED, event)).orElse(withOptions);
+    }
+
+    private String completeScheduledBody(Session session) {
+      Map<String, Object> scheduled = session.getMap(SCHEDULED);
+      Map<String, Object> event = event(session, (String) scheduled.get("event"), "COMPLETED");
+      event.put("scheduledAt", String.valueOf(scheduled.get("scheduledAt")).substring(0, 10));
+      event.put("occurredAt", LocalDate.now().toString());
+      if (!session.contains(DATA_ELEMENTS)) {
+        throw new IllegalStateException(
+            "the data elements of stage %s are not read".formatted(visit.stage()));
+      }
+      Map<String, String> values = values(session);
+      event.put(
+          "dataValues",
+          session.<String>getList(DATA_ELEMENTS).stream()
+              .map(dataElement -> dataValue(dataElement, values.get(dataElement)))
+              .toList());
+      return events(event);
+    }
+
+    /** The visit's values: the place and its doses given. */
+    private Map<String, String> values(Session session) {
+      Map<String, String> values = new LinkedHashMap<>();
+      values.put(visit.dataElement(), visit.value());
+      for (String dose : session.<String>getList(DOSES)) {
+        values.put(dose, "true");
+      }
+      return values;
+    }
+
+    private String addCompletedBody(Session session) {
+      Map<String, Object> event = event(session, uid(), "COMPLETED");
+      event.put("occurredAt", LocalDate.now().toString());
+      event.put(
+          "dataValues",
+          values(session).entrySet().stream()
+              .map(value -> dataValue(value.getKey(), value.getValue()))
+              .toList());
+      return events(event);
+    }
+
+    private String scheduleNextBody(Session session) {
+      Map<String, Object> event = event(session, uid(), "SCHEDULE");
+      event.put("scheduledAt", LocalDate.now().plusDays(visit.daysToNext()).toString());
+      event.put("dataValues", List.of());
+      return events(event);
+    }
+
+    /** An event of the visit's stage in the opened enrollment, at the clerk's facility. */
+    private Map<String, Object> event(Session session, String uid, String status) {
+      return openedEvent(
+          session, key, program, visit.stage(), uid, status, session.getString(OPTIONS));
+    }
+  }
+
+  /**
+   * The user records the contact of the person she opened, as Capture 107.9.5 saves it, as her.
+   *
+   * <ul>
+   *   <li>If the opened enrollment is not ACTIVE, her pregnancy ended and she is pregnant again:
+   *       the user enrolls her again from the enrollment dashboard. Capture sends one {@code POST
+   *       /api/tracker?async=false} of her tracked entity with her attributes, an update, and a new
+   *       enrollment without a UID, enrolled today, with the same attributes and the auto-generated
+   *       stages' events scheduled today in the project of her newest event. Capture then opens the
+   *       old enrollment, as it resolves the enrollment to open from the enrollments it read before
+   *       the save. The test goes on with the new one, where the user would switch to it. A woman
+   *       over the contact's {@code maxAge} is not pregnant again, which the program's rule would
+   *       reject (1 of the 4,854 women of {@code women.csv}, 50): she gets no contact.
+   *   <li>Each stage of the contact is a form of its own, which she opens from the enrollment
+   *       dashboard and completes, a {@code POST /api/tracker?async=false} of its one event. If the
+   *       stage has a scheduled event in the enrollment, she completes it, which Capture sends as
+   *       an update with every data element of the stage, null the ones she leaves empty, as {@link
+   *       RecordImmunization} does. Otherwise she adds a completed one, which Capture sends with
+   *       her values only. The values are those of the newest completed event of the stage in any
+   *       of her enrollments, but the visit date, today's; a stage she has no completed event of is
+   *       left out. The project is that of the scheduled event, else of the completed one. Each
+   *       stage is a request of its own, as their sizes differ: in the dump a Quick Check has 4.8
+   *       values, a Laboratory Tests and Imaging 29.
+   *   <li>A contact ends the pregnancy with a chance of 1 in the contact's {@code
+   *       contactsPerPregnancy}: the user completes the enrollment from the dashboard, which
+   *       Capture sends as an update of the enrollment alone, its fields as the dashboard read
+   *       them.
+   * </ul>
+   *
+   * <p>The test reads the enrollment dashboard once, when opening the person, where Capture reads
+   * it again after each save.
+   */
+  private record RecordContact(
+      TrackerProgram program,
+      Contact contact,
+      String key,
+      Request enrollAgain,
+      List<Request> completeScheduled,
+      List<Request> addCompleted,
+      Request complete)
+      implements RecordVisit {
+    static final String CONTACT = "Contact";
+    static final String ENROLLMENT = "Enrollment";
+    private static final String NEW_ENROLLMENT = "contactNewEnrollment";
+    private static final String NEW_EVENTS = "contactNewEvents";
+    private static final String SAVED = "contactSaved";
+    // The enrollment fields of Capture's completion, as its enrollment dashboard reads them.
+    private static final List<String> COMPLETION_FIELDS =
+        List.of(
+            "enrollment",
+            "updatedAt",
+            "trackedEntity",
+            "program",
+            "status",
+            "orgUnit",
+            "enrolledAt",
+            "occurredAt",
+            "followUp",
+            "deleted",
+            "attributeOptionCombo");
+
+    /** The contact of the person opened under {@code key} by {@link OpenTrackedEntity}. */
+    static RecordContact of(TrackerProgram program, Contact contact, String key, String journey) {
+      String update = "/api/tracker?async=false&importStrategy=UPDATE";
+      String create = "/api/tracker?async=false";
+      return new RecordContact(
+          program,
+          contact,
+          key,
+          program.request(create, "Enroll again", journey, ENROLLMENT),
+          contact.stages().stream()
+              .map(
+                  stage ->
+                      program.request(
+                          update, "Complete scheduled " + stage.name(), journey, CONTACT))
+              .toList(),
+          contact.stages().stream()
+              .map(
+                  stage ->
+                      program.request(create, "Add completed " + stage.name(), journey, CONTACT))
+              .toList(),
+          program.request(update, "Complete", journey, ENROLLMENT));
+    }
+
+    @Override
+    public List<Request> requests() {
+      return Stream.of(
+              Stream.of(enrollAgain),
+              completeScheduled.stream(),
+              addCompleted.stream(),
+              Stream.of(complete))
+          .flatMap(requests -> requests)
+          .toList();
+    }
+
+    @Override
+    public List<String> keys() {
+      return Stream.concat(
+              Stream.of(NEW_ENROLLMENT, NEW_EVENTS, SAVED),
+              contact.stages().stream()
+                  .flatMap(stage -> Stream.of(previousKey(stage), scheduledKey(stage))))
+          .toList();
+    }
+
+    @Override
+    public ChainBuilder chain() {
+      ChainBuilder stages = exec(this::findStages);
+      for (int i = 0; i < contact.stages().size(); i++) {
+        ContactStage stage = contact.stages().get(i);
+        ChainBuilder save =
+            doIfOrElse(session -> session.contains(scheduledKey(stage)))
+                .then(
+                    exec(stageDataElements(stage.uid(), dataElementsKey(stage)))
+                        .exec(
+                            completeScheduled
+                                .get(i)
+                                .post(session -> completeScheduledBody(session, stage))
+                                .check(saved("updated", SAVED))))
+                .orElse(
+                    exec(
+                        addCompleted
+                            .get(i)
+                            .post(session -> addCompletedBody(session, stage))
+                            .check(saved("created", SAVED))));
+        if (i > 0) {
+          save = pause(1, 3).exec(save); // user opens the next stage's form from the dashboard
+        }
+        stages = stages.doIf(session -> session.contains(previousKey(stage))).then(save);
+      }
+      return doIf(session -> !active(session) && canBePregnant(session))
+          .then(
+              exec(this::scheduleAutoGenerated)
+                  .exec(
+                      group(ENROLLMENT)
+                          .on(
+                              exec(
+                                  enrollAgain
+                                      .post(this::enrollAgainBody)
+                                      .check(
+                                          jsonPath("$.status").is("OK"),
+                                          jsonPath("$.stats.created")
+                                              .ofInt()
+                                              .is(1 + contact.autoGenerated().size()),
+                                          jsonPath("$.stats.updated").ofInt().is(1),
+                                          jsonPath(
+                                                  "$.bundleReport.typeReportMap.ENROLLMENT"
+                                                      + ".objectReports[0].uid")
+                                              .saveAs(NEW_ENROLLMENT)))))
+                  .doIf(session -> session.contains(NEW_ENROLLMENT))
+                  .then(
+                      exec(this::openNewEnrollment)
+                          .pause(1, 3))) // user opens the new enrollment's Quick Check
+          // Not if enrolling her again failed: her contact would go to the ended pregnancy.
+          .doIf(this::active)
+          .then(group(CONTACT).on(stages))
+          .doIf(
+              session ->
+                  session.contains(SAVED)
+                      && ThreadLocalRandom.current().nextInt(contact.contactsPerPregnancy()) == 0)
+          .then(
+              pause(1, 3) // user goes back to the dashboard, completes the enrollment
+                  .exec(
+                      group(ENROLLMENT)
+                          .on(exec(complete.post(this::completeBody).check(saved("updated"))))));
+    }
+
+    /** Whether the opened enrollment is ACTIVE: her pregnancy is ongoing. */
+    private boolean active(Session session) {
+      return "ACTIVE".equals(session.getMap(key + "Opened").get("status"));
+    }
+
+    /** Whether her age attribute, if she has one, is within the contact's {@code maxAge}. */
+    @SuppressWarnings("unchecked") // the enrollment's attributes, a list of maps as jsonPath reads
+    private boolean canBePregnant(Session session) {
+      return ((List<Map<String, Object>>) session.getMap(key + "Opened").get("attributes"))
+          .stream()
+              .filter(attribute -> contact.age().equals(attribute.get("attribute")))
+              .allMatch(
+                  attribute ->
+                      Integer.parseInt(String.valueOf(attribute.get("value"))) <= contact.maxAge());
+    }
+
+    /** The session key of the newest completed event of {@code stage} in any of her enrollments. */
+    private static String previousKey(ContactStage stage) {
+      return "contactPrevious" + stage.uid();
+    }
+
+    /** The session key of the scheduled event of {@code stage} in the opened enrollment. */
+    private static String scheduledKey(ContactStage stage) {
+      return "contactScheduled" + stage.uid();
+    }
+
+    /** The session key of the data elements of {@code stage}, kept: Capture caches the metadata. */
+    private static String dataElementsKey(ContactStage stage) {
+      return "contactDataElements" + stage.uid();
+    }
+
+    /** Saves the events of the auto-generated stages a new enrollment has, scheduled today. */
+    private Session scheduleAutoGenerated(Session session) {
+      Object categoryOptions =
+          newest(session.getList(key + "Events")).orElseThrow().get("attributeCategoryOptions");
+      List<Map<String, Object>> events =
+          contact.autoGenerated().stream()
+              .map(
+                  stage -> {
+                    Map<String, Object> event = new LinkedHashMap<>();
+                    event.put("attributeCategoryOptions", categoryOptions);
+                    event.put("status", "SCHEDULE");
+                    event.put("scheduledAt", LocalDate.now().toString());
+                    event.put("event", uid());
+                    event.put("programStage", stage);
+                    event.put("program", program.uid());
+                    event.put("orgUnit", session.getString("orgUnit"));
+                    return event;
+                  })
+              .toList();
+      return session.set(NEW_EVENTS, events);
+    }
+
+    @SuppressWarnings("unchecked") // the enrollment's attributes, a list of maps as jsonPath reads
+    private String enrollAgainBody(Session session) {
+      List<Map<String, Object>> attributes =
+          ((List<Map<String, Object>>) session.getMap(key + "Opened").get("attributes"))
+              .stream()
+                  .map(
+                      attribute -> {
+                        Map<String, Object> value = new LinkedHashMap<>();
+                        value.put("attribute", attribute.get("attribute"));
+                        value.put("value", attribute.get("value"));
+                        return value;
+                      })
+                  .toList();
+      Map<String, Object> enrollment = new LinkedHashMap<>();
+      enrollment.put("program", program.uid());
+      enrollment.put("status", "ACTIVE");
+      enrollment.put("orgUnit", session.getString("orgUnit"));
+      enrollment.put("enrolledAt", LocalDate.now().toString());
+      enrollment.put("attributes", attributes);
+      enrollment.put("events", session.getList(NEW_EVENTS));
+      Map<String, Object> trackedEntity = new LinkedHashMap<>();
+      trackedEntity.put("trackedEntity", session.getString(key));
+      trackedEntity.put("orgUnit", session.getString("orgUnit"));
+      trackedEntity.put("trackedEntityType", contact.trackedEntityType());
+      trackedEntity.put("attributes", attributes);
+      trackedEntity.put("enrollments", List.of(enrollment));
+      return json(Map.of("trackedEntities", List.of(trackedEntity)));
+    }
+
+    /**
+     * Goes on with the new enrollment instead of the opened one, as the dashboard would read it,
+     * and its scheduled events.
+     */
+    private Session openNewEnrollment(Session session) {
+      String today = LocalDate.now().toString();
+      Map<String, Object> enrollment = new LinkedHashMap<>();
+      enrollment.put("enrollment", session.getString(NEW_ENROLLMENT));
+      enrollment.put("trackedEntity", session.getString(key));
+      enrollment.put("program", program.uid());
+      enrollment.put("status", "ACTIVE");
+      enrollment.put("orgUnit", session.getString("orgUnit"));
+      enrollment.put("enrolledAt", today);
+      enrollment.put("occurredAt", today);
+      enrollment.put("followUp", false);
+      enrollment.put("deleted", false);
+      // The default, as every enrollment of the dump has.
+      enrollment.put(
+          "attributeOptionCombo", session.getMap(key + "Opened").get("attributeOptionCombo"));
+      return session
+          .set(key + "Opened", enrollment)
+          .set(key + "Enrollment", session.getString(NEW_ENROLLMENT))
+          .set(key + "Events", session.getList(NEW_EVENTS));
+    }
+
+    /**
+     * Saves, per stage of the contact, the newest completed event of it in any of her enrollments,
+     * and its scheduled event in the opened enrollment.
+     */
+    private Session findStages(Session session) {
+      List<Map<String, Object>> all = session.getList(key + "AllEvents");
+      List<Map<String, Object>> opened = session.getList(key + "Events");
+      Session found = session;
+      for (ContactStage stage : contact.stages()) {
+        Optional<Map<String, Object>> previous =
+            all.stream()
+                .filter(
+                    event ->
+                        "COMPLETED".equals(event.get("status"))
+                            && stage.uid().equals(event.get("programStage"))
+                            && event.get("occurredAt") != null)
+                .max(Comparator.comparing(event -> String.valueOf(event.get("occurredAt"))));
+        if (previous.isPresent()) {
+          found = found.set(previousKey(stage), previous.get());
+        }
+        Optional<Map<String, Object>> scheduled =
+            opened.stream()
+                .filter(
+                    event ->
+                        "SCHEDULE".equals(event.get("status"))
+                            && stage.uid().equals(event.get("programStage")))
+                .min(Comparator.comparing(event -> String.valueOf(event.get("scheduledAt"))));
+        if (scheduled.isPresent()) {
+          found = found.set(scheduledKey(stage), scheduled.get());
+        }
+      }
+      return found;
+    }
+
+    /** The values of her previous event of {@code stage}, the visit date today's. */
+    @SuppressWarnings("unchecked") // the event's data values, a list of maps as jsonPath reads them
+    private Map<String, Object> values(Session session, ContactStage stage) {
+      String today = LocalDate.now().toString();
+      Map<String, Object> values = new LinkedHashMap<>();
+      for (Map<String, Object> value :
+          (List<Map<String, Object>>) session.getMap(previousKey(stage)).get("dataValues")) {
+        String dataElement = (String) value.get("dataElement");
+        values.put(
+            dataElement, contact.visitDate().equals(dataElement) ? today : value.get("value"));
+      }
+      return values;
+    }
+
+    private String completeScheduledBody(Session session, ContactStage stage) {
+      Map<String, Object> scheduled = session.getMap(scheduledKey(stage));
+      Map<String, Object> event =
+          openedEvent(
+              session,
+              key,
+              program,
+              stage.uid(),
+              (String) scheduled.get("event"),
+              "COMPLETED",
+              scheduled.get("attributeCategoryOptions"));
+      event.put("scheduledAt", String.valueOf(scheduled.get("scheduledAt")).substring(0, 10));
+      event.put("occurredAt", LocalDate.now().toString());
+      Map<String, Object> values = values(session, stage);
+      event.put(
+          "dataValues",
+          session.<String>getList(dataElementsKey(stage)).stream()
+              .map(dataElement -> dataValue(dataElement, values.get(dataElement)))
+              .toList());
+      return events(event);
+    }
+
+    private String addCompletedBody(Session session, ContactStage stage) {
+      Map<String, Object> event =
+          openedEvent(
+              session,
+              key,
+              program,
+              stage.uid(),
+              uid(),
+              "COMPLETED",
+              session.getMap(previousKey(stage)).get("attributeCategoryOptions"));
+      event.put("occurredAt", LocalDate.now().toString());
+      event.put(
+          "dataValues",
+          values(session, stage).entrySet().stream()
+              .map(value -> dataValue(value.getKey(), value.getValue()))
+              .toList());
+      return events(event);
+    }
+
+    private String completeBody(Session session) {
+      Map<String, Object> opened = session.getMap(key + "Opened");
+      Map<String, Object> enrollment = new LinkedHashMap<>();
+      for (String field : COMPLETION_FIELDS) {
+        if (opened.containsKey(field)) {
+          enrollment.put(field, opened.get(field));
+        }
+      }
+      enrollment.put("status", "COMPLETED");
+      return json(Map.of("enrollments", List.of(enrollment)));
+    }
+  }
+
+  /** How the user records the visit of the person she opened: the requests and their chain. */
+  private interface RecordVisit {
+    List<Request> requests();
+
+    /** The session keys the chain saves, removed at the start of each iteration. */
+    List<String> keys();
+
+    ChainBuilder chain();
+  }
+
+  /**
+   * An event of {@code stage} in the enrollment of the person opened under {@code key}, at the
+   * clerk's facility, in the project of {@code categoryOptions}.
+   */
+  private static Map<String, Object> openedEvent(
+      Session session,
+      String key,
+      TrackerProgram program,
+      String stage,
+      String uid,
+      String status,
+      Object categoryOptions) {
+    Map<String, Object> event = new LinkedHashMap<>();
+    event.put("event", uid);
+    event.put("status", status);
+    event.put("program", program.uid());
+    event.put("programStage", stage);
+    event.put("enrollment", session.getString(key + "Enrollment"));
+    event.put("trackedEntity", session.getString(key));
+    event.put("orgUnit", session.getString("orgUnit"));
+    event.put("attributeCategoryOptions", categoryOptions);
+    event.put("notes", List.of());
+    return event;
+  }
+
+  private static Map<String, Object> dataValue(String dataElement, Object value) {
+    Map<String, Object> dataValue = new LinkedHashMap<>();
+    dataValue.put("dataElement", dataElement);
+    dataValue.put("value", value);
+    return dataValue;
+  }
+
+  /** The newest of {@code events}, by when it happened or, for a scheduled one, is due. */
+  private static Optional<Map<String, Object>> newest(List<Map<String, Object>> events) {
+    return events.stream()
+        .max(
+            Comparator.comparing(
+                event ->
+                    String.valueOf(
+                        Optional.ofNullable(event.get("occurredAt"))
+                            .orElse(event.get("scheduledAt")))));
+  }
+
+  /**
+   * Reads the data elements of {@code stage} into {@code key}, once per virtual user, as Capture
+   * knows them from the program's metadata it caches when it loads. Silent, as it is no request of
+   * the save.
+   */
+  private static ChainBuilder stageDataElements(String stage, String key) {
+    String name = "Data elements of stage";
+    return doIf(session -> !session.contains(key))
+        .then(
+            exec(
+                http(name)
+                    .get(
+                        "/api/programStages/"
+                            + stage
+                            + "?fields=programStageDataElements[dataElement[id]]")
+                    .header("X-Request-ID", session -> nextRequestId(name))
+                    .silent()
+                    .check(
+                        jsonPath("$.programStageDataElements[*].dataElement.id")
+                            .findAll()
+                            .saveAs(key))));
+  }
+
+  /** The tracker payload of one event. */
+  private static String events(Map<String, Object> event) {
+    return json(Map.of("events", List.of(event)));
+  }
+
+  private static String json(Object payload) {
+    try {
+      return JSON.writeValueAsString(payload);
+    } catch (JsonProcessingException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** The import report of one event saved: created or updated. */
+  private static CheckBuilder[] saved(String stat) {
+    return new CheckBuilder[] {
+      jsonPath("$.status").is("OK"), jsonPath("$.stats." + stat).ofInt().is(1)
+    };
+  }
+
+  /** As {@link #saved(String)}, and saves the count under {@code key} if the event was saved. */
+  private static CheckBuilder[] saved(String stat, String key) {
+    return new CheckBuilder[] {
+      jsonPath("$.status").is("OK"), jsonPath("$.stats." + stat).ofInt().is(1).saveAs(key)
+    };
+  }
+
+  /** A new UID, as clients generate them: a letter and 10 letters or digits. */
+  private static String uid() {
+    String letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    String alphanumeric = letters + "0123456789";
+    ThreadLocalRandom random = ThreadLocalRandom.current();
+    StringBuilder uid = new StringBuilder(11);
+    uid.append(letters.charAt(random.nextInt(letters.length())));
+    for (int i = 1; i < 11; i++) {
+      uid.append(alphanumeric.charAt(random.nextInt(alphanumeric.length())));
+    }
+    return uid.toString();
+  }
+
+  /**
    * The screens of opening a person: her enrollment dashboard (the tracked entity, the enrollment
    * Capture opens and relationships), then the event page of the enrollment's first event (the
    * event and its relationships). The session holds the tracked entity's UID under {@code key},
    * {@link #chain()} saves the enrollment's and the event's under {@code key + "Enrollment"} and
-   * {@code key + "Event"}.
+   * {@code key + "Event"}, the enrollment under {@code key + "Opened"}, its events under {@code key
+   * + "Events"} and the events of all her enrollments under {@code key + "AllEvents"}.
    *
    * <p>Capture sends a screen's requests concurrently, in waves: a request waits for the response
    * that holds the UIDs it needs. Recorded with Chrome's resource timings (Capture 107.9.1, 2
@@ -1353,7 +2157,19 @@ public class PerfLandMnchTrackerTest extends Simulation {
 
     /** The session keys of the opened person, to remove at the start of an iteration. */
     List<String> keys() {
-      return List.of(key, key + "EnrollmentIndex", key + "Enrollment", key + "Event");
+      return List.of(
+          key,
+          key + "EnrollmentIndex",
+          key + "Enrollment",
+          key + "Opened",
+          key + "Event",
+          eventsKey(),
+          key + "AllEvents");
+    }
+
+    /** The session key of the opened enrollment's events, as a list of maps. */
+    String eventsKey() {
+      return key + "Events";
     }
 
     /**
@@ -1403,8 +2219,19 @@ public class PerfLandMnchTrackerTest extends Simulation {
                                   .transform(OpenTrackedEntity::opened)
                                   .saveAs(indexKey))
                           .check(jsonPath(opened + ".enrollment").saveAs(enrollmentKey))
+                          .check(jsonPath(opened).ofMap().saveAs(key + "Opened"))
+                          .check(
+                              jsonPath("$.enrollments[*].events[*]")
+                                  .ofMap()
+                                  .findAll()
+                                  .saveAs(key + "AllEvents"))
                           .check(jsonPath(opened + ".events[*]").count().gte(1))
-                          .check(jsonPath(opened + ".events[0].event").saveAs(eventKey)))
+                          .check(jsonPath(opened + ".events[0].event").saveAs(eventKey))
+                          .check(
+                              jsonPath(opened + ".events[*]")
+                                  .ofMap()
+                                  .findAll()
+                                  .saveAs(eventsKey())))
                       .exec(
                           httpConcurrentRequests(
                               trackedEntity

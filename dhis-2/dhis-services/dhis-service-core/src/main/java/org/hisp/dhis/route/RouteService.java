@@ -40,8 +40,6 @@ import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -310,7 +308,9 @@ public class RouteService {
                 q ->
                     !q.getKey().startsWith("_")
                         || !placeholderQueryParams.containsKey(q.getKey().substring(1)))
-            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+            .collect(
+                Collectors.toMap(
+                    Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, LinkedHashMap::new));
     HttpHeaders headers = filterRequestHeaders(request);
     applyAuthScheme(route, headers, upstreamQueryParams);
     route.getHeaders().forEach(headers::add);
@@ -544,9 +544,8 @@ public class RouteService {
   }
 
   protected MultiValueMap<String, String> getQueryParams(HttpServletRequest request) {
-    if (request.getQueryString() != null) {
-      return UriComponentsBuilder.fromUriString(
-              "?" + URLDecoder.decode(request.getQueryString(), StandardCharsets.UTF_8))
+    if (request.getQueryString() != null && !request.getQueryString().isEmpty()) {
+      return UriComponentsBuilder.fromUriString("?" + request.getQueryString())
           .build()
           .getQueryParams();
     } else {
