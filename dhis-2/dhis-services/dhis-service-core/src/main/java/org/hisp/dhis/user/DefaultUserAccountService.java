@@ -29,6 +29,8 @@ package org.hisp.dhis.user;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Objects;
+import javax.annotation.CheckForNull;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
@@ -38,7 +40,9 @@ import org.hisp.dhis.common.auth.RegistrationParams;
 import org.hisp.dhis.common.auth.UserInviteParams;
 import org.hisp.dhis.common.auth.UserRegistrationParams;
 import org.hisp.dhis.configuration.ConfigurationService;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.feedback.BadRequestException;
+import org.hisp.dhis.feedback.ConflictException;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.security.PasswordManager;
@@ -74,6 +78,7 @@ public class DefaultUserAccountService implements UserAccountService {
   private final TwoFactorAuthenticationProvider twoFactorAuthProvider;
   private final SystemSettingManager systemSettingManager;
   private final PasswordValidationService passwordValidationService;
+  private final DhisConfigurationProvider configProvider;
   private final PasswordManager passwordManager;
 
   private static final int MAX_LENGTH = 80;
@@ -142,7 +147,7 @@ public class DefaultUserAccountService implements UserAccountService {
   @Override
   @Transactional
   public void updateExpiredPassword(String username, String oldPassword, String newPassword)
-      throws BadRequestException, ForbiddenException {
+      throws BadRequestException, ConflictException, ForbiddenException {
     if (StringUtils.isBlank(username)
         || StringUtils.isBlank(oldPassword)
         || StringUtils.isBlank(newPassword)) {
@@ -173,6 +178,13 @@ public class DefaultUserAccountService implements UserAccountService {
       throw new BadRequestException("Account is not expired");
     }
 
+    // Prefer email-token recovery when it is available for this account (defense in depth for the
+    // FE steering done at login). Checked only after password + expiry so the conflict is not a
+    // username-enumeration oracle and wrong-password attempts still feed the recovery lockout.
+    if (canUseEmailPasswordRecovery(user)) {
+      throw new ConflictException("Password must be reset using email recovery for this account");
+    }
+
     // The old password was verified against the stored hash above, so plain equality is enough.
     if (newPassword.equals(oldPassword)) {
       throw new BadRequestException("New password must be different from the old password");
@@ -184,6 +196,41 @@ public class DefaultUserAccountService implements UserAccountService {
     userService.updateUser(user, new SystemUser());
 
     log.info("Expired password updated for user: {}", user.getUsername());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public boolean canUseEmailPasswordRecovery(@CheckForNull User user) {
+    if (user == null) {
+      return false;
+    }
+    // Mirror the preconditions of forgotPassword, so the reset mail can be sent and used.
+    if (!systemSettingManager.accountRecoveryEnabled()) {
+      return false;
+    }
+    if (StringUtils.isEmpty(configProvider.getServerBaseUrl())) {
+      return false;
+    }
+    // validateRestore: valid email, not external auth, and email sender configured
+    // (host/user/password).
+    if (userService.validateRestore(user) != null) {
+      return false;
+    }
+    // The login app sends the typed username to forgotPassword. Only steer to email recovery when
+    // that lookup finds this account again: an email-shaped username is looked up by email only,
+    // which finds no one when the address is shared or is not this user's.
+    User recoveryUser = findUserByEmailOrUsername(user.getUsername());
+    return recoveryUser != null && Objects.equals(recoveryUser.getUid(), user.getUid());
+  }
+
+  @Override
+  @CheckForNull
+  @Transactional(readOnly = true)
+  public User findUserByEmailOrUsername(String emailOrUsername) {
+    if (ValidationUtils.emailIsValid(emailOrUsername)) {
+      return userService.getUserByEmail(emailOrUsername);
+    }
+    return userService.getUserByUsername(emailOrUsername);
   }
 
   /** Rejects a new password that is equal to the username or fails the password policy. */
