@@ -34,12 +34,10 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1057;
 
 import java.time.Instant;
 import java.util.Date;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.ObjectUtils;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
-import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.domain.Event;
@@ -55,10 +53,7 @@ import org.springframework.stereotype.Component;
  */
 @Component("org.hisp.dhis.tracker.imports.validation.validator.event.CategoryOptValidator")
 @Slf4j
-@RequiredArgsConstructor
 class CategoryOptValidator implements Validator<Event> {
-  private final I18nManager i18nManager;
-
   @Override
   public void validate(Reporter reporter, TrackerBundle bundle, Event event) {
     Program program = bundle.getPreheat().getProgram(event.getProgram());
@@ -86,8 +81,8 @@ class CategoryOptValidator implements Validator<Event> {
         reporter.addError(
             event,
             E1056,
-            formatDate(eventDate),
-            formatDate(option.getStartDate()),
+            DateUtils.toMediumDate(eventDate),
+            DateUtils.toMediumDate(option.getStartDate()),
             option.getName());
       }
 
@@ -96,19 +91,11 @@ class CategoryOptValidator implements Validator<Event> {
         reporter.addError(
             event,
             E1057,
-            formatDate(eventDate),
-            formatDate(option.getAdjustedEndDate(program)),
+            DateUtils.toMediumDate(eventDate),
+            DateUtils.toMediumDate(option.getAdjustedEndDate(program)),
             option.getName(),
             program.getName());
       }
     }
-  }
-
-  /**
-   * Only call this when reporting an error. {@link I18nManager#getI18nFormat()} builds a new
-   * formatter on each call, which is too expensive to do for every imported entity.
-   */
-  private String formatDate(Date date) {
-    return i18nManager.getI18nFormat().formatDate(date);
   }
 }
