@@ -57,7 +57,7 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-      # Restore only. One job per cache role saves the cache, on push and schedule runs.
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
       # A PR falls back to its base branch cache, then to master's.
       # A new month starts a new cache, so old dependency versions do not pile up.
       - name: Get cache month
@@ -69,8 +69,6 @@ jobs:
         with:
           path: |
             /home/runner/.m2/repository
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
           key: maven-${{ steps.cache-month.outputs.month }}-image-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             maven-${{ steps.cache-month.outputs.month }}-image-

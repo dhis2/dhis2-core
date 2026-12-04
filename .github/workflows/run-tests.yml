@@ -38,7 +38,7 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-      # Restore only. One job per cache role saves the cache, on push and schedule runs.
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
       # A PR falls back to its base branch cache, then to master's.
       # A new month starts a new cache, so old dependency versions do not pile up.
       - name: Get cache month
@@ -50,8 +50,6 @@ jobs:
         with:
           path: |
             /home/runner/.m2/repository
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
           key: maven-${{ steps.cache-month.outputs.month }}-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             maven-${{ steps.cache-month.outputs.month }}-test-
@@ -59,19 +57,23 @@ jobs:
       - name: Run unit tests
         run: mvn clean test --threads 2C --batch-mode --no-transfer-progress --update-snapshots --file ./dhis-2/pom.xml --activate-profiles unit-test
         timeout-minutes: 30
-      # Saves the cache of role test. Only push and schedule runs save: a PR cache is visible to
-      # that PR only and fills the 10 GB repo limit. A run saves only for a new pom hash.
+      - name: Generate surefire aggregate report
+        run: mvn surefire-report:report-only -Daggregate=true --batch-mode --no-transfer-progress --file ./dhis-2/pom.xml --projects -dhis-test-coverage
+      # Saves the cache of role test. Push, schedule and manual runs save, PRs do not:
+      # a PR cache is visible to that PR only and fills the 10 GB repo limit. A run saves only
+      # for a new pom hash.
+      # Our own modules change on every commit, so they stay out of the cache. The cache
+      # stores the path whole: "!" lines under it exclude nothing, so delete them first.
+      - name: Remove dhis2-core modules from Maven repository
+        if: github.event_name != 'pull_request' && steps.maven-cache.outputs.cache-hit != 'true'
+        run: rm -rf ~/.m2/repository/org/hisp/dhis/dhis ~/.m2/repository/org/hisp/dhis/dhis-*
       - name: Save Maven repository
         if: github.event_name != 'pull_request' && steps.maven-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
             /home/runner/.m2/repository
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
-      - name: Generate surefire aggregate report
-        run: mvn surefire-report:report-only -Daggregate=true --batch-mode --no-transfer-progress --file ./dhis-2/pom.xml --projects -dhis-test-coverage
       # tar due to https://github.com/actions/upload-artifact/blob/3cea5372237819ed00197afe530f5a7ea3e805c8/README.md?plain=1#L254
       - name: Tar surefire individual reports
         run: find . -name "surefire-reports" -type d -exec find {} -type f -name "*.xml" -printf '%p\0' \; | tar --null --files-from=- -cvf surefire_reports.tar
@@ -97,7 +99,7 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-      # Restore only. One job per cache role saves the cache, on push and schedule runs.
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
       # A PR falls back to its base branch cache, then to master's.
       # A new month starts a new cache, so old dependency versions do not pile up.
       - name: Get cache month
@@ -109,8 +111,6 @@ jobs:
         with:
           path: |
             /home/runner/.m2/repository
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
           key: maven-${{ steps.cache-month.outputs.month }}-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             maven-${{ steps.cache-month.outputs.month }}-test-
@@ -149,7 +149,7 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-      # Restore only. One job per cache role saves the cache, on push and schedule runs.
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
       # A PR falls back to its base branch cache, then to master's.
       # A new month starts a new cache, so old dependency versions do not pile up.
       - name: Get cache month
@@ -161,8 +161,6 @@ jobs:
         with:
           path: |
             /home/runner/.m2/repository
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
           key: maven-${{ steps.cache-month.outputs.month }}-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             maven-${{ steps.cache-month.outputs.month }}-test-
@@ -258,7 +256,7 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-      # Restore only. One job per cache role saves the cache, on push and schedule runs.
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
       # A PR falls back to its base branch cache, then to master's.
       # A new month starts a new cache, so old dependency versions do not pile up.
       - name: Get cache month
@@ -270,8 +268,6 @@ jobs:
         with:
           path: |
             /home/runner/.m2/repository
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
           key: maven-${{ steps.cache-month.outputs.month }}-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             maven-${{ steps.cache-month.outputs.month }}-test-

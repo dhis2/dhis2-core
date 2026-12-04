@@ -28,7 +28,7 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-      # Restore only. One job per cache role saves the cache, on push and schedule runs.
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
       # A PR falls back to its base branch cache, then to master's.
       # A new month starts a new cache, so old dependency versions do not pile up.
       - name: Get cache month
@@ -40,8 +40,6 @@ jobs:
         with:
           path: |
             /home/runner/.m2/repository
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
           key: maven-${{ steps.cache-month.outputs.month }}-boms-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
             maven-${{ steps.cache-month.outputs.month }}-boms-
@@ -56,16 +54,20 @@ jobs:
       - name: Generate BOMs
         run: mvn cyclonedx:makeBom
 
-      # Saves the cache of role boms. Only push and schedule runs save: a PR cache is visible to
-      # that PR only and fills the 10 GB repo limit. A run saves only for a new pom hash.
+      # Saves the cache of role boms. Push, schedule and manual runs save, PRs do not:
+      # a PR cache is visible to that PR only and fills the 10 GB repo limit. A run saves only
+      # for a new pom hash.
+      # Our own modules change on every commit, so they stay out of the cache. The cache
+      # stores the path whole: "!" lines under it exclude nothing, so delete them first.
+      - name: Remove dhis2-core modules from Maven repository
+        if: github.event_name != 'pull_request' && steps.maven-cache.outputs.cache-hit != 'true'
+        run: rm -rf ~/.m2/repository/org/hisp/dhis/dhis ~/.m2/repository/org/hisp/dhis/dhis-*
       - name: Save Maven repository
         if: github.event_name != 'pull_request' && steps.maven-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
             /home/runner/.m2/repository
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis
-            !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       - name: Merge BOMs
         run: cyclonedx-linux-x64 merge --input-files $(find . -name 'dxbom.json') --input-format json --output-file target/merged-bom.json --output-format json
