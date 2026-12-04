@@ -42,3 +42,5 @@ docker/artifacts
 docker-compose.override.yml
 .claude
 CLAUDE.local.md
+# ignore released WAR downloaded by dhis-2/build-docker-image.sh to rebuild an image
+/dhis2-war/
