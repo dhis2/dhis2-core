@@ -127,6 +127,10 @@ import org.slf4j.LoggerFactory;
  *       simulation at startup.
  * </ul>
  *
+ * <p><b>Change logs:</b> {@code -DchangeLog=off} sets {@code enableChangeLog} to false on every
+ * program and tracked entity type before the test, so imports write no change logs. Unset by
+ * default, leaving the database as it is.
+ *
  * <p><b>Unique attribute:</b> {@code -DuniqueAttribute=<uid>} adds a value of that tracked entity
  * attribute to every imported tracked entity, to benchmark the import uniqueness check (unset by
  * default, leaving the payloads unchanged). Populate the database with {@code
@@ -336,6 +340,15 @@ public class TrackerTest extends Simulation {
       throw new RuntimeException("User provisioning failed", e);
     }
 
+    if ("off".equals(System.getProperty("changeLog"))) {
+      try {
+        disableChangeLogs("programs");
+        disableChangeLogs("trackedEntityTypes");
+      } catch (Exception e) {
+        throw new RuntimeException("Disabling change logs failed", e);
+      }
+    }
+
     ScenarioWithRequests eventScenario = exportEnabled() ? eventProgramScenario() : null;
     ScenarioWithRequests trackerScenario = exportEnabled() ? trackerProgramScenario() : null;
 
@@ -367,6 +380,66 @@ public class TrackerTest extends Simulation {
     if (this.profile == Profile.SMOKE || Boolean.getBoolean("disablePauses")) {
       setUp.disablePauses();
     }
+  }
+
+  /** Sets {@code enableChangeLog} to false on every object of a metadata resource. */
+  private void disableChangeLogs(String resource) throws Exception {
+    HttpClient client = HttpClient.newBuilder().build();
+    String auth =
+        Base64.getEncoder()
+            .encodeToString(
+                (this.adminUser + ":" + this.adminPassword).getBytes(StandardCharsets.UTF_8));
+
+    HttpResponse<String> list =
+        client.send(
+            HttpRequest.newBuilder()
+                .uri(
+                    URI.create(
+                        this.instance
+                            + "/api/"
+                            + resource
+                            + "?fields=id&paging=false&filter=enableChangeLog:eq:true"))
+                .header("Authorization", "Basic " + auth)
+                .header("Accept", "application/json")
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    if (list.statusCode() != 200) {
+      throw new RuntimeException(
+          "Failed to list " + resource + ": " + list.statusCode() + " " + list.body());
+    }
+
+    Matcher matcher = Pattern.compile("\"id\"\\s*:\\s*\"([^\"]+)\"").matcher(list.body());
+    int count = 0;
+    while (matcher.find()) {
+      String id = matcher.group(1);
+      HttpResponse<String> patch =
+          client.send(
+              HttpRequest.newBuilder()
+                  .uri(URI.create(this.instance + "/api/" + resource + "/" + id))
+                  .header("Authorization", "Basic " + auth)
+                  .header("Content-Type", "application/json-patch+json")
+                  .header("Accept", "application/json")
+                  .method(
+                      "PATCH",
+                      HttpRequest.BodyPublishers.ofString(
+                          "[{\"op\":\"replace\",\"path\":\"/enableChangeLog\",\"value\":false}]"))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      if (patch.statusCode() != 200) {
+        throw new RuntimeException(
+            "Failed to disable change logs of "
+                + resource
+                + "/"
+                + id
+                + ": "
+                + patch.statusCode()
+                + " "
+                + patch.body());
+      }
+      count++;
+    }
+    logger.info("Disabled change logs of {} {}", count, resource);
   }
 
   /** Provisions test users by replicating a source user via DHIS2 API. */
