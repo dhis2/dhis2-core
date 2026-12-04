@@ -35,21 +35,16 @@ pipeline {
                                 ''').trim()
                         }
 
+                        // docker/image/pom.xml of this branch builds on the Tomcat 9 base image of 2.41, which does
+                        // not fit any other version. Stop before anything is built or pushed.
+                        def otherVersions = env.VERSIONS_TO_REBUILD.tokenize(" ").findAll { it.split('\\.')[0] != "41" }
+                        if (otherVersions) {
+                            error("The 2.41 branch only rebuilds 2.41 images, not ${otherVersions.join(' ')}. Run this job from master to rebuild other versions.")
+                        }
+
                         // We don't have 2.M.m.p tags with 0 patch version in the dhis2-core git repo,
                         // hence we have to use the version "name" from the stable.json as the matching git tag.
                         env.VERSIONS_TO_REBUILD.tokenize(" ").each { version ->
-                            def majorVersion = version.split('\\.')[0].toInteger()
-                            // 2.44 and later run the WAR on embedded Tomcat, earlier versions on a Tomcat base image.
-                            // An empty BASE_IMAGE uses the base image defined in docker/image/pom.xml.
-                            env.IMAGE_PROFILE = majorVersion >= 44 ? "embedded" : "tomcat"
-                            if (majorVersion >= 42) {
-                                env.BASE_IMAGE = ""
-                            } else if (majorVersion == 41) {
-                                env.BASE_IMAGE = "tomcat:9.0-jre17"
-                            } else {
-                                env.BASE_IMAGE = "tomcat:9.0-jre11"
-                            }
-
                             sh """#!/bin/bash
                                 export VERSION_NAME=\$(jq -r '.patchVersions[] | select(.displayName == \"$version\") .name' <<< \$SUPPORTED_VERSIONS_JSON)
                                 export DHIS2_VERSION=\$VERSION_NAME
