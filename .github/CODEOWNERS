@@ -12,6 +12,5 @@ jenkinsfiles/** @dhis2/devops
 
 docker-compose.yml @dhis2/devops
 
-jib.yaml @dhis2/devops
 
 dhis-2/dhis-tracker/** @dhis2/team-tracker-backend
