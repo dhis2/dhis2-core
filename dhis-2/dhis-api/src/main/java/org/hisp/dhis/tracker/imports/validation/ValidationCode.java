@@ -112,6 +112,7 @@ public enum ValidationCode {
   E1091("User: `{0}` has no data write access to Program: `{1}`."),
   E1095("User: `{0}` has no data write access to ProgramStage: `{1}`."),
   E1096("User: `{0}` has no data read access to Program: `{1}`."),
+  E1098("User: `{0}` has no read access to CategoryOption: `{1}`."),
   E1099("User: `{0}` has no write access to CategoryOption: `{1}`."),
   E1100("User: `{0}` lacks 'F_TEI_CASCADE_DELETE' authority to delete TrackedEntity: `{1}`."),
   E1102("User: `{0}` does not have access to the TrackedEntity: `{1}` and Program: `{2}`."),

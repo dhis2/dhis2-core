@@ -198,6 +198,8 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
       errors.add(OWNERSHIP_ACCESS_DENIED);
     }
 
+    errors.addAll(canRead(user, enrollment.getAttributeOptionCombo()));
+
     return errors;
   }
 
@@ -293,6 +295,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     }
 
     errors.addAll(canRead(user, event.getAttributeOptionCombo()));
+    errors.addAll(canRead(user, event.getEnrollment().getAttributeOptionCombo()));
 
     return errors;
   }
@@ -339,6 +342,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     canCreateOrDeleteWithRegistration(errors, user, event, programStage, program);
 
     errors.addAll(canWrite(user, event.getAttributeOptionCombo()));
+    errors.addAll(canRead(user, event.getEnrollment().getAttributeOptionCombo()));
 
     return errors;
   }
@@ -366,6 +370,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
       errors.add(OWNERSHIP_ACCESS_DENIED);
     }
 
+    errors.addAll(canRead(user, event.getEnrollment().getAttributeOptionCombo()));
     errors.addAll(canWrite(user, event.getAttributeOptionCombo()));
 
     return errors;
@@ -387,6 +392,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     canCreateOrDeleteWithRegistration(errors, user, event, programStage, program);
 
     errors.addAll(canWrite(user, event.getAttributeOptionCombo()));
+    errors.addAll(canRead(user, event.getEnrollment().getAttributeOptionCombo()));
 
     return errors;
   }
