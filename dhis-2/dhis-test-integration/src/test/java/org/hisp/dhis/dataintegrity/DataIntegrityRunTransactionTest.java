@@ -46,9 +46,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.AopTestUtils;
 
 /**
- * All checks of one run share the data integrity service's transaction. A check whose SQL fails in
- * PostgreSQL must not abort that transaction for the checks that run after it, nor fail the run.
- * Not {@code @Transactional}, so the service opens its own transaction as it does in production.
+ * Each check of a run has its own transaction. A check whose SQL fails in PostgreSQL must not abort
+ * the transaction of the checks that run after it, nor fail the run. Not {@code @Transactional}, so
+ * the checks run without an outer transaction, as they do in a job.
  */
 class DataIntegrityRunTransactionTest extends PostgresIntegrationTestBase {
 
