@@ -339,7 +339,7 @@ class EventsExportControllerPostgresTest extends DhisControllerIntegrationTest {
     assertEquals(
         "Tracked entity attribute '"
             + programAttribute.getUid()
-            + "' cannot be used to filter, it is not an attribute of any tracked entity type you can read.",
+            + "' cannot be used to filter, it is not an attribute of any tracked entity type or program you can read.",
         GET("/tracker/events?filterAttributes={attribute}:eq:foo", programAttribute.getUid())
             .error(HttpStatus.BAD_REQUEST)
             .getMessage());

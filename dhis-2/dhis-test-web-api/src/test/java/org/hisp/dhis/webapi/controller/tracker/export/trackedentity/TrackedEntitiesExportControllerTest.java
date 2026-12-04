@@ -183,13 +183,37 @@ class TrackedEntitiesExportControllerTest extends DhisControllerConvenienceTest 
   }
 
   @Test
-  void shouldFailWhenFilteringByProgramAttributeWithTrackedEntityType() {
+  void shouldFilterByProgramAttributeWithTrackedEntityTypeWhenUserCanReadProgramData() {
     TrackedEntityAttribute programAttribute = programAttribute(program, ValueType.TEXT);
+    trackedEntityType.getSharing().setPublicAccess("r-r-----");
+    manager.update(trackedEntityType);
+    switchContextToUser(user);
+
+    JsonList<JsonTrackedEntity> trackedEntities =
+        GET(
+                "/tracker/trackedEntities?trackedEntityType={type}&ouMode=CAPTURE&filter={attribute}:eq:foo",
+                trackedEntityType.getUid(),
+                programAttribute.getUid())
+            .content(HttpStatus.OK)
+            .getList("trackedEntities", JsonTrackedEntity.class);
+
+    assertEquals(0, trackedEntities.size());
+  }
+
+  @Test
+  void shouldFailToFilterByProgramAttributeWithTrackedEntityTypeWhenUserCannotReadProgramData() {
+    TrackedEntityAttribute programAttribute = programAttribute(program, ValueType.TEXT);
+    program.getSharing().setPublicAccess(AccessStringHelper.READ);
+    manager.update(program);
+    User noProgramDataAccess = createAndAddUser("noProgramDataAccess", orgUnit);
+    trackedEntityType.getSharing().setPublicAccess("r-r-----");
+    manager.update(trackedEntityType);
+    switchContextToUser(noProgramDataAccess);
 
     assertStartsWith(
         "Tracked entity attribute '" + programAttribute.getUid() + "' cannot be used to filter",
         GET(
-                "/tracker/trackedEntities?trackedEntityType={type}&ouMode=ALL&filter={attribute}:eq:foo",
+                "/tracker/trackedEntities?trackedEntityType={type}&ouMode=CAPTURE&filter={attribute}:eq:foo",
                 trackedEntityType.getUid(),
                 programAttribute.getUid())
             .error(HttpStatus.BAD_REQUEST)
