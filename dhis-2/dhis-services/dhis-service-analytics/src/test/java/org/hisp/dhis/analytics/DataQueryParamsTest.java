@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -48,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -628,6 +629,23 @@ class DataQueryParamsTest extends TestBase {
   }
 
   @Test
+  void testGetAllTypedOrganisationUnitsIncludesEveryOrgUnitFilter() {
+    OrganisationUnit ouC = createOrganisationUnit('C');
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .withOrganisationUnits(List.of(ouA))
+            .addFilter(
+                new BaseDimensionalObject(
+                    ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, List.of(ouB)))
+            .addFilter(
+                new BaseDimensionalObject(
+                    ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, List.of(ouC)))
+            .build();
+
+    assertEquals(List.of(ouA, ouB, ouC), params.getAllTypedOrganisationUnits());
+  }
+
+  @Test
   void testGetDataElements() {
     DataQueryParams params =
         DataQueryParams.newBuilder()
@@ -934,7 +952,8 @@ class DataQueryParamsTest extends TestBase {
     assertEquals(
         1,
         params.getQueryKey().keyComponents.stream()
-            .filter(v -> v.startsWith("timeDateRanges:occurreddateoccurreddateoccurreddate["))
+            .filter(
+                v -> v.startsWith("timeDateRanges:occurreddateenrollmentoccurreddateoccurreddate["))
             .collect(toSet())
             .size());
   }
@@ -969,5 +988,85 @@ class DataQueryParamsTest extends TestBase {
     assertTrue(params.hasDimensionId(caA.getUid()));
     assertFalse(params.hasDimensionId(coA.getUid()));
     assertFalse(params.hasDimensionId("xyzzy"));
+  }
+
+  @Test
+  void testCountDimensionItemPermutationsMatchesGeneratedPermutations() {
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .addDimension(
+                new BaseDimensionalObject(DATA_X_DIM_ID, DimensionType.DATA_X, List.of(inA, inB)))
+            .addDimension(
+                new BaseDimensionalObject(
+                    CATEGORYOPTIONCOMBO_DIM_ID,
+                    DimensionType.CATEGORY_OPTION_COMBO,
+                    List.of(cocA, cocB)))
+            .addDimension(
+                new BaseDimensionalObject(
+                    ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, List.of(ouA, ouB)))
+            .addDimension(
+                new BaseDimensionalObject(
+                    PERIOD_DIM_ID, DimensionType.PERIOD, List.of(peA, peB, peC)))
+            .addDimension(
+                new BaseDimensionalObject(caA.getUid(), DimensionType.CATEGORY, List.of(coA, coB)))
+            .build();
+
+    // dx and co are not permuted: 2 org units x 3 periods x 2 category options
+    assertEquals(12, params.countDimensionItemPermutations());
+    assertEquals(
+        params.getDimensionItemPermutations().size(), params.countDimensionItemPermutations());
+  }
+
+  @Test
+  void testCountDimensionItemPermutationsSaturatesInsteadOfOverflowing() {
+    List<DimensionalItemObject> items = Collections.nCopies(100_000, coA);
+
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .addDimension(new BaseDimensionalObject("dimensionA", DimensionType.CATEGORY, items))
+            .addDimension(new BaseDimensionalObject("dimensionB", DimensionType.CATEGORY, items))
+            .addDimension(new BaseDimensionalObject("dimensionC", DimensionType.CATEGORY, items))
+            .addDimension(new BaseDimensionalObject("dimensionD", DimensionType.CATEGORY, items))
+            .build();
+
+    assertEquals(Long.MAX_VALUE, params.countDimensionItemPermutations());
+  }
+
+  @Test
+  void testGetAllDimensionOrFilterItemsCollectsEveryFilterWithTheKey() {
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .addFilter(
+                new BaseDimensionalObject(
+                    ORGUNIT_DIM_ID,
+                    DimensionType.ORGANISATION_UNIT,
+                    "LEVEL-1",
+                    "Organisation unit",
+                    List.of(ouA)))
+            .addFilter(
+                new BaseDimensionalObject(
+                    ORGUNIT_DIM_ID,
+                    DimensionType.ORGANISATION_UNIT,
+                    "LEVEL-2",
+                    "Organisation unit",
+                    List.of(ouB)))
+            .build();
+
+    assertEquals(List.of(ouA, ouB), params.getAllDimensionOrFilterItems(ORGUNIT_DIM_ID));
+  }
+
+  @Test
+  void testGetAllDimensionOrFilterItemsPrefersTheDimension() {
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .addDimension(
+                new BaseDimensionalObject(
+                    ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, List.of(ouA)))
+            .addFilter(
+                new BaseDimensionalObject(
+                    ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, List.of(ouB)))
+            .build();
+
+    assertEquals(List.of(ouA), params.getAllDimensionOrFilterItems(ORGUNIT_DIM_ID));
   }
 }

@@ -53,6 +53,7 @@ import com.google.common.collect.Lists;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -67,15 +68,12 @@ import org.hisp.dhis.analytics.common.EndpointItem;
 import org.hisp.dhis.analytics.common.ProgramIndicatorSubqueryBuilder;
 import org.hisp.dhis.analytics.event.EventAnalyticsManager;
 import org.hisp.dhis.analytics.event.EventQueryParams;
-import org.hisp.dhis.analytics.event.data.ou.OrgUnitSqlConstants;
 import org.hisp.dhis.analytics.event.data.ou.OrgUnitSqlCoordinator;
 import org.hisp.dhis.analytics.event.data.programindicator.disag.PiDisagInfoInitializer;
 import org.hisp.dhis.analytics.event.data.programindicator.disag.PiDisagQueryGenerator;
-import org.hisp.dhis.analytics.event.data.registrationou.RegistrationOuSqlCoordinator;
 import org.hisp.dhis.analytics.event.data.stage.StageQuerySqlFacade;
 import org.hisp.dhis.analytics.table.AbstractJdbcTableManager;
 import org.hisp.dhis.analytics.table.EventAnalyticsColumnName;
-import org.hisp.dhis.analytics.table.util.ColumnMapper;
 import org.hisp.dhis.analytics.util.sql.SelectBuilder;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalItemObject;
@@ -97,6 +95,7 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.AnalyticsType;
 import org.hisp.dhis.program.ProgramIndicator;
 import org.hisp.dhis.program.ProgramIndicatorService;
+import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.setting.SystemSettingsService;
 import org.hisp.dhis.system.util.ListBuilder;
 import org.postgresql.util.PSQLException;
@@ -138,7 +137,6 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
       DhisConfigurationProvider config,
       AnalyticsSqlBuilder sqlBuilder,
       OrganisationUnitResolver organisationUnitResolver,
-      ColumnMapper columnMapper,
       QueryItemFilterBuilder filterBuilder,
       StageQuerySqlFacade stageQuerySqlFacade,
       DateFieldPeriodBucketColumnResolver dateFieldPeriodBucketColumnResolver,
@@ -154,7 +152,6 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
         settingsService,
         config,
         organisationUnitResolver,
-        columnMapper,
         filterBuilder,
         stageQuerySqlFacade,
         dateFieldPeriodBucketColumnResolver);
@@ -164,7 +161,6 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
         new EventItemSelectColumnResolver(
             sqlBuilder,
             organisationUnitResolver,
-            this::getStageOuValueColumnTableAlias,
             (item, queryParams) -> getColumnAndAlias(item, queryParams, false, false),
             this::handleRowContext);
   }
@@ -278,28 +274,18 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
 
   @Override
   public long getEventCount(EventQueryParams params) {
-    String sql = "select count(1) ";
-
-    sql += getFromClause(params);
-
-    String whereClause = getWhereClause(params);
-    sql += whereClause;
-    sql += getAdditionalQueryItemWhereClause(params, whereClause);
+    String sql = buildAnalyticsCountQuery(params);
 
     long count = 0;
 
     log.debug("Analytics event count SQL: '{}'", sql);
 
-    final String finalSqlValue = sql;
-
     if (params.analyzeOnly()) {
       withExceptionHandling(
-          () -> executionPlanStore.addExecutionPlan(params.getExplainOrderId(), finalSqlValue),
+          () -> executionPlanStore.addExecutionPlan(params.getExplainOrderId(), sql),
           params.isMultipleQueries());
     } else {
-      count =
-          withExceptionHandling(() -> jdbcTemplate.queryForObject(finalSqlValue, Long.class))
-              .orElse(0L);
+      count = withExceptionHandling(() -> jdbcTemplate.queryForObject(sql, Long.class)).orElse(0L);
     }
 
     return count;
@@ -366,7 +352,6 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
   void addFromClause(SelectBuilder sb, EventQueryParams params) {
     sb.from(params.getTableName(), ANALYTICS_TBL_ALIAS);
     OrgUnitSqlCoordinator.addJoinIfNeeded(sb, params, sqlBuilder);
-    RegistrationOuSqlCoordinator.addJoinIfNeeded(sb, params, sqlBuilder);
   }
 
   /**
@@ -477,8 +462,10 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
   @Override
   protected String getFromClause(EventQueryParams params) {
     StringBuilder sql = new StringBuilder(" from ");
+    boolean isFirstOrLast =
+        params.getAggregationTypeFallback().isFirstOrLastPeriodAggregationType();
 
-    if (params.getAggregationTypeFallback().isFirstOrLastPeriodAggregationType()) {
+    if (isFirstOrLast) {
       sql.append(firstOrLastRenderer.render(params));
     } else {
       sql.append(params.getTableName());
@@ -499,11 +486,13 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
           .append(" ");
     }
 
-    resolveDateFieldPeriodBucketJoins(params, ANALYTICS_TBL_ALIAS)
-        .forEach(join -> sql.append(join.toSql()).append(" "));
+    // First/last queries hold a single period, rendered as a literal, so no period bucket is read
+    if (!isFirstOrLast) {
+      resolveDateFieldPeriodBucketJoins(params, ANALYTICS_TBL_ALIAS)
+          .forEach(join -> sql.append(join.toSql()).append(" "));
+    }
 
-    OrgUnitSqlCoordinator.appendLegacyJoin(sql, params, sqlBuilder);
-    sql.append(RegistrationOuSqlCoordinator.joinClause(params, sqlBuilder));
+    sql.append(OrgUnitSqlCoordinator.joinClause(params, sqlBuilder));
 
     return sql.append(joinOrgUnitTables(params, getAnalyticsType())).toString();
   }
@@ -558,7 +547,7 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
                 + orgUnitCol
                 + OPEN_IN
                 + sqlBuilder.singleQuotedCommaDelimited(
-                    getUids(params.getDimensionOrFilterItems(ORGUNIT_DIM_ID)))
+                    getUids(params.getAllDimensionOrFilterItems(ORGUNIT_DIM_ID)))
                 + ") ";
       } else if (params.isOrganisationUnitMode(OrganisationUnitSelectionMode.CHILDREN)) {
         String orgUnitCol = orgUnitField.getOrgUnitWhereCol(getAnalyticsType());
@@ -575,7 +564,7 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
       {
         String sqlSnippet =
             getOrgUnitDescendantsClause(
-                orgUnitField, params.getDimensionOrFilterItems(ORGUNIT_DIM_ID));
+                orgUnitField, params.getAllDimensionOrFilterItems(ORGUNIT_DIM_ID));
 
         if (isNotEmpty(sqlSnippet)) {
           sql += hlp.whereAnd() + " " + sqlSnippet;
@@ -653,14 +642,13 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
     // Program stage
     // ---------------------------------------------------------------------
 
-    if (params.hasProgramStage()) {
-      sql +=
-          hlp.whereAnd()
-              + " "
-              + quoteAlias("ps")
-              + " = '"
-              + params.getProgramStage().getUid()
-              + "' ";
+    Optional<ProgramStage> programStage =
+        params.hasProgramStage()
+            ? Optional.of(params.getProgramStage())
+            : params.getStageOfUnfilteredStageItems();
+
+    if (programStage.isPresent()) {
+      sql += hlp.whereAnd() + " " + quoteAlias("ps") + " = '" + programStage.get().getUid() + "' ";
     }
 
     sql += getOptionFilter(params, hlp);
@@ -737,11 +725,7 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
       sql += hlp.whereAnd() + " completeddate is not null ";
     }
 
-    StringBuilder enrollmentOuSql = new StringBuilder();
-    OrgUnitSqlCoordinator.appendWherePredicateIfNeeded(enrollmentOuSql, hlp, params, sqlBuilder);
-    sql += enrollmentOuSql;
-
-    sql += RegistrationOuSqlCoordinator.wherePredicate(params, hlp, sqlBuilder);
+    sql += OrgUnitSqlCoordinator.wherePredicate(params, hlp, sqlBuilder);
 
     if (params.hasBbox()) {
       sql +=
@@ -795,7 +779,7 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
    */
   private String getOptionFilter(EventQueryParams params, SqlHelper sqlHelper) {
     if (params.hasOption() && params.hasValue()) {
-      DimensionalItemObject dimensionalItemObject = params.getValue();
+      DimensionalItemObject dimensionalItemObject = params.getValue().getDimensionalObject();
       Option option = params.getOption();
 
       return new StringBuilder()
@@ -812,7 +796,11 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
     return EMPTY;
   }
 
-  /** Generates a sub query which provides a filter by organisation descendant level. */
+  /**
+   * Generates a sub query which provides a filter by organisation descendant level. Conditions for
+   * several levels are wrapped in parentheses, so the other {@code and} conditions of the where
+   * clause apply to every level.
+   */
   private String getOrgUnitDescendantsClause(
       OrgUnitField orgUnitField, List<DimensionalItemObject> dimensionOrFilterItems) {
     Map<String, List<OrganisationUnit>> orgUnitsMap =
@@ -825,7 +813,9 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
                             .withSqlBuilder(sqlBuilder)
                             .getOrgUnitLevelCol(unit.getLevel(), getAnalyticsType())));
 
-    return getOuInCondition(orgUnitsMap);
+    String ouInCondition = getOuInCondition(orgUnitsMap);
+
+    return orgUnitsMap.size() > 1 ? "(" + ouInCondition + ") " : ouInCondition;
   }
 
   /**
@@ -888,7 +878,7 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
 
     // Get org unit UIDs from ORGUNIT_DIM_ID
     Set<String> regularOuUids =
-        params.getDimensionOrFilterItems(ORGUNIT_DIM_ID).stream()
+        params.getAllDimensionOrFilterItems(ORGUNIT_DIM_ID).stream()
             .map(DimensionalItemObject::getUid)
             .collect(Collectors.toSet());
 
@@ -922,18 +912,10 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
 
     List<String> columns = new ArrayList<>(getStandardColumns(params));
     addDimensionSelectColumns(columns, params, false, false);
-    OrgUnitSqlCoordinator.addQuerySelectColumns(columns, params, sqlBuilder);
-    columns.addAll(RegistrationOuSqlCoordinator.querySelectColumns(params, sqlBuilder));
+    columns.addAll(OrgUnitSqlCoordinator.querySelectColumns(params, sqlBuilder));
     columns.addAll(eventItemSelectColumnResolver.resolve(params, cteContext));
 
-    columns.forEach(
-        column -> {
-          if (columnIsInFormula(column) || hasColumnPrefix(column, "ax")) {
-            sb.addColumn(column);
-          } else {
-            sb.addColumn(column, "ax");
-          }
-        });
+    addAnalyticsTableColumns(sb, columns);
     // ClickHouse emits item columns (including CTE-backed program indicators) inline in items
     // order via EventItemSelectColumnResolver, so a second CTE pass would duplicate and reorder
     // them relative to the items-ordered grid headers. Other databases keep the existing two-pass
@@ -941,22 +923,6 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
     if (cteContext.hasCteDefinitions() && sqlBuilder.supportsCorrelatedSubquery()) {
       getSelectColumnsWithCTE(params, cteContext).forEach(sb::addColumn);
     }
-  }
-
-  private String getStageOuValueColumnTableAlias(EventQueryParams params) {
-    return params.hasEnrollmentOu()
-        ? OrgUnitSqlConstants.ENROLLMENT_TABLE_ALIAS
-        : ANALYTICS_TBL_ALIAS;
-  }
-
-  /**
-   * Checks if the given column starts with the given prefix.
-   *
-   * @param column the column name.
-   * @return true if the column starts with the given prefix, false otherwise.
-   */
-  private boolean hasColumnPrefix(String column, String prefix) {
-    return column.startsWith(prefix + ".");
   }
 
   @Override

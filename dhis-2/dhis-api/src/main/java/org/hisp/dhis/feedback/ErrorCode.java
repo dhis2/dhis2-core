@@ -49,6 +49,7 @@ public enum ErrorCode {
   E1004("API query cannot be performed"),
   E1005("API query object not found"),
   E1006("API request not permitted for the current user"),
+  E1007("Feature is disabled by configuration, requires `{0} = on` in dhis.conf"),
 
   /* Basic metadata */
   E1100("Data element not found or not accessible: `{0}`"),
@@ -57,7 +58,7 @@ public enum ErrorCode {
   E1103("Category option combo not found or not accessible: `{0}`"),
   E1104("Attribute option combo not found or not accessible: `{0}`"),
   E1105("Data set not found or not accessible: `{0}`"),
-  E1106("There are duplicate translation records for property `{0}` and locale `{1}` on {2} `{3}`"),
+  E1106("There are duplicate translation records for property `{0}` and locale `{1}`"),
   E1107("Object type `{0}` is not translatable"),
   E1108("Could not add item to collection: {0}"),
   E1109("Could not remove item from collection: {0}"),
@@ -93,6 +94,8 @@ public enum ErrorCode {
   E1133("CategoryCombo must be provided for Category option combo {0}"),
   E1134(
       "Only properties [attributeValues, code, ignoreApproval] are updatable for Category option combo"),
+  E1135("Locale `${locale:{0}}` is not configured for usage; available are: ${locales:{1}}"),
+  E1136("Invalid CORS allowlist entry `{0}`: {1}"),
 
   /* Org unit merge */
   E1500("At least one source org unit must be specified"),
@@ -202,6 +205,12 @@ public enum ErrorCode {
   E2046("Error parsing CSV file: {0}"),
   E2047("Data value key combination does not exist: {0}"),
   E2048("Error processing gzipped content: {0}"),
+  E2049("Attribute option combo(s) do not belong to an attribute category combo: `${aoc:{0}}`"),
+  E2050("User is not allowed to read data of the data value: `{0}`, `{1}`, `{2}`"),
+  E2051(
+      "An unpaged data value change log returns at most `{0}` entries to a user who is not a superuser, use paging"),
+  E2052(
+      "Data value change log pages end at entry `{0}` for a user who is not a superuser, use filters to read older entries"),
 
   /* Outlier detection */
   E2200("At least one data element must be specified"),
@@ -271,6 +280,7 @@ public enum ErrorCode {
   E3050("2FA code can not be null or empty"),
   E3051("2FA code was sent to the user's email"),
   E3052("Email 2FA is enabled on user, can not change email. Disable 2FA first"),
+  E3053("User `{0}` is not allowed to replicate a user lacking their dimension constraints"),
 
   /* Metadata Validation */
   E4000("Missing required property `{0}`"),
@@ -292,6 +302,8 @@ public enum ErrorCode {
   E4015("Property `{0}` refers to an object that does not exist, could not find `{1}`"),
   E4016(
       "Object referenced by the `{0}` property is already associated with another object, value: `{1}`"),
+  E4094(
+      "Property `{0}` must refer to an unassigned `{1}` file resource uploaded by the current user, but was given `{2}`"),
   E4017("RenderingType `{0}` is not supported for ValueType `{1}`"),
   E4018("Property `{0}` must be set when property `{1}` is `{2}`"),
   E4019("Failed to parse pattern `{0}` {1}"),
@@ -562,6 +574,10 @@ public enum ErrorCode {
   E7150("No periods found for subexpression query"),
   E7151("Too many combinations of columns or rows."),
   E7152("Periods as filter not supported with Indicator with period offset"),
+  E7153(
+      "Query would compute `{0}` indicator values, more than the max of `{1}`. Remove dimensions or dimension items, or move dimensions to filters"),
+  E7154(
+      "Invalid reference. Analytics tables may be outdated (full export might be required), or the column is invalid. Ask your administrator"),
   /* Analytics outliers */
 
   E7180(
@@ -572,7 +588,6 @@ public enum ErrorCode {
   E7200(Constants.AT_LEAST_ONE_ORGANISATION_UNIT_MUST_BE_SPECIFIED),
   E7201("Dimensions cannot be specified more than once: `{0}`"),
   E7202("Query items cannot be specified more than once: `{0}`"),
-  E7203("Value dimension cannot also be specified as a dimension without a legend set"),
   E7204("Value dimension or aggregate data must be specified when aggregation type is specified"),
   E7205("Start and end date or at least one period must be specified"),
   E7206("Start date is after end date: `{0}`, `{1}`"),
@@ -638,8 +653,6 @@ public enum ErrorCode {
       "Dimension is not supported as a group by in a tracked entity aggregate query: `{0}`. Supported dimensions are the registration organisation unit, tracked entity static fields, tracked entity attributes, and program or program stage scoped organisation units, dates, statuses and data elements"),
   E7259("Dimension `{0}` is not supported for a program without registration"),
   E7260("Dimension `{0}` must specify organisation units in an aggregate query"),
-  E7261(
-      "Dimension `{0}` does not support organisation units at different hierarchy levels in an aggregate query"),
   E7262("Sorting by `{0}` requires the `{1}` dimension"),
   E7263(
       "Dimensions `{0}` and `{1}` are reported under the same name `{2}` in a tracked entity aggregate query. Request one offset of a program stage dimension at a time"),
@@ -649,6 +662,12 @@ public enum ErrorCode {
       "Value `{0}` must be a data element prefixed with a program stage that contains it, or an attribute of the program without a stage prefix"),
   E7267(
       "Aggregation type `{0}` is not supported by enrollment aggregate queries, specify `aggregationType` as one of COUNT, SUM, AVERAGE, MIN, MAX, STDDEV or VARIANCE"),
+  E7268("Category `{0}` is not part of the category combination of program `{1}`"),
+  E7269("Category option group set `{0}` is not supported in enrollment analytics"),
+  E7270(
+      "Date range `{0}` is not supported as a dimension in aggregate queries, use it as a filter instead"),
+  E7271(
+      "Stage date dimension `{0}` combines a date range with other items, a date range must be the only item of a stage date dimension in aggregate queries"),
 
   /* Org unit analytics */
   E7300(Constants.AT_LEAST_ONE_ORGANISATION_UNIT_MUST_BE_SPECIFIED),
@@ -731,6 +750,7 @@ public enum ErrorCode {
       "Untimely data entry (already approved) for attribute option combo ${combo:{0}}, org unit ${unit:{1}} and periods: `${periods:{2}}`"),
   E8034("Data set deletion scope ID refers to a non-existing object: `${id:{0}}`"),
   E8035("Data set deletion scope ID is not a valid UID: `${id:{0}}`"),
+  E8036("Data value import error: ${error:{0}}"),
   // value level decoding and input issues
   E8100("Value #${index:{0}} period not defined in group or value: `${dv:{1}}`"),
   E8101("Value #${index:{0}} data set is required to decode category options: `${options:{1}}`"),

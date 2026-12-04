@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -57,6 +57,7 @@ import static org.hisp.dhis.common.ValueType.TEXT;
 import static org.hisp.dhis.period.PeriodType.getPeriodTypeByName;
 import static org.hisp.dhis.program.AnalyticsType.ENROLLMENT;
 import static org.hisp.dhis.program.AnalyticsType.EVENT;
+import static org.hisp.dhis.tracker.test.TrackedEntityAttributeValueUtils.saveTrackedEntityAttributeValue;
 import static org.hisp.dhis.tracker.test.TrackerTestBase.createEnrollment;
 import static org.hisp.dhis.tracker.test.TrackerTestBase.createEvent;
 import static org.hisp.dhis.tracker.test.TrackerTestBase.createTrackedEntity;
@@ -109,6 +110,8 @@ import org.hisp.dhis.option.OptionService;
 import org.hisp.dhis.option.OptionSet;
 import org.hisp.dhis.option.OptionStore;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
+import org.hisp.dhis.organisationunit.OrganisationUnitGroup;
+import org.hisp.dhis.organisationunit.OrganisationUnitGroupSet;
 import org.hisp.dhis.organisationunit.OrganisationUnitLevel;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.period.PeriodDimension;
@@ -132,7 +135,6 @@ import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.model.TrackedEntityAttributeValue;
 import org.hisp.dhis.tracker.model.TrackerEvent;
-import org.hisp.dhis.tracker.trackedentityattributevalue.TrackedEntityAttributeValueService;
 import org.hisp.dhis.user.User;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -172,8 +174,6 @@ class EventAnalyticsServiceTest extends PostgresIntegrationTestBase {
   @Autowired private OptionService optionService;
 
   @Autowired private AnalyticsTableGenerator analyticsTableGenerator;
-
-  @Autowired private TrackedEntityAttributeValueService attributeValueService;
 
   @Autowired private IdentifiableObjectManager manager;
 
@@ -318,6 +318,17 @@ class EventAnalyticsServiceTest extends PostgresIntegrationTestBase {
     manager.save(ou1);
     manager.save(ou2);
     manager.save(ou3);
+
+    // Organisation Unit Group Set as data dimension, with a mixed-case UID so that its column in
+    // the analytics tables (including the ownership table) must be quoted
+    OrganisationUnitGroup ougA = createOrganisationUnitGroup('A');
+    ougA.addOrganisationUnit(ouB);
+    manager.save(ougA);
+    OrganisationUnitGroupSet ougsA = createOrganisationUnitGroupSet('A');
+    ougsA.setUid("ouGroupSetA");
+    ougsA.setDataDimension(true);
+    ougsA.addOrganisationUnitGroup(ougA);
+    manager.save(ougsA);
 
     // Category Options
     coA = createCategoryOption('A');
@@ -503,7 +514,7 @@ class EventAnalyticsServiceTest extends PostgresIntegrationTestBase {
     // Tracked Entity Attribute Values
     TrackedEntityAttributeValue atv = createTrackedEntityAttributeValue('A', teiA, atU);
     atv.setValue(ouF.getUid());
-    attributeValueService.addTrackedEntityAttributeValue(atv);
+    saveTrackedEntityAttributeValue(entityManager, atv);
 
     // Enrollments (Enrollments)
     Enrollment enrollmentA = createEnrollment(programA, teiA, ouE);
@@ -662,7 +673,7 @@ class EventAnalyticsServiceTest extends PostgresIntegrationTestBase {
   }
 
   @BeforeEach
-  public void beforeEach() {
+  void beforeEach() {
     injectAdminIntoSecurityContext();
   }
 
@@ -676,7 +687,7 @@ class EventAnalyticsServiceTest extends PostgresIntegrationTestBase {
   }
 
   @AfterAll
-  public void tearDown() {
+  void tearDown() {
     cleanPeriodTypes();
 
     for (AnalyticsTableService service : analyticsTableServices) {
@@ -1652,6 +1663,7 @@ class EventAnalyticsServiceTest extends PostgresIntegrationTestBase {
         new BaseDimensionalObject(ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, getList(ouA));
 
     return getBaseEventQueryParamsBuilder()
+        .withEndpointItem(RequestTypeAware.EndpointItem.ENROLLMENT)
         .withProgram(programA)
         .addItem(new QueryItem(atU, null, atU.getValueType(), atU.getAggregationType(), null))
         .addDimension(orgUnitDimension)

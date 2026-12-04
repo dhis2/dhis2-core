@@ -44,6 +44,8 @@ import org.apache.commons.beanutils.PropertyUtils;
 import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.cache.CacheProvider;
 import org.hisp.dhis.cache.NoOpCache;
+import org.hisp.dhis.i18n.I18nFormat;
+import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.node.Node;
 import org.hisp.dhis.node.types.CollectionNode;
 import org.hisp.dhis.schema.Property;
@@ -73,12 +75,15 @@ class DefaultFieldFilterServiceTest {
 
   @Mock private UserService userService;
 
+  @Mock private I18nManager i18nManager;
+
   private DefaultFieldFilterService service;
 
   @BeforeEach
   void setUp() throws Exception {
     CacheProvider cacheProvider = mock(CacheProvider.class);
     when(cacheProvider.createPropertyTransformerCache()).thenReturn(new NoOpCache<>());
+    when(i18nManager.getI18nFormat()).thenReturn(new I18nFormat());
     service =
         new DefaultFieldFilterService(
             fieldParser,
@@ -87,6 +92,7 @@ class DefaultFieldFilterServiceTest {
             cacheProvider,
             userGroupService,
             userService,
+            i18nManager,
             new HashSet<>());
   }
 
