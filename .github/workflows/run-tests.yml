@@ -40,6 +40,10 @@ jobs:
           distribution: temurin
       # Restore only. One job per cache role saves the cache, on push and schedule runs.
       # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - name: Restore Maven repository
         id: maven-cache
         uses: actions/cache/restore@v6
@@ -48,10 +52,10 @@ jobs:
             /home/runner/.m2/repository
             !/home/runner/.m2/repository/org/hisp/dhis/dhis
             !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
-          key: maven-test-${{ hashFiles('**/pom.xml') }}
+          key: maven-${{ steps.cache-month.outputs.month }}-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
-            maven-test-
-            maven-
+            maven-${{ steps.cache-month.outputs.month }}-test-
+            maven-${{ steps.cache-month.outputs.month }}-
       - name: Run unit tests
         run: mvn clean test --threads 2C --batch-mode --no-transfer-progress --update-snapshots --file ./dhis-2/pom.xml --activate-profiles unit-test
         timeout-minutes: 30
@@ -95,6 +99,10 @@ jobs:
           distribution: temurin
       # Restore only. One job per cache role saves the cache, on push and schedule runs.
       # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - name: Restore Maven repository
         id: maven-cache
         uses: actions/cache/restore@v6
@@ -103,10 +111,10 @@ jobs:
             /home/runner/.m2/repository
             !/home/runner/.m2/repository/org/hisp/dhis/dhis
             !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
-          key: maven-test-${{ hashFiles('**/pom.xml') }}
+          key: maven-${{ steps.cache-month.outputs.month }}-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
-            maven-test-
-            maven-
+            maven-${{ steps.cache-month.outputs.month }}-test-
+            maven-${{ steps.cache-month.outputs.month }}-
       - name: Run dependency analysis
         run: mvn dependency:analyze --threads 2C --batch-mode --no-transfer-progress --update-snapshots --file ./dhis-2/pom.xml
         timeout-minutes: 10
@@ -143,6 +151,10 @@ jobs:
           distribution: temurin
       # Restore only. One job per cache role saves the cache, on push and schedule runs.
       # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - name: Restore Maven repository
         id: maven-cache
         uses: actions/cache/restore@v6
@@ -151,10 +163,10 @@ jobs:
             /home/runner/.m2/repository
             !/home/runner/.m2/repository/org/hisp/dhis/dhis
             !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
-          key: maven-test-${{ hashFiles('**/pom.xml') }}
+          key: maven-${{ steps.cache-month.outputs.month }}-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
-            maven-test-
-            maven-
+            maven-${{ steps.cache-month.outputs.month }}-test-
+            maven-${{ steps.cache-month.outputs.month }}-
       - name: Compute shard test includes
         env:
           SHARD_INDEX: ${{ matrix.shard }}
@@ -248,6 +260,10 @@ jobs:
           distribution: temurin
       # Restore only. One job per cache role saves the cache, on push and schedule runs.
       # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - name: Restore Maven repository
         id: maven-cache
         uses: actions/cache/restore@v6
@@ -256,10 +272,10 @@ jobs:
             /home/runner/.m2/repository
             !/home/runner/.m2/repository/org/hisp/dhis/dhis
             !/home/runner/.m2/repository/org/hisp/dhis/dhis-*
-          key: maven-test-${{ hashFiles('**/pom.xml') }}
+          key: maven-${{ steps.cache-month.outputs.month }}-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: |
-            maven-test-
-            maven-
+            maven-${{ steps.cache-month.outputs.month }}-test-
+            maven-${{ steps.cache-month.outputs.month }}-
       - name: Run integration h2 tests
         run: mvn clean test --threads 2C --batch-mode --no-transfer-progress --update-snapshots --file ./dhis-2/pom.xml --activate-profiles integration-h2-test
         timeout-minutes: 30
