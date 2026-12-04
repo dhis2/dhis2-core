@@ -149,7 +149,7 @@ public abstract class BaseAnalyticalObject extends BaseNameableObject implements
 
   protected Double rangeAxisMinValue;
 
-  /** Number of axis steps. */
+  /** Number of axis steps */
   protected Integer rangeAxisSteps; // Minimum 1
 
   /** Number of axis decimals. */
