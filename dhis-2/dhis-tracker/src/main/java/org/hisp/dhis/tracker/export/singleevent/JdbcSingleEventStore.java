@@ -34,6 +34,8 @@ import static org.hisp.dhis.common.IdentifiableObjectUtils.getIdentifiers;
 import static org.hisp.dhis.system.util.SqlUtils.lower;
 import static org.hisp.dhis.system.util.SqlUtils.quote;
 import static org.hisp.dhis.tracker.export.FilterJdbcPredicate.addPredicates;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.READABLE_AOCS;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.readableCondition;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildAccessLevelClauseForSingleEvents;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOrgUnitModeClause;
 
@@ -340,7 +342,7 @@ class JdbcSingleEventStore {
     if (readable.isUnrestricted()) {
       return true;
     }
-    sqlParams.addValue("readableAocs", readable.ids());
+    sqlParams.addValue(READABLE_AOCS, readable.ids());
     return !readable.isNone();
   }
 
@@ -738,10 +740,8 @@ left join dataelement de on de.uid = eventdatavalue.dataelement_uid
           .append(" ev.attributeoptioncomboid = ")
           .append(":attributeoptioncomboid ");
     }
-    if (sqlParams.hasValue("readableAocs")) {
-      sql.append(hlp.whereAnd())
-          .append(
-              " exists (select 1 from unnest(cast(:readableAocs as bigint[])) a(id) where a.id = ev.attributeoptioncomboid) ");
+    if (sqlParams.hasValue(READABLE_AOCS)) {
+      sql.append(hlp.whereAnd()).append(readableCondition("ev.attributeoptioncomboid"));
     }
   }
 

@@ -33,6 +33,8 @@ import static java.util.Map.entry;
 import static org.hisp.dhis.common.IdentifiableObjectUtils.getIdentifiers;
 import static org.hisp.dhis.system.util.SqlUtils.quote;
 import static org.hisp.dhis.tracker.export.FilterJdbcPredicate.addPredicates;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.READABLE_AOCS;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.readableCondition;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOrgUnitModeClause;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOwnershipClause;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
@@ -684,7 +686,7 @@ class JdbcTrackedEntityStore {
    */
   private void addEnrollmentAttributeOptionComboCondition(
       StringBuilder sql, MapSqlParameterSource sqlParameters) {
-    if (!sqlParameters.hasValue("readableAocs")) {
+    if (!sqlParameters.hasValue(READABLE_AOCS)) {
       // on the export template, so the lookup is bounded by the export deadline
       DataReadableAocs readable =
           accessControlStore.getDataReadableAttributeOptionCombos(
@@ -692,12 +694,9 @@ class JdbcTrackedEntityStore {
       if (readable.isUnrestricted()) {
         return;
       }
-      sqlParameters.addValue("readableAocs", readable.ids());
+      sqlParameters.addValue(READABLE_AOCS, readable.ids());
     }
-    sql.append(
-            " and exists (select 1 from unnest(cast(:readableAocs as bigint[])) a(id) where a.id = ")
-        .append(ENROLLMENT_ALIAS)
-        .append(".attributeoptioncomboid)");
+    sql.append(" and ").append(readableCondition(ENROLLMENT_ALIAS + ".attributeoptioncomboid"));
   }
 
   /**

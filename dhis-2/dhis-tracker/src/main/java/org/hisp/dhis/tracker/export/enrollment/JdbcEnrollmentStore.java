@@ -30,6 +30,8 @@
 package org.hisp.dhis.tracker.export.enrollment;
 
 import static org.hisp.dhis.common.IdentifiableObjectUtils.getIdentifiers;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.READABLE_AOCS;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.readableCondition;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOrgUnitModeClause;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOwnershipClause;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
@@ -286,7 +288,7 @@ class JdbcEnrollmentStore {
     if (readable.isUnrestricted()) {
       return true;
     }
-    sqlParams.addValue("readableAocs", readable.ids());
+    sqlParams.addValue(READABLE_AOCS, readable.ids());
     return !readable.isNone();
   }
 
@@ -449,10 +451,8 @@ class JdbcEnrollmentStore {
           .append(":attributeoptioncomboid")
           .append(" ");
     }
-    if (sqlParams.hasValue("readableAocs")) {
-      sql.append(hlp.whereAnd())
-          .append(
-              " exists (select 1 from unnest(cast(:readableAocs as bigint[])) a(id) where a.id = e.attributeoptioncomboid) ");
+    if (sqlParams.hasValue(READABLE_AOCS)) {
+      sql.append(hlp.whereAnd()).append(readableCondition("e.attributeoptioncomboid"));
     }
   }
 

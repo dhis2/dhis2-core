@@ -48,6 +48,9 @@ public class JdbcAttributeOptionComboUid {
   /** The order field for the AOC UID, selected as {@code coc_uid}. */
   public static final String ORDER_BY_UID = "attributeOptionCombo.uid";
 
+  /** The SQL parameter for the ids of the AOCs the user may read data of. */
+  public static final String READABLE_AOCS = "readableAocs";
+
   private JdbcAttributeOptionComboUid() {
     throw new IllegalStateException("Utility class");
   }
@@ -67,6 +70,16 @@ public class JdbcAttributeOptionComboUid {
   public static String uidSubquery(@Nonnull String aocColumn) {
     return "(select coc.uid from categoryoptioncombo coc where coc.categoryoptioncomboid = %s)"
         .formatted(aocColumn);
+  }
+
+  /**
+   * @param aocColumn qualified AOC id column, e.g. {@code ev.attributeoptioncomboid}
+   * @return a condition that is true when the AOC is one of the {@link #READABLE_AOCS}
+   */
+  @Nonnull
+  public static String readableCondition(@Nonnull String aocColumn) {
+    return "exists (select 1 from unnest(cast(:%s as bigint[])) a(id) where a.id = %s)"
+        .formatted(READABLE_AOCS, aocColumn);
   }
 
   /**

@@ -29,6 +29,8 @@
  */
 package org.hisp.dhis.tracker.export.trackedentity.aggregates;
 
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.READABLE_AOCS;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.readableCondition;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
 
 import com.google.common.collect.ArrayListMultimap;
@@ -120,8 +122,8 @@ class TrackedEntityStore {
       exists (select 1 from enrollment e
               where e.trackedentityid = teop.trackedentityid
                 and e.programid = teop.programid
-                and exists (select 1 from unnest(cast(:readableAocs as bigint[])) a(id)
-                            where a.id = e.attributeoptioncomboid))""";
+                and %s)"""
+          .formatted(readableCondition("e.attributeoptioncomboid"));
 
   @Qualifier(TrackerExportTimeoutConfig.TRACKER_EXPORT_JDBC_TEMPLATE)
   private final NamedParameterJdbcTemplate jdbcTemplate;
@@ -164,20 +166,24 @@ class TrackedEntityStore {
 
     MapSqlParameterSource params =
         new MapSqlParameterSource().addValue("ids", ids).addValue("programIds", programIds);
-    String sql = GET_PROGRAM_OWNERS;
+    StringBuilder sql = new StringBuilder(GET_PROGRAM_OWNERS);
     UserDetails user = getCurrentUserDetails();
     // on the export template, so the lookup is bounded by the export deadline
     DataReadableAocs readable =
         accessControlStore.getDataReadableAttributeOptionCombos(jdbcTemplate, user, null);
     if (readable.isNone()) {
-      sql += " and " + NO_ENROLLMENT;
+      sql.append(" and ").append(NO_ENROLLMENT);
     } else if (!readable.isUnrestricted()) {
-      sql += " and (" + NO_ENROLLMENT + " or " + READABLE_ENROLLMENT + ")";
-      params.addValue("readableAocs", readable.ids());
+      sql.append(" and (")
+          .append(NO_ENROLLMENT)
+          .append(" or ")
+          .append(READABLE_ENROLLMENT)
+          .append(")");
+      params.addValue(READABLE_AOCS, readable.ids());
     }
 
     jdbcTemplate.query(
-        sql,
+        sql.toString(),
         params,
         (RowCallbackHandler) rs -> programOwners.put(rs.getLong("te_id"), mapProgramOwner(rs)));
     return programOwners;

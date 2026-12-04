@@ -111,31 +111,31 @@ class TrackerExportAocAccessQueryTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void trackerEventsAsSuperuser() throws Exception {
+  void shouldResolveAocAccessUpFrontWhenExportingTrackerEventsAsSuperuser() throws Exception {
     injectAdminIntoSecurityContext();
     assertAocAccessResolvedUpFront("from trackerevent ev", this::findTrackerEvents);
   }
 
   @Test
-  void trackerEventsAsNonSuperuser() throws Exception {
+  void shouldResolveAocAccessUpFrontWhenExportingTrackerEventsAsNonSuperuser() throws Exception {
     injectSecurityContextUser(userService.getUser(NON_SUPERUSER));
     assertAocAccessResolvedUpFront("from trackerevent ev", this::findTrackerEvents);
   }
 
   @Test
-  void singleEventsAsSuperuser() throws Exception {
+  void shouldResolveAocAccessUpFrontWhenExportingSingleEventsAsSuperuser() throws Exception {
     injectAdminIntoSecurityContext();
     assertAocAccessResolvedUpFront("from singleevent ev", this::findSingleEvents);
   }
 
   @Test
-  void singleEventsAsNonSuperuser() throws Exception {
+  void shouldResolveAocAccessUpFrontWhenExportingSingleEventsAsNonSuperuser() throws Exception {
     injectSecurityContextUser(userService.getUser(NON_SUPERUSER));
     assertAocAccessResolvedUpFront("from singleevent ev", this::findSingleEvents);
   }
 
   @Test
-  void enrollmentsAsNonSuperuser() throws Exception {
+  void shouldResolveAocAccessUpFrontWhenExportingEnrollmentsAsNonSuperuser() throws Exception {
     injectSecurityContextUser(userService.getUser(NON_SUPERUSER));
     assertAocAccessResolvedUpFront("from enrollment e", this::findEnrollments);
   }

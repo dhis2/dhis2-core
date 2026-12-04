@@ -88,7 +88,7 @@ class TrackerEventAocLookupDeadlineTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void shouldRunTheAocLookupWithoutADeadline() {
+  void shouldRunTheAocLookupWhenNoDeadlineIsSet() {
     injectSecurityContextUser(userService.getUser(NON_SUPERUSER));
     QueryCountDataSourceProxy.clearCapturedSql();
 

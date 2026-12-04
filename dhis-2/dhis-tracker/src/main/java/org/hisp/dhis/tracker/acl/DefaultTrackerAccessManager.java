@@ -567,9 +567,12 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
 
   /**
    * The user may read data of an AOC when {@link AclService#canDataRead} allows it for the combo as
-   * a whole, the same rule as the AOC lookup that tracker exports filter on: the default AOC is
-   * always readable, any other only when the user may read data of every one of its options.
-   * Checking each option on its own would differ from that rule.
+   * a whole: the default AOC is always readable, any other only when the user may read data of
+   * every one of its options. Checking each option on its own would differ from that rule.
+   *
+   * <p>The AOC lookup that tracker exports filter on accepts data read sharing only, while {@link
+   * AclService#canDataRead} also accepts data write. For an AOC whose options grant only data
+   * write, this check passes and the exports leave the data out (DHIS2-22480).
    *
    * <p>The error names the options the user may not read data of, or, when each option on its own
    * may be read, every option of the AOC.
