@@ -30,12 +30,17 @@ package org.hisp.dhis.tracker.export;
 import static org.hisp.dhis.common.OrganisationUnitSelectionMode.ALL;
 import static org.hisp.dhis.common.OrganisationUnitSelectionMode.CAPTURE;
 import static org.hisp.dhis.program.ProgramType.WITHOUT_REGISTRATION;
+import static org.hisp.dhis.tracker.export.OperationsParamsValidator.validateAttributeIsAllowed;
 import static org.hisp.dhis.tracker.export.OperationsParamsValidator.validateOrgUnitMode;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
 
 import com.google.common.collect.Sets;
+import java.util.List;
 import java.util.Set;
+import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.OrganisationUnitSelectionMode;
 import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.feedback.ForbiddenException;
@@ -43,10 +48,13 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramService;
+import org.hisp.dhis.program.ProgramTrackedEntityAttribute;
 import org.hisp.dhis.security.acl.AclService;
 import org.hisp.dhis.trackedentity.TrackedEntity;
+import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityService;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
+import org.hisp.dhis.trackedentity.TrackedEntityTypeAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityTypeService;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserRole;
@@ -393,5 +401,196 @@ class OperationsParamsValidatorTest {
     OrganisationUnit orgUnit = new OrganisationUnit(name);
     orgUnit.setUid(uid);
     return orgUnit;
+  }
+
+  @Test
+  void shouldAllowProgramAndItsTrackedEntityTypeAttributesWhenProgramIsGiven() {
+    TrackedEntityAttribute tetAttribute = attribute();
+    TrackedEntityAttribute programAttribute = attribute();
+    TrackedEntityType tet = trackedEntityType(tetAttribute);
+    Program requestedProgram = program(tet, programAttribute);
+    TrackedEntityAttribute otherTetAttribute = attribute();
+    TrackedEntityType otherTet = trackedEntityType(otherTetAttribute);
+    List<TrackedEntityType> readable = List.of(tet, otherTet);
+
+    assertDoesNotThrow(
+        () ->
+            validateAttributeIsAllowed(
+                tetAttribute, "filter", requestedProgram, otherTet, readable, List.of()));
+    assertDoesNotThrow(
+        () ->
+            validateAttributeIsAllowed(
+                programAttribute, "filter", requestedProgram, otherTet, readable, List.of()));
+    Exception exception =
+        assertThrows(
+            BadRequestException.class,
+            () ->
+                validateAttributeIsAllowed(
+                    otherTetAttribute,
+                    "order by",
+                    requestedProgram,
+                    otherTet,
+                    readable,
+                    List.of()));
+    assertEquals(
+        "Tracked entity attribute '"
+            + otherTetAttribute.getUid()
+            + "' cannot be used to order by, it is not an attribute of program '"
+            + requestedProgram.getUid()
+            + "' or its tracked entity type.",
+        exception.getMessage());
+  }
+
+  @Test
+  void shouldAllowOnlyTrackedEntityTypeAttributesWhenTrackedEntityTypeIsGiven() {
+    TrackedEntityAttribute tetAttribute = attribute();
+    TrackedEntityType tet = trackedEntityType(tetAttribute);
+    TrackedEntityAttribute otherTetAttribute = attribute();
+    List<TrackedEntityType> readable = List.of(tet, trackedEntityType(otherTetAttribute));
+
+    assertDoesNotThrow(
+        () -> validateAttributeIsAllowed(tetAttribute, "filter", null, tet, readable, List.of()));
+    Exception exception =
+        assertThrows(
+            BadRequestException.class,
+            () ->
+                validateAttributeIsAllowed(
+                    otherTetAttribute, "filter", null, tet, readable, List.of()));
+    assertEquals(
+        "Tracked entity attribute '"
+            + otherTetAttribute.getUid()
+            + "' cannot be used to filter, it is not an attribute of tracked entity type '"
+            + tet.getUid()
+            + "'.",
+        exception.getMessage());
+  }
+
+  @Test
+  void shouldAllowReadableTrackedEntityTypesAttributesWhenNeitherProgramNorTypeIsGiven() {
+    TrackedEntityAttribute attribute1 = attribute();
+    TrackedEntityAttribute attribute2 = attribute();
+    TrackedEntityAttribute notReadable = attribute();
+    List<TrackedEntityType> readable =
+        List.of(trackedEntityType(attribute1), trackedEntityType(attribute2));
+
+    assertDoesNotThrow(
+        () -> validateAttributeIsAllowed(attribute1, "filter", null, null, readable, List.of()));
+    assertDoesNotThrow(
+        () -> validateAttributeIsAllowed(attribute2, "filter", null, null, readable, List.of()));
+    Exception exception =
+        assertThrows(
+            BadRequestException.class,
+            () ->
+                validateAttributeIsAllowed(notReadable, "filter", null, null, readable, List.of()));
+    assertEquals(
+        "Tracked entity attribute '"
+            + notReadable.getUid()
+            + "' cannot be used to filter, it is not an attribute of any tracked entity type or program you can read.",
+        exception.getMessage());
+  }
+
+  @Test
+  void shouldAllowReadableProgramAttributesOfTheTrackedEntityTypeWhenTrackedEntityTypeIsGiven() {
+    TrackedEntityType tet = trackedEntityType(attribute());
+    TrackedEntityAttribute programAttribute = attribute();
+    TrackedEntityType otherTet = trackedEntityType(attribute());
+    TrackedEntityAttribute otherTetProgramAttribute = attribute();
+    List<TrackedEntityType> readableTypes = List.of(tet, otherTet);
+    List<Program> readablePrograms =
+        List.of(program(tet, programAttribute), program(otherTet, otherTetProgramAttribute));
+
+    assertDoesNotThrow(
+        () ->
+            validateAttributeIsAllowed(
+                programAttribute, "filter", null, tet, readableTypes, readablePrograms));
+    Exception exception =
+        assertThrows(
+            BadRequestException.class,
+            () ->
+                validateAttributeIsAllowed(
+                    otherTetProgramAttribute,
+                    "filter",
+                    null,
+                    tet,
+                    readableTypes,
+                    readablePrograms));
+    assertEquals(
+        "Tracked entity attribute '"
+            + otherTetProgramAttribute.getUid()
+            + "' cannot be used to filter, it is not an attribute of tracked entity type '"
+            + tet.getUid()
+            + "'.",
+        exception.getMessage());
+  }
+
+  @Test
+  void shouldAllowReadableProgramAttributesWhenNeitherProgramNorTypeIsGiven() {
+    TrackedEntityType tet = trackedEntityType(attribute());
+    TrackedEntityAttribute programAttribute = attribute();
+    TrackedEntityAttribute notReadable = attribute();
+    List<TrackedEntityType> readableTypes = List.of(tet);
+    List<Program> readablePrograms = List.of(program(tet, programAttribute));
+
+    assertDoesNotThrow(
+        () ->
+            validateAttributeIsAllowed(
+                programAttribute, "order by", null, null, readableTypes, readablePrograms));
+    Exception exception =
+        assertThrows(
+            BadRequestException.class,
+            () ->
+                validateAttributeIsAllowed(
+                    notReadable, "order by", null, null, readableTypes, readablePrograms));
+    assertEquals(
+        "Tracked entity attribute '"
+            + notReadable.getUid()
+            + "' cannot be used to order by, it is not an attribute of any tracked entity type or program you can read.",
+        exception.getMessage());
+  }
+
+  @Test
+  void shouldAllowOnlyProgramAttributesWhenProgramHasNoTrackedEntityType() {
+    TrackedEntityAttribute programAttribute = attribute();
+    TrackedEntityAttribute otherAttribute = attribute();
+    Program eventProgram = program(null, programAttribute);
+    eventProgram.setUid(CodeGenerator.generateUid());
+
+    assertDoesNotThrow(
+        () ->
+            validateAttributeIsAllowed(
+                programAttribute, "filter", eventProgram, null, List.of(), List.of()));
+    Exception exception =
+        assertThrows(
+            BadRequestException.class,
+            () ->
+                validateAttributeIsAllowed(
+                    otherAttribute, "filter", eventProgram, null, List.of(), List.of()));
+    assertEquals(
+        "Tracked entity attribute '"
+            + otherAttribute.getUid()
+            + "' cannot be used to filter, it is not an attribute of program '"
+            + eventProgram.getUid()
+            + "' or its tracked entity type.",
+        exception.getMessage());
+  }
+
+  private static TrackedEntityAttribute attribute() {
+    TrackedEntityAttribute attribute = new TrackedEntityAttribute();
+    attribute.setUid(CodeGenerator.generateUid());
+    return attribute;
+  }
+
+  private static TrackedEntityType trackedEntityType(TrackedEntityAttribute attribute) {
+    TrackedEntityType type = new TrackedEntityType();
+    type.setUid(CodeGenerator.generateUid());
+    type.setTrackedEntityTypeAttributes(List.of(new TrackedEntityTypeAttribute(type, attribute)));
+    return type;
+  }
+
+  private static Program program(TrackedEntityType type, TrackedEntityAttribute attribute) {
+    Program p = new Program();
+    p.setTrackedEntityType(type);
+    p.setProgramAttributes(List.of(new ProgramTrackedEntityAttribute(p, attribute)));
+    return p;
   }
 }
