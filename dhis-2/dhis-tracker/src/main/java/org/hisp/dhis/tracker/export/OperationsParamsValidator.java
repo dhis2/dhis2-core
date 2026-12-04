@@ -336,7 +336,7 @@ public class OperationsParamsValidator {
             .noneMatch(t -> hasAttribute(t.getTrackedEntityAttributes(), tea))
         && readablePrograms.stream()
             .noneMatch(p -> hasAttribute(p.getTrackedEntityAttributes(), tea))) {
-      throw attributeNotAllowed(tea, usage, "any tracked entity type you can read");
+      throw attributeNotAllowed(tea, usage, "any tracked entity type or program you can read");
     }
   }
 
