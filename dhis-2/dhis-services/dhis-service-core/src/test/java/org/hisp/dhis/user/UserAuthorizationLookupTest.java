@@ -41,6 +41,8 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.attribute.AttributeService;
@@ -59,6 +61,9 @@ import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.session.SessionRegistryImpl;
@@ -155,6 +160,8 @@ class UserAuthorizationLookupTest {
         Set.of(orgUnit("OrgUnitIns1", null), orgUnit("OrgUnitUnk1", null)));
     when(settingsProvider.getCurrentSettings()).thenReturn(settings);
     when(currentUser.getUserOrgUnitIds()).thenReturn(Set.of("OrgUnitRoot"));
+    when(currentUser.getUserDataOrgUnitIds()).thenReturn(Set.of("OrgUnitRoot"));
+    when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(Set.of("OrgUnitRoot"));
     when(organisationUnitService.getOrganisationUnitsByUid(
             Set.of("OrgUnitIns1", "OrgUnitOut1", "OrgUnitUnk1")))
         .thenReturn(List.of(inside, outside));
@@ -171,6 +178,263 @@ class UserAuthorizationLookupTest {
     assertTrue(orgUnitErrors.get(1).contains("OrgUnitUnk1"), orgUnitErrors::toString);
     verify(organisationUnitService).getOrganisationUnitsByUid(any());
     verifyNoMoreInteractions(organisationUnitService);
+  }
+
+  // -------------------------------------------------------------------------
+  // Organisation unit scopes and data capture unit [DHIS2-19071]
+  // -------------------------------------------------------------------------
+
+  private static final OrganisationUnit ROOT = orgUnit("OrgUnitRoot", "/OrgUnitRoot");
+
+  private static final OrganisationUnit BO = orgUnit("OrgUnitBo01", "/OrgUnitRoot/OrgUnitBo01");
+
+  private static final OrganisationUnit BADJIA =
+      orgUnit("OrgUnitBadj", "/OrgUnitRoot/OrgUnitBo01/OrgUnitBadj");
+
+  private static final OrganisationUnit KENEMA = orgUnit("OrgUnitKene", "/OrgUnitRoot/OrgUnitKene");
+
+  /** A scope of the user inside the same scope of the admin but outside its capture is fine. */
+  @ParameterizedTest
+  @EnumSource(names = {"DATA_VIEW_ORG_UNITS", "TEI_SEARCH_ORG_UNITS"})
+  void scopeInsideSameAdminScopeButOutsideAdminCaptureIsAccepted(UserOrgUnitProperty scope) {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(ROOT));
+    User user = user(Set.of(BADJIA), Set.of(), Set.of());
+    scopeOf(user, scope).add(ROOT);
+
+    assertEquals(List.of(), errors(validate(user), ErrorCode.E7617));
+  }
+
+  /** A data view inside the admin's capture but outside its explicit data view is not. */
+  @Test
+  void dataViewInsideAdminCaptureButOutsideExplicitAdminDataViewIsRejected() {
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT));
+    User user = user(Set.of(BADJIA), Set.of(KENEMA), Set.of());
+
+    assertEquals(
+        List.of("dataViewOrganisationUnits:OrgUnitKene"), errors(validate(user), ErrorCode.E7617));
+  }
+
+  /** The search scope of the admin is its capture plus its search units. */
+  @Test
+  void searchInsideAdminCaptureButOutsideExplicitAdminSearchIsAccepted() {
+    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(BO));
+    User user = user(Set.of(BADJIA), Set.of(), Set.of(KENEMA));
+
+    assertEquals(List.of(), errors(validate(user), ErrorCode.E7617));
+  }
+
+  @Test
+  void searchOutsideAdminCaptureAndSearchIsRejected() {
+    givenAdmin(Set.of(BO), Set.of(), Set.of(BADJIA));
+    User user = user(Set.of(BADJIA), Set.of(), Set.of(KENEMA));
+
+    assertEquals(
+        List.of("teiSearchOrganisationUnits:OrgUnitKene"), errors(validate(user), ErrorCode.E7617));
+  }
+
+  @Test
+  void captureOutsideAdminCaptureIsRejected() {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(ROOT));
+    User user = user(Set.of(KENEMA), Set.of(BADJIA), Set.of());
+
+    assertEquals(List.of("organisationUnits:OrgUnitKene"), errors(validate(user), ErrorCode.E7617));
+  }
+
+  /** Without data view units the user views data for its capture units: checked against view. */
+  @Test
+  void emptyDataViewChecksCaptureAgainstAdminDataView() {
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT));
+    User user = user(Set.of(KENEMA), Set.of(), Set.of());
+
+    assertEquals(
+        List.of("dataViewOrganisationUnits:OrgUnitKene"), errors(validate(user), ErrorCode.E7617));
+  }
+
+  @Test
+  void emptyDataViewIsAcceptedWhenCaptureIsInsideAdminDataView() {
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT));
+    User user = user(Set.of(BADJIA), Set.of(), Set.of());
+
+    assertEquals(List.of(), errors(validate(user), ErrorCode.E7617));
+  }
+
+  /** An unknown capture unit is reported once, also when it stands in for the data view. */
+  @Test
+  void unknownCaptureUnitIsReportedOnce() {
+    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(ROOT));
+    User user = user(Set.of(orgUnit("OrgUnitUnk1", null)), Set.of(), Set.of());
+
+    assertEquals(List.of("organisationUnits:OrgUnitUnk1"), errors(validate(user), ErrorCode.E7617));
+  }
+
+  @Test
+  void userWithoutCaptureUnitIsRejected() {
+    givenAdmin(Set.of(ROOT), Set.of(ROOT), Set.of(ROOT));
+    User user = user(Set.of(), Set.of(BO), Set.of(BO));
+
+    assertEquals(
+        List.of("organisationUnits:organisationUnits"), errors(validate(user), ErrorCode.E4000));
+  }
+
+  @Test
+  void superuserMayLeaveUserWithoutCaptureUnit() {
+    when(currentUser.isSuper()).thenReturn(true);
+
+    assertEquals(List.of(), validate(user(Set.of(), Set.of(), Set.of())));
+    verifyNoInteractions(organisationUnitService);
+  }
+
+  /**
+   * An admin limited to a data view max level cannot give a user data view units outside the admin
+   * capture unless the user has a level that is not deeper than the admin's. Admin capture bo, data
+   * view country, max level 2; the user views the country.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {"none, true", "5, true", "3, true", "2, false", "1, false", "0, false"})
+  void dataViewOutsideAdminCaptureNeedsALevelNotDeeperThanAdmins(
+      Integer userLevel, boolean rejected) {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
+    User user = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+    user.setDataViewMaxOrganisationUnitLevel(userLevel);
+
+    List<String> levelErrors = errors(validate(user), ErrorCode.E4008);
+
+    assertEquals(
+        rejected
+            ? List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel")
+            : List.of(),
+        levelErrors);
+  }
+
+  /** One data view unit outside the admin capture is enough, also next to ones inside. */
+  @Test
+  void oneDataViewUnitOutsideAdminCaptureNeedsALevel() {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
+    User user = user(Set.of(BADJIA), Set.of(BADJIA, KENEMA), Set.of());
+
+    assertEquals(
+        List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+        errors(validate(user), ErrorCode.E4008));
+  }
+
+  /** Inside the admin capture the level is not compared, also without data view units. */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {"none", "5", "2"})
+  void dataViewInsideAdminCaptureIsAcceptedWithAnyLevel(Integer userLevel) {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
+    User withView = user(Set.of(BADJIA), Set.of(BADJIA), Set.of());
+    withView.setDataViewMaxOrganisationUnitLevel(userLevel);
+    User withoutView = user(Set.of(BADJIA), Set.of(), Set.of());
+    withoutView.setDataViewMaxOrganisationUnitLevel(userLevel);
+
+    assertEquals(List.of(), errors(validate(withView), ErrorCode.E4008));
+    assertEquals(List.of(), errors(validate(withoutView), ErrorCode.E4008));
+  }
+
+  /** An admin without a max level does not limit the level of the user. */
+  @Test
+  void adminWithoutMaxLevelDoesNotLimitTheLevel() {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), null);
+    User user = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+
+    assertEquals(List.of(), errors(validate(user), ErrorCode.E4008));
+  }
+
+  /** The level error states the allowed range, so a missing level reads as "given was null". */
+  @Test
+  void levelErrorStatesTheAllowedRange() {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
+    User user = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+
+    ErrorReport report =
+        validate(user).stream()
+            .filter(e -> e.getErrorCode() == ErrorCode.E4008)
+            .findFirst()
+            .orElseThrow();
+
+    assertTrue(
+        report.getMessage().endsWith("[1 to 2], but number given was null"), report.getMessage());
+  }
+
+  /**
+   * A delete is not held to the data capture unit rule, and checks all organisation units of the
+   * user against the data capture scope of the admin.
+   */
+  @Test
+  void deleteChecksAllOrgUnitsAgainstAdminCaptureOnly() {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    when(currentUser.getUserOrgUnitIds()).thenReturn(uids(Set.of(BO)));
+    when(organisationUnitService.getOrganisationUnitsByUid(any()))
+        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
+    User inside = user(Set.of(), Set.of(BADJIA), Set.of(BO));
+    User outside = user(Set.of(BADJIA), Set.of(ROOT), Set.of(KENEMA));
+
+    List<ErrorReport> insideErrors = userService.validateUserDeleteAccess(inside, currentUser);
+    assertEquals(List.of(), errors(insideErrors, ErrorCode.E7617));
+    assertEquals(List.of(), errors(insideErrors, ErrorCode.E4000));
+    assertEquals(
+        List.of("dataViewOrganisationUnits:OrgUnitRoot", "teiSearchOrganisationUnits:OrgUnitKene"),
+        errors(userService.validateUserDeleteAccess(outside, currentUser), ErrorCode.E7617));
+  }
+
+  private void givenAdmin(
+      Set<OrganisationUnit> capture, Set<OrganisationUnit> dataView, Set<OrganisationUnit> search) {
+    givenAdmin(capture, dataView, search, null);
+  }
+
+  private void givenAdmin(
+      Set<OrganisationUnit> capture,
+      Set<OrganisationUnit> dataView,
+      Set<OrganisationUnit> search,
+      Integer maxLevel) {
+    Set<String> searchWithFallback = uids(search.isEmpty() ? capture : search);
+    Set<String> effectiveSearch = new HashSet<>(uids(capture));
+    effectiveSearch.addAll(searchWithFallback);
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    when(currentUser.getUserOrgUnitIds()).thenReturn(uids(capture));
+    when(currentUser.getUserDataOrgUnitIds())
+        .thenReturn(uids(dataView.isEmpty() ? capture : dataView));
+    when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(effectiveSearch);
+    when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(maxLevel);
+    when(organisationUnitService.getOrganisationUnitsByUid(any()))
+        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
+  }
+
+  private List<ErrorReport> validate(User user) {
+    return userService.validateUserCreateOrUpdateAccess(user, currentUser);
+  }
+
+  /** The errors of the given code as {@code errorProperty:firstArg}. */
+  private static List<String> errors(List<ErrorReport> reports, ErrorCode code) {
+    return reports.stream()
+        .filter(e -> e.getErrorCode() == code)
+        .map(e -> e.getErrorProperty() + ":" + e.getArgs().get(0))
+        .toList();
+  }
+
+  private static User user(
+      Set<OrganisationUnit> capture, Set<OrganisationUnit> dataView, Set<OrganisationUnit> search) {
+    User user = new User();
+    user.setOrganisationUnits(new HashSet<>(capture));
+    user.setDataViewOrganisationUnits(new HashSet<>(dataView));
+    user.setTeiSearchOrganisationUnits(new HashSet<>(search));
+    return user;
+  }
+
+  private static Set<OrganisationUnit> scopeOf(User user, UserOrgUnitProperty scope) {
+    return switch (scope) {
+      case ORG_UNITS -> user.getOrganisationUnits();
+      case DATA_VIEW_ORG_UNITS -> user.getDataViewOrganisationUnits();
+      case TEI_SEARCH_ORG_UNITS -> user.getTeiSearchOrganisationUnits();
+    };
+  }
+
+  private static Set<String> uids(Collection<OrganisationUnit> units) {
+    return new HashSet<>(units.stream().map(OrganisationUnit::getUid).toList());
   }
 
   /** An update without authorities keeps the stored ones, which are checked; loaded once. */

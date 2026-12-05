@@ -70,8 +70,13 @@ public class PotentialDuplicatesApiTest extends TrackerApiTest {
   protected String createUserWithAccessToMerge() {
     String username = (DataGenerator.randomString()).toLowerCase();
     String userid =
-        userActions.addUserFull(
-            "firstNameA", "lastNameB", username, USER_PASSWORD, MERGE_AUTHORITY);
+        userActions.addUserFullWithCaptureOrgUnit(
+            Constants.ORG_UNIT_IDS[0],
+            "firstNameA",
+            "lastNameB",
+            username,
+            USER_PASSWORD,
+            MERGE_AUTHORITY);
 
     userActions.grantUserAccessToTAOrgUnits(userid);
     userActions.addUserToUserGroup(userid, Constants.USER_GROUP_ID);
