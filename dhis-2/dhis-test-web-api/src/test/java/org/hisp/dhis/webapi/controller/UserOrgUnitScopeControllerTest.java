@@ -34,6 +34,7 @@ import static org.hisp.dhis.jsontree.JsonSelector.AT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Set;
@@ -312,6 +313,135 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   }
 
   // -------------------------------------------------------------------------
+  // Data view max organisation unit level
+  // -------------------------------------------------------------------------
+
+  /**
+   * The manager has capture bo (level 2), data view country (level 1) and max level 2. A user that
+   * views the country, outside the manager's capture, needs a level of at most 2: without one it
+   * could run analytics on the facilities of the country, which the manager cannot.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {"none, CONFLICT", "5, CONFLICT", "3, CONFLICT", "2, CREATED", "1, CREATED"})
+  void createWithViewOutsideManagerCaptureNeedsALevelNotDeeperThanManagers(
+      Integer userLevel, HttpStatus expected) {
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    HttpResponse response =
+        POST(
+            "/users",
+            withLevel(userJson("ylevel", List.of(badjia), List.of(country), List.of()), userLevel));
+
+    assertEquals(expected, response.status(), () -> response.contentUnchecked().toString());
+    if (expected == HttpStatus.CONFLICT) {
+      assertEquals(
+          List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+          errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
+      switchToAdminUser();
+      assertNull(userService.getUserByUsername("ylevel"));
+    }
+  }
+
+  /** The error states the range the manager may give. */
+  @Test
+  void levelErrorStatesTheAllowedRange() {
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    HttpResponse response =
+        POST("/users", userJson("ylevel", List.of(badjia), List.of(country), List.of()));
+
+    String message = errorReport(response, ErrorCode.E4008).getMessage();
+    assertTrue(message.endsWith("[1 to 2], but number given was null"), message);
+  }
+
+  /** Inside the manager's capture the level is not compared, with or without data view units. */
+  @ParameterizedTest
+  @ValueSource(strings = {"no-view-no-level", "view-no-level", "view-deeper-level"})
+  void viewInsideManagerCaptureIsAcceptedWithAnyLevel(String user) {
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    String json =
+        switch (user) {
+          case "no-view-no-level" -> userJson("yinside", List.of(badjia), List.of(), List.of());
+          case "view-no-level" -> userJson("yinside", List.of(badjia), List.of(badjia), List.of());
+          default -> withLevel(userJson("yinside", List.of(badjia), List.of(bo), List.of()), 5);
+        };
+
+    assertStatus(HttpStatus.CREATED, POST("/users", json));
+  }
+
+  /** A manager without a max level does not limit the level of the user. */
+  @Test
+  void managerWithoutMaxLevelDoesNotLimitTheLevel() {
+    switchToManager(Set.of(bo), Set.of(country), Set.of());
+
+    assertStatus(
+        HttpStatus.CREATED,
+        POST("/users", userJson("ywide", List.of(badjia), List.of(country), List.of())));
+  }
+
+  /** An update that widens the data view of a user without a level is checked, by PUT and PATCH. */
+  @ParameterizedTest
+  @ValueSource(strings = {"put", "patch"})
+  void updateWideningViewOutsideManagerCaptureWithoutLevelIsRejected(String method) {
+    User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+    String url = "/users/" + target.getUid();
+
+    HttpResponse response =
+        "put".equals(method)
+            ? PUT(url, userJson("target", List.of(badjia), List.of(country), List.of()))
+            : PATCH(
+                url,
+                "[{'op':'add','path':'/dataViewOrganisationUnits','value':[{'id':'%s'}]}]"
+                    .formatted(country.getUid()));
+
+    assertEquals(
+        List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+        errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
+  }
+
+  @Test
+  void updateWideningViewOutsideManagerCaptureWithLevelIsAccepted() {
+    User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    assertStatus(
+        HttpStatus.OK,
+        PUT(
+            "/users/" + target.getUid(),
+            withLevel(userJson("target", List.of(badjia), List.of(country), List.of()), 2)));
+  }
+
+  @Test
+  void metadataImportOfUserWithViewOutsideManagerCaptureWithoutLevelIsRejected() {
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    HttpResponse response =
+        POST(
+            "/metadata",
+            "{'users':[" + userJson("ylevel", List.of(badjia), List.of(country), List.of()) + "]}");
+
+    assertEquals(
+        List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+        errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
+  }
+
+  /** The replica copies the data view units of the source and no level, so it is checked. */
+  @Test
+  void replicaOfSourceWithViewOutsideManagerCaptureWithoutLevelIsRejected() {
+    User source = existingUser("source", Set.of(badjia), Set.of(country), Set.of());
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2, "F_REPLICATE_USER");
+
+    HttpResponse response = POST("/users/" + source.getUid() + "/replica", replica());
+
+    assertEquals(HttpStatus.FORBIDDEN, response.status());
+    assertEquals(ErrorCode.E4008, response.error(HttpStatus.FORBIDDEN).getErrorCode());
+  }
+
+  // -------------------------------------------------------------------------
   // Delete
   // -------------------------------------------------------------------------
 
@@ -479,6 +609,15 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
       Set<OrganisationUnit> dataView,
       Set<OrganisationUnit> search,
       String... extraAuthorities) {
+    switchToManager(capture, dataView, search, null, extraAuthorities);
+  }
+
+  private void switchToManager(
+      Set<OrganisationUnit> capture,
+      Set<OrganisationUnit> dataView,
+      Set<OrganisationUnit> search,
+      Integer maxLevel,
+      String... extraAuthorities) {
     String[] authorities = new String[extraAuthorities.length + 1];
     authorities[0] = "F_USER_ADD";
     System.arraycopy(extraAuthorities, 0, authorities, 1, extraAuthorities.length);
@@ -486,8 +625,16 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     manager.getOrganisationUnits().addAll(capture);
     manager.getDataViewOrganisationUnits().addAll(dataView);
     manager.getTeiSearchOrganisationUnits().addAll(search);
+    manager.setDataViewMaxOrganisationUnitLevel(maxLevel);
     userService.updateUser(manager);
     switchContextToUser(manager);
+  }
+
+  private static String withLevel(String userJson, Integer level) {
+    return level == null
+        ? userJson
+        : userJson.replace(
+            "'userRoles'", "'dataViewMaxOrganisationUnitLevel':" + level + ",'userRoles'");
   }
 
   private String userJson(

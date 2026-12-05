@@ -435,7 +435,11 @@ public interface UserService {
    * scope of the current user: data capture, data view and search. The data view scope of the
    * current user falls back to its data capture scope when empty; its search scope is its data
    * capture plus its search organisation units. A user without data view organisation units has its
-   * data capture organisation units checked against the data view scope of the current user.
+   * data capture organisation units checked against the data view scope of the current user. When
+   * the current user has a data view max organisation unit level, a user with data view
+   * organisation units outside the data capture organisation units of the current user must have a
+   * data view max organisation unit level that is set and not deeper than the one of the current
+   * user.
    *
    * @param user the User.
    * @param currentUser the current User.

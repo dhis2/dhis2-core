@@ -62,6 +62,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -284,6 +285,82 @@ class UserAuthorizationLookupTest {
   }
 
   /**
+   * An admin limited to a data view max level cannot give a user data view units outside the admin
+   * capture unless the user has a level that is not deeper than the admin's. Admin capture bo, data
+   * view country, max level 2; the user views the country.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {"none, true", "5, true", "3, true", "2, false", "1, false", "0, false"})
+  void dataViewOutsideAdminCaptureNeedsALevelNotDeeperThanAdmins(
+      Integer userLevel, boolean rejected) {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
+    User user = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+    user.setDataViewMaxOrganisationUnitLevel(userLevel);
+
+    List<String> levelErrors = errors(validate(user), ErrorCode.E4008);
+
+    assertEquals(
+        rejected
+            ? List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel")
+            : List.of(),
+        levelErrors);
+  }
+
+  /** One data view unit outside the admin capture is enough, also next to ones inside. */
+  @Test
+  void oneDataViewUnitOutsideAdminCaptureNeedsALevel() {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
+    User user = user(Set.of(BADJIA), Set.of(BADJIA, KENEMA), Set.of());
+
+    assertEquals(
+        List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+        errors(validate(user), ErrorCode.E4008));
+  }
+
+  /** Inside the admin capture the level is not compared, also without data view units. */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {"none", "5", "2"})
+  void dataViewInsideAdminCaptureIsAcceptedWithAnyLevel(Integer userLevel) {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
+    User withView = user(Set.of(BADJIA), Set.of(BADJIA), Set.of());
+    withView.setDataViewMaxOrganisationUnitLevel(userLevel);
+    User withoutView = user(Set.of(BADJIA), Set.of(), Set.of());
+    withoutView.setDataViewMaxOrganisationUnitLevel(userLevel);
+
+    assertEquals(List.of(), errors(validate(withView), ErrorCode.E4008));
+    assertEquals(List.of(), errors(validate(withoutView), ErrorCode.E4008));
+  }
+
+  /** An admin without a max level does not limit the level of the user. */
+  @Test
+  void adminWithoutMaxLevelDoesNotLimitTheLevel() {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), null);
+    User user = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+
+    assertEquals(List.of(), errors(validate(user), ErrorCode.E4008));
+  }
+
+  /** The level error states the allowed range, so a missing level reads as "given was null". */
+  @Test
+  void levelErrorStatesTheAllowedRange() {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
+    User user = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+
+    ErrorReport report =
+        validate(user).stream()
+            .filter(e -> e.getErrorCode() == ErrorCode.E4008)
+            .findFirst()
+            .orElseThrow();
+
+    assertTrue(
+        report.getMessage().endsWith("[1 to 2], but number given was null"), report.getMessage());
+  }
+
+  /**
    * A delete is not held to the data capture unit rule, and checks all organisation units of the
    * user against the data capture scope of the admin.
    */
@@ -306,6 +383,14 @@ class UserAuthorizationLookupTest {
 
   private void givenAdmin(
       Set<OrganisationUnit> capture, Set<OrganisationUnit> dataView, Set<OrganisationUnit> search) {
+    givenAdmin(capture, dataView, search, null);
+  }
+
+  private void givenAdmin(
+      Set<OrganisationUnit> capture,
+      Set<OrganisationUnit> dataView,
+      Set<OrganisationUnit> search,
+      Integer maxLevel) {
     Set<String> searchWithFallback = uids(search.isEmpty() ? capture : search);
     Set<String> effectiveSearch = new HashSet<>(uids(capture));
     effectiveSearch.addAll(searchWithFallback);
@@ -314,6 +399,7 @@ class UserAuthorizationLookupTest {
     when(currentUser.getUserDataOrgUnitIds())
         .thenReturn(uids(dataView.isEmpty() ? capture : dataView));
     when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(effectiveSearch);
+    when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(maxLevel);
     when(organisationUnitService.getOrganisationUnitsByUid(any()))
         .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
   }
