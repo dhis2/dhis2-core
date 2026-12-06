@@ -216,21 +216,21 @@ class JdbcEventAnalyticsTableManagerDorisTest {
         .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
     when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
 
-    String aliasA = "json_unquote(json_extract(eventdatavalues, '$.%s.value')) as `%s`";
+    String aliasA = "json_extract_string(eventdatavalues, '$.%s.value') as `%s`";
     String aliasB =
-        "case when json_unquote(json_extract(eventdatavalues, '$.%s.value')) regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_unquote(json_extract(eventdatavalues, '$.%s.value')) as double) end as `%s`";
+        "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as double) end as `%s`";
     String aliasC =
-        "case when json_unquote(json_extract(eventdatavalues, '$.%s.value')) = 'true' then 1 when json_unquote(json_extract(eventdatavalues, '$.%s.value')) = 'false' then 0 else null end as `%s`";
+        "case when json_extract_string(eventdatavalues, '$.%s.value') = 'true' then 1 when json_extract_string(eventdatavalues, '$.%s.value') = 'false' then 0 else null end as `%s`";
     String aliasD =
-        "case when json_unquote(json_extract(eventdatavalues, '$.%s.value')) regexp '^[0-9]{4}-[0-9]{2}-[0-9]{2}(\\s|T)?(([0-9]{2}:)([0-9]{2}:)?([0-9]{2}))?(|.([0-9]{3})|.([0-9]{3})Z)?$' then cast(json_unquote(json_extract(eventdatavalues, '$.%s.value')) as datetime(3)) end as `%s`";
-    String aliasE = "json_unquote(json_extract(eventdatavalues, '$.%s.value')) as `%s`";
+        "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^[0-9]{4}-[0-9]{2}-[0-9]{2}(\\s|T)?(([0-9]{2}:)([0-9]{2}:)?([0-9]{2}))?(|.([0-9]{3})|.([0-9]{3})Z)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as datetime(3)) end as `%s`";
+    String aliasE = "json_extract_string(eventdatavalues, '$.%s.value') as `%s`";
     String aliasF =
         """
         (select ou.name from dhis2.public.`organisationunit` ou \
-        where ou.uid = json_unquote(json_extract(eventdatavalues, '$.%s.value'))) as `%s`\
+        where ou.uid = json_extract_string(eventdatavalues, '$.%s.value')) as `%s`\
         """;
     String aliasG =
-        "case when json_unquote(json_extract(eventdatavalues, '$.%s.value')) regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_unquote(json_extract(eventdatavalues, '$.%s.value')) as bigint) end as `%s`";
+        "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as bigint) end as `%s`";
     String legendsetAlias =
         " (select l.uid   from   dhis2.public.`maplegend` l   inner join   dhis2.public.`trackedentityattributevalue` av          on av.trackedentityattributeid=0          and value regexp '^(-?[0-9]+)(\\.[0-9]+)?$'         and l.maplegendsetid=0         and l.startvalue <= CAST(av.value AS DECIMAL)         and l.endvalue   > CAST(av.value AS DECIMAL)   where av.trackedentityid = en.trackedentityid   limit  1) as %s";
 
