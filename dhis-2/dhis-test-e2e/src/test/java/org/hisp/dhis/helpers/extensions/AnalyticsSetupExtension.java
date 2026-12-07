@@ -31,6 +31,8 @@ package org.hisp.dhis.helpers.extensions;
 
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static org.apache.logging.log4j.LogManager.getLogger;
+import static org.hisp.dhis.test.e2e.db.SqlSeeder.SEED_DIR;
+import static org.hisp.dhis.test.e2e.db.SqlSeeder.SEED_DIR_AFTER;
 
 import com.google.gson.JsonObject;
 import java.util.Optional;
@@ -38,8 +40,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.commons.lang3.time.StopWatch;
 import org.apache.logging.log4j.Logger;
 import org.hisp.dhis.test.e2e.actions.LoginActions;
+import org.hisp.dhis.test.e2e.actions.MaintenanceActions;
 import org.hisp.dhis.test.e2e.actions.ResourceTableActions;
 import org.hisp.dhis.test.e2e.actions.SystemActions;
+import org.hisp.dhis.test.e2e.db.SqlSeeder;
 import org.hisp.dhis.test.e2e.dto.ApiResponse;
 import org.hisp.dhis.test.e2e.helpers.config.TestConfiguration;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -64,30 +68,54 @@ public class AnalyticsSetupExtension implements BeforeAllCallback {
 
   @Override
   public void beforeAll(ExtensionContext context) {
-    boolean shouldRunExport =
-        Optional.ofNullable(TestConfiguration.get().shouldRunAnalyticsExport()).orElse(true);
+    if (!run.compareAndSet(false, true)) {
+      return;
+    }
 
-    if (shouldRunExport && run.compareAndSet(false, true)) {
-      logger.info("Starting analytics table export.");
+    if (SqlSeeder.applySeedScripts(SEED_DIR) > 0) {
+      clearApplicationCaches();
+    }
 
-      // Login into the current DHIS2 instance.
-      new LoginActions().loginAsAdmin();
+    if (Optional.ofNullable(TestConfiguration.get().shouldRunAnalyticsExport()).orElse(true)) {
+      exportAnalyticsTables();
+    }
+  }
 
-      StopWatch watcher = new StopWatch();
-      watcher.start();
+  /**
+   * The seed scripts write straight to the database, so the instance under test still holds what it
+   * cached before they ran.
+   */
+  private void clearApplicationCaches() {
+    logger.info("Clearing application caches.");
 
-      // Invoke the analytics table generation process.
-      ApiResponse response =
-          new ResourceTableActions().post("/analytics", new JsonObject()).validateStatus(200);
+    new LoginActions().loginAsAdmin();
+    new MaintenanceActions().post("cacheClear", new JsonObject()).validateStatus(204);
+  }
 
-      String analyticsTaskId = response.extractString("response.id");
+  private void exportAnalyticsTables() {
+    logger.info("Starting analytics table export.");
 
-      // Wait until the process is completed.
-      new SystemActions().waitUntilTaskCompleted("ANALYTICS_TABLE", analyticsTaskId, TIMEOUT);
+    // Login into the current DHIS2 instance.
+    new LoginActions().loginAsAdmin();
 
-      watcher.stop();
+    StopWatch watcher = new StopWatch();
+    watcher.start();
 
-      logger.info("Concluding analytics table export in {} minutes", watcher.getTime(MINUTES));
+    // Invoke the analytics table generation process.
+    ApiResponse response =
+        new ResourceTableActions().post("/analytics", new JsonObject()).validateStatus(200);
+
+    String analyticsTaskId = response.extractString("response.id");
+
+    // Wait until the process is completed.
+    new SystemActions().waitUntilTaskCompleted("ANALYTICS_TABLE", analyticsTaskId, TIMEOUT);
+
+    watcher.stop();
+
+    logger.info("Concluding analytics table export in {} minutes", watcher.getTime(MINUTES));
+
+    if (SqlSeeder.applySeedScripts(SEED_DIR_AFTER) > 0) {
+      clearApplicationCaches();
     }
   }
 

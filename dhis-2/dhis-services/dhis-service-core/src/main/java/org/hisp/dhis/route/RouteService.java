@@ -35,12 +35,10 @@ import io.netty.handler.timeout.ReadTimeoutException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.Part;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
-import java.net.URLDecoder;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -97,6 +95,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter
 import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import reactor.netty.http.client.HttpClientRequest;
 
 /**
@@ -146,7 +145,8 @@ public class RouteService {
           "x-forwarded-port",
           "x-forwarded-proto",
           "x-forwarded-prefix",
-          "forwarded");
+          "forwarded",
+          "range");
 
   private static final Set<String> ALLOWED_RESPONSE_HEADERS =
       Set.of(
@@ -157,7 +157,9 @@ public class RouteService {
           "expires",
           "cache-control",
           "last-modified",
-          "etag");
+          "etag",
+          "content-range",
+          "accept-ranges");
 
   private final List<String> allowedRouteRegexRemoteServers = new ArrayList<>();
 
@@ -255,7 +257,8 @@ public class RouteService {
     }
 
     if (!isRouteUrlAllowed(url)) {
-      throw new ConflictException("Route URL is not permitted");
+      throw new ConflictException(
+          "Route URL is not permitted. Ask your DHIS2 server administrator to allow it");
     }
 
     if (route.getResponseTimeoutSeconds() < 1 || route.getResponseTimeoutSeconds() > 60) {
@@ -495,9 +498,8 @@ public class RouteService {
   }
 
   protected MultiValueMap<String, String> getQueryParams(HttpServletRequest request) {
-    if (request.getQueryString() != null) {
-      return UriComponentsBuilder.fromUriString(
-              "?" + URLDecoder.decode(request.getQueryString(), StandardCharsets.UTF_8))
+    if (request.getQueryString() != null && !request.getQueryString().isEmpty()) {
+      return UriComponentsBuilder.fromUriString("?" + request.getQueryString())
           .build()
           .getQueryParams();
     } else {
@@ -513,21 +515,17 @@ public class RouteService {
     if (responseEntityFlux.hasBody()) {
       responseEntityFlux
           .getBody()
+          .publishOn(Schedulers.boundedElastic(), 8)
+          .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
           .subscribe(
               dataBuffer -> {
-                try (DataBuffer.ByteBufferIterator byteBufferIterator =
-                    dataBuffer.readableByteBuffers()) {
-                  byte[] bytes;
-                  ByteBuffer byteBuffer;
-                  while (byteBufferIterator.hasNext()) {
-                    byteBuffer = byteBufferIterator.next();
-                    bytes = new byte[byteBuffer.limit()];
-                    byteBuffer.get(bytes);
-                    responseBodyEmitter.send(bytes);
-                  }
+                try {
+                  byte[] bytes = new byte[dataBuffer.readableByteCount()];
+                  dataBuffer.read(bytes);
+                  responseBodyEmitter.send(bytes);
                 } catch (IOException e) {
                   log.error(e.getMessage(), e);
-                  throw new RuntimeException(e);
+                  throw new UncheckedIOException(e);
                 } finally {
                   DataBufferUtils.release(dataBuffer);
                 }
