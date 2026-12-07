@@ -29,6 +29,8 @@
  */
 package org.hisp.dhis.tracker.acl;
 
+import static org.hisp.dhis.security.acl.AccessStringHelper.CATEGORY_NO_DATA_SHARING_DEFAULT;
+import static org.hisp.dhis.security.acl.AccessStringHelper.CATEGORY_OPTION_DEFAULT;
 import static org.hisp.dhis.test.utils.Assertions.assertIsEmpty;
 import static org.hisp.dhis.tracker.acl.TrackerOwnershipManager.OWNERSHIP_ACCESS_DENIED;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1324;
@@ -46,6 +48,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.apache.commons.lang3.time.DateUtils;
+import org.hisp.dhis.category.Category;
+import org.hisp.dhis.category.CategoryCombo;
+import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.AccessLevel;
@@ -83,6 +88,9 @@ import org.springframework.beans.factory.annotation.Autowired;
  */
 class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
 
+  private static final String NO_READ_ACCESS_TO_CATEGORY_OPTION =
+      "User has no read access to category option: ";
+
   @Autowired private TrackerAccessManager trackerAccessManager;
 
   @Autowired private TrackerOwnershipManager trackerOwnershipManager;
@@ -116,6 +124,12 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
   private TrackerEvent eventA;
 
   private TrackerEvent eventB;
+
+  private CategoryOption enrollmentCategoryOption;
+
+  private Enrollment enrollmentWithAoc;
+
+  private TrackerEvent eventInEnrollmentWithAoc;
 
   @BeforeEach
   void setUp() {
@@ -474,6 +488,139 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     assertNoErrors(trackerAccessManager.canUpdate(userDetails, eventA));
     // Can delete events if ownerOu falls into users capture scope
     assertNoErrors(trackerAccessManager.canDelete(userDetails, eventA));
+  }
+
+  @Test
+  void shouldFailToCreateTrackerEventWhenUserCannotReadEnrollmentAoc() {
+    setUpEnrollmentWithAoc(CATEGORY_NO_DATA_SHARING_DEFAULT);
+
+    assertHasError(
+        trackerAccessManager.canCreate(captureUserInOrgUnitA(), eventInEnrollmentWithAoc),
+        NO_READ_ACCESS_TO_CATEGORY_OPTION + enrollmentCategoryOption.getUid());
+  }
+
+  @Test
+  void shouldFailToUpdateTrackerEventWhenUserCannotReadEnrollmentAoc() {
+    setUpEnrollmentWithAoc(CATEGORY_NO_DATA_SHARING_DEFAULT);
+
+    assertHasError(
+        trackerAccessManager.canUpdate(captureUserInOrgUnitA(), eventInEnrollmentWithAoc),
+        NO_READ_ACCESS_TO_CATEGORY_OPTION + enrollmentCategoryOption.getUid());
+  }
+
+  @Test
+  void shouldFailToDeleteTrackerEventWhenUserCannotReadEnrollmentAoc() {
+    setUpEnrollmentWithAoc(CATEGORY_NO_DATA_SHARING_DEFAULT);
+
+    assertHasError(
+        trackerAccessManager.canDelete(captureUserInOrgUnitA(), eventInEnrollmentWithAoc),
+        NO_READ_ACCESS_TO_CATEGORY_OPTION + enrollmentCategoryOption.getUid());
+  }
+
+  @Test
+  void shouldCreateUpdateAndDeleteTrackerEventWhenUserCanOnlyReadEnrollmentAoc() {
+    setUpEnrollmentWithAoc(AccessStringHelper.READ_ONLY);
+    UserDetails user = captureUserInOrgUnitA();
+
+    assertNoErrors(trackerAccessManager.canCreate(user, eventInEnrollmentWithAoc));
+    assertNoErrors(trackerAccessManager.canUpdate(user, eventInEnrollmentWithAoc));
+    assertNoErrors(trackerAccessManager.canDelete(user, eventInEnrollmentWithAoc));
+  }
+
+  @Test
+  void shouldFailToReadEnrollmentWhenUserCannotReadEnrollmentAoc() {
+    setUpEnrollmentWithAoc(CATEGORY_NO_DATA_SHARING_DEFAULT);
+
+    assertHasError(
+        trackerAccessManager.canRead(captureUserInOrgUnitA(), enrollmentWithAoc),
+        NO_READ_ACCESS_TO_CATEGORY_OPTION + enrollmentCategoryOption.getUid());
+  }
+
+  @Test
+  void shouldFailToReadTrackerEventWhenUserCannotReadEnrollmentAoc() {
+    setUpEnrollmentWithAoc(CATEGORY_NO_DATA_SHARING_DEFAULT);
+
+    assertHasError(
+        trackerAccessManager.canRead(captureUserInOrgUnitA(), eventInEnrollmentWithAoc),
+        NO_READ_ACCESS_TO_CATEGORY_OPTION + enrollmentCategoryOption.getUid());
+  }
+
+  @Test
+  void shouldReadEnrollmentAndTrackerEventWhenUserCanOnlyReadEnrollmentAoc() {
+    setUpEnrollmentWithAoc(AccessStringHelper.READ_ONLY);
+    UserDetails user = captureUserInOrgUnitA();
+
+    assertNoErrors(trackerAccessManager.canRead(user, enrollmentWithAoc));
+    assertNoErrors(trackerAccessManager.canRead(user, eventInEnrollmentWithAoc));
+  }
+
+  /**
+   * Creates an enrollment whose AOC has a single category option shared with the given public
+   * access, and an unsaved event in that enrollment whose own AOC is fully data shared.
+   */
+  private void setUpEnrollmentWithAoc(String enrollmentCategoryOptionAccess) {
+    enrollmentCategoryOption = createCategoryOption('M');
+    categoryService.addCategoryOption(enrollmentCategoryOption);
+    CategoryOption eventCategoryOption = createCategoryOption('N');
+    categoryService.addCategoryOption(eventCategoryOption);
+    eventCategoryOption.getSharing().setPublicAccess(CATEGORY_OPTION_DEFAULT);
+    categoryService.updateCategoryOption(eventCategoryOption);
+
+    Category category = createCategory('M', enrollmentCategoryOption, eventCategoryOption);
+    categoryService.addCategory(category);
+    CategoryCombo categoryCombo = createCategoryCombo('M', category);
+    categoryService.addCategoryCombo(categoryCombo);
+
+    CategoryOptionCombo enrollmentAoc =
+        createCategoryOptionCombo(categoryCombo, enrollmentCategoryOption);
+    categoryService.addCategoryOptionCombo(enrollmentAoc);
+    enrollmentCategoryOption.getCategoryOptionCombos().add(enrollmentAoc);
+    enrollmentCategoryOption.getSharing().setPublicAccess(enrollmentCategoryOptionAccess);
+    categoryService.updateCategoryOption(enrollmentCategoryOption);
+
+    CategoryOptionCombo eventAoc = createCategoryOptionCombo(categoryCombo, eventCategoryOption);
+    categoryService.addCategoryOptionCombo(eventAoc);
+    eventCategoryOption.getCategoryOptionCombos().add(eventAoc);
+    categoryService.updateCategoryOption(eventCategoryOption);
+
+    trackedEntityType.setPublicAccess(AccessStringHelper.FULL);
+    manager.update(trackedEntityType);
+
+    ProgramStage programStage = createProgramStage('M', 0);
+    manager.save(programStage);
+    Program program = createProgram('M', new HashSet<>(), orgUnitA);
+    program.setProgramType(ProgramType.WITH_REGISTRATION);
+    program.setAccessLevel(AccessLevel.PROTECTED);
+    program.setTrackedEntityType(trackedEntityType);
+    programStage.setProgram(program);
+    program.getProgramStages().add(programStage);
+    manager.save(program);
+    program.setPublicAccess(AccessStringHelper.DATA_READ_WRITE);
+    manager.update(program);
+    programStage.setPublicAccess(AccessStringHelper.DATA_READ_WRITE);
+    manager.update(programStage);
+
+    TrackedEntity trackedEntity = createTrackedEntity(orgUnitA, trackedEntityType);
+    manager.save(trackedEntity);
+    enrollmentWithAoc = createEnrollment(program, trackedEntity, orgUnitA);
+    enrollmentWithAoc.setAttributeOptionCombo(enrollmentAoc);
+    manager.save(enrollmentWithAoc);
+    trackedEntity.getEnrollments().add(enrollmentWithAoc);
+    manager.update(trackedEntity);
+    trackedEntityProgramOwnerService.createTrackedEntityProgramOwner(
+        trackedEntity, program, orgUnitA);
+
+    eventInEnrollmentWithAoc = new TrackerEvent();
+    eventInEnrollmentWithAoc.setEnrollment(enrollmentWithAoc);
+    eventInEnrollmentWithAoc.setProgramStage(programStage);
+    eventInEnrollmentWithAoc.setOrganisationUnit(orgUnitA);
+    eventInEnrollmentWithAoc.setAttributeOptionCombo(eventAoc);
+    eventInEnrollmentWithAoc.setOccurredDate(new Date());
+  }
+
+  private UserDetails captureUserInOrgUnitA() {
+    return UserDetails.fromUser(
+        createUserWithAuth("user1").setOrganisationUnits(Sets.newHashSet(orgUnitA)));
   }
 
   private void assertNoErrors(List<String> errors) {
