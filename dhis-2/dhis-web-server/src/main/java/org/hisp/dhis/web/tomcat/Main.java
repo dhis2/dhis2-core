@@ -62,6 +62,7 @@ import org.apache.catalina.loader.WebappLoader;
 import org.apache.catalina.startup.Tomcat;
 import org.apache.catalina.startup.Tomcat.FixContextListener;
 import org.apache.catalina.util.LifecycleBase;
+import org.apache.catalina.valves.ErrorReportValve;
 import org.apache.catalina.valves.RemoteIpValve;
 import org.apache.catalina.webresources.AbstractResourceSet;
 import org.apache.catalina.webresources.EmptyResource;
@@ -224,7 +225,20 @@ public class Main {
     tomcat.setBaseDir(baseDir);
     tomcat.setPort(port);
     configureForwardHeaders(tomcat, forwardHeaders, internalProxies);
+    configureErrorReport(tomcat.getHost());
     return tomcat;
+  }
+
+  /**
+   * Hides the exception and the Tomcat version on Tomcat error pages, like the server.xml of
+   * dhis2-server-tools. The host adds its default error report valve only when the pipeline has
+   * none, so this valve replaces it. The exception is still logged.
+   */
+  static void configureErrorReport(Host host) {
+    ErrorReportValve valve = new ErrorReportValve();
+    valve.setShowReport(false);
+    valve.setShowServerInfo(false);
+    host.getPipeline().addValve(valve);
   }
 
   public static void main(String[] args) throws Exception {
