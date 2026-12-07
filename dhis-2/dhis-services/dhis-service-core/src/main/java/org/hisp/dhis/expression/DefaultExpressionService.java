@@ -54,6 +54,7 @@ import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableMap;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,7 @@ import org.hisp.dhis.common.IdScheme;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.IdentifiableObjectUtils;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.commons.collection.CachingMap;
 import org.hisp.dhis.commons.util.TextUtils;
 import org.hisp.dhis.constant.Constant;
@@ -102,7 +104,9 @@ import org.hisp.dhis.hibernate.HibernateGenericStore;
 import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.indicator.Indicator;
 import org.hisp.dhis.indicator.IndicatorValue;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitGroup;
+import org.hisp.dhis.organisationunit.OrganisationUnitGroupStore;
 import org.hisp.dhis.parser.expression.CommonExpressionVisitor;
 import org.hisp.dhis.parser.expression.ExpressionItem;
 import org.hisp.dhis.parser.expression.ExpressionItemMethod;
@@ -155,6 +159,8 @@ public class DefaultExpressionService implements ExpressionService {
   private final SystemSettingsService settingsService;
 
   private final SqlBuilder sqlBuilder;
+
+  private final OrganisationUnitGroupStore organisationUnitGroupStore;
 
   // -------------------------------------------------------------------------
   // Static data
@@ -258,7 +264,9 @@ public class DefaultExpressionService implements ExpressionService {
       I18nManager i18nManager,
       CacheProvider cacheProvider,
       SqlBuilder sqlBuilder,
-      SystemSettingsService settingService) {
+      SystemSettingsService settingService,
+      @Qualifier("org.hisp.dhis.organisationunit.OrganisationUnitGroupStore")
+          OrganisationUnitGroupStore organisationUnitGroupStore) {
     checkNotNull(expressionStore);
     checkNotNull(constantService);
     checkNotNull(dimensionService);
@@ -267,6 +275,7 @@ public class DefaultExpressionService implements ExpressionService {
     checkNotNull(cacheProvider);
     checkNotNull(sqlBuilder);
     checkNotNull(settingService);
+    checkNotNull(organisationUnitGroupStore);
 
     this.expressionStore = expressionStore;
     this.constantService = constantService;
@@ -276,6 +285,7 @@ public class DefaultExpressionService implements ExpressionService {
     this.constantMapCache = cacheProvider.createAllConstantsCache();
     this.sqlBuilder = sqlBuilder;
     this.settingsService = settingService;
+    this.organisationUnitGroupStore = organisationUnitGroupStore;
   }
 
   // -------------------------------------------------------------------------
@@ -408,7 +418,7 @@ public class DefaultExpressionService implements ExpressionService {
   }
 
   @Override
-  @Transactional
+  @Transactional(readOnly = true)
   public void substituteIndicatorExpressions(Collection<Indicator> indicators) {
     if (indicators == null || indicators.isEmpty()) {
       return;
@@ -418,18 +428,44 @@ public class DefaultExpressionService implements ExpressionService {
         new CachingMap<String, Constant>()
             .load(idObjectManager.getAllNoAcl(Constant.class), IdentifiableObject::getUid);
 
-    Map<String, OrganisationUnitGroup> orgUnitGroups =
-        new CachingMap<String, OrganisationUnitGroup>()
-            .load(
-                idObjectManager.getAllNoAcl(OrganisationUnitGroup.class),
-                IdentifiableObject::getUid);
+    // Resolve org unit group member counts with a single count query. Reading the size of the lazy
+    // members collection directly would initialise it, hydrating every member of a group that may
+    // contain tens of thousands of org units into the session.
+    Set<String> orgUnitGroupUids =
+        indicators.stream()
+            .flatMap(indicator -> Stream.of(indicator.getNumerator(), indicator.getDenominator()))
+            .flatMap(expression -> getReferencedOrgUnitGroupUids(expression).stream())
+            .collect(Collectors.toSet());
+
+    Map<String, Integer> orgUnitGroupCounts =
+        organisationUnitGroupStore.getOrganisationUnitGroupMemberCounts(orgUnitGroupUids);
 
     for (Indicator indicator : indicators) {
       indicator.setExplodedNumerator(
-          regenerateIndicatorExpression(indicator.getNumerator(), constants, orgUnitGroups));
+          regenerateIndicatorExpression(indicator.getNumerator(), constants, orgUnitGroupCounts));
       indicator.setExplodedDenominator(
-          regenerateIndicatorExpression(indicator.getDenominator(), constants, orgUnitGroups));
+          regenerateIndicatorExpression(indicator.getDenominator(), constants, orgUnitGroupCounts));
     }
+  }
+
+  /**
+   * Returns the UIDs of the organisation unit groups referenced by {@code OUG{...}} in the given
+   * expression.
+   */
+  private Set<String> getReferencedOrgUnitGroupUids(String expression) {
+    Set<String> uids = new HashSet<>();
+
+    if (expression == null || expression.isEmpty()) {
+      return uids;
+    }
+
+    Matcher matcher = OU_GROUP_PATTERN.matcher(expression);
+
+    while (matcher.find()) {
+      uids.add(matcher.group(GROUP_ID));
+    }
+
+    return uids;
   }
 
   // -------------------------------------------------------------------------
@@ -516,6 +552,33 @@ public class DefaultExpressionService implements ExpressionService {
         .dataSetMap(getUidMap(DataSet.class, info.getOrgUnitDataSetIds()))
         .programMap(getUidMap(Program.class, info.getOrgUnitProgramIds()))
         .build();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Map<String, Map<String, Integer>> getOrgUnitGroupMemberCounts(
+      Set<UID> orgUnitGroupIds,
+      Collection<OrganisationUnit> orgUnits,
+      Collection<OrganisationUnit> roots) {
+    if (orgUnitGroupIds == null || orgUnitGroupIds.isEmpty()) {
+      return new HashMap<>();
+    }
+
+    Set<UID> rootUids =
+        roots == null
+            ? Set.of()
+            : roots.stream().map(OrganisationUnit::getUID).collect(Collectors.toSet());
+
+    Set<Integer> levels =
+        orgUnits.stream().map(OrganisationUnit::getLevel).collect(Collectors.toSet());
+
+    Map<String, Map<String, Integer>> counts = new HashMap<>();
+    for (int level : levels) {
+      counts.putAll(
+          organisationUnitGroupStore.getOrganisationUnitGroupMemberCountsAtLevel(
+              orgUnitGroupIds, level, rootUids));
+    }
+    return counts;
   }
 
   @Override
@@ -749,9 +812,7 @@ public class DefaultExpressionService implements ExpressionService {
    * orgUnitCounts.
    */
   private String regenerateIndicatorExpression(
-      String expression,
-      Map<String, Constant> constants,
-      Map<String, OrganisationUnitGroup> orgUnitGroups) {
+      String expression, Map<String, Constant> constants, Map<String, Integer> orgUnitGroupCounts) {
     if (expression == null || expression.isEmpty()) {
       return null;
     }
@@ -786,10 +847,9 @@ public class DefaultExpressionService implements ExpressionService {
     while (matcher.find()) {
       String oug = matcher.group(GROUP_ID);
 
-      OrganisationUnitGroup group = orgUnitGroups.get(oug);
+      Integer memberCount = orgUnitGroupCounts.get(oug);
 
-      String replacement =
-          group != null ? String.valueOf(group.getMembers().size()) : NULL_REPLACEMENT;
+      String replacement = memberCount != null ? String.valueOf(memberCount) : NULL_REPLACEMENT;
 
       matcher.appendReplacement(sb, replacement);
 
