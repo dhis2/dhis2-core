@@ -31,16 +31,19 @@ package org.hisp.dhis.tracker.imports.validation.validator.event;
 
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1115;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1116;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.validateOrgUnitIsInCategoryOptions;
 
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.domain.Event;
 import org.hisp.dhis.tracker.imports.domain.MetadataIdentifier;
+import org.hisp.dhis.tracker.imports.domain.TrackerEvent;
 import org.hisp.dhis.tracker.imports.preheat.TrackerPreheat;
 import org.hisp.dhis.tracker.imports.validation.Reporter;
 import org.hisp.dhis.tracker.imports.validation.ValidationCode;
@@ -76,8 +79,9 @@ class CategoryOptionComboValidator implements Validator<Event> {
     if (!validateAttributeOptionComboFound(reporter, event, program, aoc)) return;
     if (!validateAttributeOptionComboIsInProgramCategoryCombo(
         reporter, bundle.getPreheat(), event, program)) return;
-    validateAttributeOptionComboMatchesCategoryOptions(
-        reporter, bundle.getPreheat(), event, program, aoc);
+    if (!validateAttributeOptionComboMatchesCategoryOptions(
+        reporter, bundle.getPreheat(), event, program, aoc)) return;
+    validateAttributeOptionComboOrgUnit(reporter, bundle, event, aoc);
   }
 
   private boolean validateAttributeOptionComboExists(
@@ -206,19 +210,52 @@ class CategoryOptionComboValidator implements Validator<Event> {
     return false;
   }
 
-  private void validateAttributeOptionComboMatchesCategoryOptions(
+  private boolean validateAttributeOptionComboMatchesCategoryOptions(
       Reporter reporter,
       TrackerPreheat preheat,
       Event event,
       Program program,
       CategoryOptionCombo aoc) {
     if (hasNoAttributeCategoryOptionsSet(event)) {
-      return;
+      return true;
     }
 
     if (isNotAOCForCOs(preheat, event, aoc)) {
       addAOCAndCOCombinationError(event, reporter, program);
+      return false;
     }
+    return true;
+  }
+
+  private void validateAttributeOptionComboOrgUnit(
+      Reporter reporter, TrackerBundle bundle, Event event, CategoryOptionCombo aoc) {
+    TrackerPreheat preheat = bundle.getPreheat();
+    OrganisationUnit orgUnit = preheat.getOrganisationUnit(event.getOrgUnit());
+
+    if (bundle.getStrategy(event).isUpdate()
+        && !isOrgUnitOrAttributeOptionComboChanged(preheat, event, orgUnit, aoc)) {
+      return;
+    }
+
+    validateOrgUnitIsInCategoryOptions(reporter, event, orgUnit, aoc);
+  }
+
+  private boolean isOrgUnitOrAttributeOptionComboChanged(
+      TrackerPreheat preheat, Event event, OrganisationUnit orgUnit, CategoryOptionCombo aoc) {
+    OrganisationUnit storedOrgUnit;
+    CategoryOptionCombo storedAoc;
+    if (event instanceof TrackerEvent) {
+      org.hisp.dhis.tracker.model.TrackerEvent stored = preheat.getTrackerEvent(event.getEvent());
+      storedOrgUnit = stored.getOrganisationUnit();
+      storedAoc = stored.getAttributeOptionCombo();
+    } else {
+      org.hisp.dhis.tracker.model.SingleEvent stored = preheat.getSingleEvent(event.getEvent());
+      storedOrgUnit = stored.getOrganisationUnit();
+      storedAoc = stored.getAttributeOptionCombo();
+    }
+
+    return !orgUnit.getUid().equals(storedOrgUnit.getUid())
+        || !aoc.getUid().equals(storedAoc.getUid());
   }
 
   private void addAOCAndCOCombinationError(Event event, Reporter reporter, Program program) {
