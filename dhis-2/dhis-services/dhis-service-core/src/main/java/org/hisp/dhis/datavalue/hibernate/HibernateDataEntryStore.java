@@ -34,7 +34,7 @@ import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toMap;
 import static org.hisp.dhis.commons.util.TextUtils.replace;
-import static org.hisp.dhis.query.JpaQueryUtils.generateSQlQueryForSharingCheck;
+import static org.hisp.dhis.query.JpaQueryUtils.generateNullSafeSQlQueryForSharingCheck;
 import static org.hisp.dhis.security.acl.AclService.LIKE_READ_DATA;
 import static org.hisp.dhis.security.acl.AclService.LIKE_WRITE_DATA;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
@@ -633,7 +633,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   public boolean getDataSetCanDataWrite(UID dataSet) {
     UserDetails user = getCurrentUserDetails();
     if (user.isSuper()) return true;
-    String accessSql = generateSQlQueryForSharingCheck("ds.sharing", user, LIKE_WRITE_DATA);
+    String accessSql = generateNullSafeSQlQueryForSharingCheck("ds.sharing", user, LIKE_WRITE_DATA);
     @Language("SQL")
     String sql =
         """
@@ -656,14 +656,14 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   }
 
   @Override
-  public int getDataSetExpiryDays(UID dataSet) {
+  public double getDataSetExpiryDays(UID dataSet) {
     String sql = "SELECT ds.expirydays FROM dataset ds WHERE ds.uid = :ds";
     Object res =
         getSession()
             .createNativeQuery(sql)
             .setParameter("ds", dataSet.getValue())
             .getSingleResult();
-    return res instanceof Number n ? n.intValue() : 0;
+    return res instanceof Number n ? n.doubleValue() : 0;
   }
 
   @Override
@@ -703,7 +703,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
       Stream<UID> optionCombos, String accessPattern) {
     UserDetails user = getCurrentUserDetails();
     if (user.isSuper()) return List.of();
-    String accessSql = generateSQlQueryForSharingCheck("co.sharing", user, accessPattern);
+    String accessSql = generateNullSafeSQlQueryForSharingCheck("co.sharing", user, accessPattern);
     @Language("SQL")
     String sql =
         """

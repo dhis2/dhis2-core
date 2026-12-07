@@ -41,11 +41,11 @@ import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.unauthorized;
 import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.RuntimeJsonMappingException;
-import io.github.classgraph.ClassGraph;
 import jakarta.persistence.PersistenceException;
 import jakarta.servlet.ServletException;
 import java.beans.PropertyEditorSupport;
 import java.text.MessageFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
@@ -94,6 +94,7 @@ import org.hisp.dhis.tracker.TrackerIdSchemeParam;
 import org.hisp.dhis.tracker.deduplication.PotentialDuplicateConflictException;
 import org.hisp.dhis.tracker.deduplication.PotentialDuplicateForbiddenException;
 import org.hisp.dhis.util.DateUtils;
+import org.hisp.dhis.webapi.EnumClassPathScanningCandidateComponentProvider;
 import org.hisp.dhis.webapi.controller.exception.MetadataImportConflictException;
 import org.hisp.dhis.webapi.controller.exception.MetadataSyncException;
 import org.hisp.dhis.webapi.controller.exception.MetadataVersionException;
@@ -102,6 +103,8 @@ import org.hisp.dhis.webapi.controller.tracker.imports.IdSchemeParamEditor;
 import org.hisp.dhis.webapi.security.apikey.ApiTokenAuthenticationException;
 import org.hisp.dhis.webapi.security.apikey.ApiTokenError;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.convert.ConversionFailedException;
 import org.springframework.core.convert.TypeDescriptor;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -161,14 +164,16 @@ public class CrudControllerAdvice {
   private final Map<Class<?>, Function<String, Object>> enumFromText = new HashMap<>();
 
   public CrudControllerAdvice() {
-    this.enumClasses =
-        new ClassGraph()
-            .acceptPackages("org.hisp.dhis")
-            .enableClassInfo()
-            .scan()
-            .getAllClasses()
-            .getEnums()
-            .loadClasses();
+    ClassPathScanningCandidateComponentProvider scanner =
+        new EnumClassPathScanningCandidateComponentProvider();
+    this.enumClasses = new ArrayList<>();
+    for (BeanDefinition enumClass : scanner.findCandidateComponents("org.hisp.dhis")) {
+      try {
+        enumClasses.add(Class.forName(enumClass.getBeanClassName()));
+      } catch (ClassNotFoundException e) {
+        log.warn("Failed to load enum class: " + enumClass.getBeanClassName());
+      }
+    }
     enumFromText.put(PeriodTypeEnum.class, PeriodTypeEnum::of);
   }
 
@@ -495,7 +500,7 @@ public class CrudControllerAdvice {
   @ExceptionHandler(QueryRuntimeException.class)
   @ResponseBody
   public WebMessage queryRuntimeExceptionHandler(QueryRuntimeException ex) {
-    return conflict(ex.getMessage(), ex.getErrorCode());
+    return conflict(ex.getMessage(), ex.getErrorCode(), ex.getDevMessage());
   }
 
   @ExceptionHandler(DeleteNotAllowedException.class)

@@ -21,7 +21,7 @@ show_usage() {
   echo "                        Valid values: dev"
   echo "                        Pattern: s3://databases.dhis2.org/<dir>/<type>/<version>/dhis2-db-<type>.sql.gz"
   echo "  DB_TYPE               Database type (default: sierra-leone)"
-  echo "                        Valid values without DB_DIR: sierra-leone, hmis"
+  echo "                        Valid values without DB_DIR: sierra-leone, hmis, perfland-mnch"
   echo "                        Valid values with DB_DIR: platform-perf"
   echo "  DB_VERSION            Database version (default: dev)"
   echo "                        Must be alphanumeric, dots, hyphens, underscores only"
@@ -48,6 +48,10 @@ show_usage() {
   echo "  CAPTURE_SQL_LOGS      Capture and analyze SQL logs for non-warmup runs"
   echo "                        Set to any non-empty value to enable (default: disabled)"
   echo "                        Analysis requires pgbadger: https://github.com/darold/pgbadger"
+  echo "  CAPTURE_SQL_STATS     Capture per query statistics (pg_stat_statements) of every run"
+  echo "                        into sql-stats.tsv, sql-stats.env and sql-stats-top.md of its report"
+  echo "                        Set to any non-empty value to enable (default: disabled)"
+  echo "                        Compare two runs: scripts/sql-stats.sh compare <baseline> <candidate>"
   echo "  PROF_ARGS             Async-profiler arguments (enables profiling)"
   echo "                        Options: https://github.com/async-profiler/async-profiler/blob/master/docs/ProfilerOptions.md"
   echo "  MVN_ARGS              Additional Maven arguments passed to mvn gatling:test"
@@ -123,6 +127,7 @@ POPULATE_SCRIPT=${POPULATE_SCRIPT:-""}
 REPORT_SUFFIX=${REPORT_SUFFIX:-""}
 CAPTURE_DHIS2_LOGS=${CAPTURE_DHIS2_LOGS:-""}
 CAPTURE_SQL_LOGS=${CAPTURE_SQL_LOGS:-""}
+CAPTURE_SQL_STATS=${CAPTURE_SQL_STATS:-""}
 PROF_ARGS=${PROF_ARGS:=""}
 MVN_ARGS=${MVN_ARGS:-""}
 DHIS_CONF_FILE=${DHIS_CONF_FILE:-"dhis.conf"}
@@ -159,11 +164,11 @@ fi
 if [ -z "$DB_DIR" ]; then
   # No DB_DIR: only standard public databases are allowed
   case "$DB_TYPE" in
-    sierra-leone|hmis)
+    sierra-leone|hmis|perfland-mnch)
       # Valid
       ;;
     *)
-      echo "Error: DB_TYPE must be 'sierra-leone' or 'hmis' when DB_DIR is not set, got: $DB_TYPE" >&2
+      echo "Error: DB_TYPE must be 'sierra-leone', 'hmis' or 'perfland-mnch' when DB_DIR is not set, got: $DB_TYPE" >&2
       echo "Set DB_DIR to use a custom database type" >&2
       echo "Run '$0' without arguments to see usage" >&2
       exit 1
@@ -220,12 +225,16 @@ cleanup() {
 
   # Post-processing that has to be done after all runs complete
   post_process_gatling_logs || echo "Warning: Failed to post-process Gatling logs"
+  summarize_sql_stats
 
   echo ""
   echo "Cleaning up containers..."
   local compose_files=("-f" "docker-compose.yml")
   if [ -n "$PROF_ARGS" ]; then
     compose_files+=("-f" "docker-compose.profile.yml")
+  fi
+  if [ -n "$CAPTURE_SQL_STATS" ]; then
+    compose_files+=("-f" "docker-compose.sql-stats.yml")
   fi
   if [ -n "$COMPOSE_EXTRA_FILE" ]; then
     compose_files+=("-f" "$COMPOSE_EXTRA_FILE")
@@ -259,10 +268,59 @@ get_compose_args() {
   if [ -n "$PROF_ARGS" ]; then
     args+=("-f" "docker-compose.profile.yml")
   fi
+  if [ -n "$CAPTURE_SQL_STATS" ]; then
+    args+=("-f" "docker-compose.sql-stats.yml")
+  fi
   if [ -n "$COMPOSE_EXTRA_FILE" ]; then
     args+=("-f" "$COMPOSE_EXTRA_FILE")
   fi
   echo "${args[@]}"
+}
+
+cpu_governor() {
+  cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null || echo 'unknown'
+}
+
+cpu_no_turbo() {
+  # Intel only, 1 means turbo is off
+  cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || echo 'unknown'
+}
+
+warn_if_cpu_clock_not_fixed() {
+  # The CPU clock affects every timing. The GitHub runner fixes it (performance governor, turbo off)
+  # with settings that live outside this repository and are lost on a reinstall.
+  if [ "${GITHUB_ACTIONS:-}" = "true" ] \
+    && { [ "$(cpu_governor)" != "performance" ] || [ "$(cpu_no_turbo)" != "1" ]; }; then
+    echo "::warning::CPU clock not fixed (governor $(cpu_governor), no_turbo $(cpu_no_turbo)): timings vary more"
+  fi
+}
+
+################################################################################
+# RESOURCES
+################################################################################
+# What each part used and waited for during a Gatling run, see scripts/resources.sh. The counters
+# are read right before and right after mvn gatling:test, so nothing runs during the measurement.
+
+report_resources() {
+  # <run directory> <warmup number>: prints the run's resources, and on a measured run warns about
+  # each wait
+  local dir="$1"
+  local warmup_num="$2"
+  [ -f "$dir/resources.env" ] || return 0
+  echo ""
+  scripts/resources.sh table "$dir"
+  [ "$warmup_num" -eq 0 ] || return 0
+  local warning
+  scripts/resources.sh warnings "$dir" | while IFS= read -r warning; do
+    case $warning in
+      *" waited for "*) warning+=": timings may include waiting" ;;
+    esac
+    if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+      echo "::warning::${REPORT_SUFFIX:+$REPORT_SUFFIX: }$warning"
+    else
+      echo "Warning: $warning"
+    fi
+  done
 }
 
 pull_mutable_image() {
@@ -821,10 +879,11 @@ generate_metadata() {
     echo "REPORT_SUFFIX=$REPORT_SUFFIX"
     echo "CAPTURE_DHIS2_LOGS=$CAPTURE_DHIS2_LOGS"
     echo "CAPTURE_SQL_LOGS=$CAPTURE_SQL_LOGS"
+    echo "CAPTURE_SQL_STATS=$CAPTURE_SQL_STATS"
     echo "PROF_ARGS=\"$PROF_ARGS\""
     echo "MVN_ARGS=\"$MVN_ARGS\""
     echo ""
-    echo "# Additional metadata"
+    echo "# Additional metadata (recorded by this run, not inputs)"
     echo "GIT_BRANCH_PERFORMANCE_TESTS=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'unknown')"
     echo "GIT_COMMIT_PERFORMANCE_TESTS=$git_commit"
     echo "GIT_DIRTY_PERFORMANCE_TESTS=$([ -n "$(git status --porcelain 2>/dev/null)" ] && echo 'true' || echo 'false')"
@@ -837,6 +896,9 @@ generate_metadata() {
     if [ -n "$dhis2_labels" ]; then
       echo "$dhis2_labels"
     fi
+    echo "HOST_CPU_GOVERNOR=$(cpu_governor)"
+    echo "HOST_CPU_NO_TURBO=$(cpu_no_turbo)"
+    echo "HOST_KERNEL=$(uname -r)"
   } > "$simulation_run_file"
 
   echo "done"
@@ -864,6 +926,8 @@ print_output_summary() {
   [ -f "$dir/profile.html" ]   && files+=("profile.html|Profiler flamegraph")
   [ -f "$dir/dhis.log" ]       && files+=("dhis.log|DHIS2 application log")
   [ -f "$dir/pgbadger.html" ]  && files+=("pgbadger.html|SQL analysis")
+  [ -f "$dir/resources.env" ]  && files+=("resources.env|Resources used")
+  [ -f "$dir/sql-stats-top.md" ] && files+=("sql-stats-top.md|SQL statistics")
 
   if [ ${#files[@]} -gt 0 ]; then
     for entry in "${files[@]}"; do
@@ -891,6 +955,43 @@ enable_sql_logs() {
   docker compose exec db psql --username=dhis --quiet --command="SELECT pg_rotate_logfile();" > /dev/null
 }
 
+# pg_stat_statements is reset right before each run and saved right after it, so each report has
+# the statistics of its run only. Failures only warn: the statistics are optional, the run is not.
+SQL_STATS_RESET=""
+
+reset_sql_stats() {
+  SQL_STATS_RESET=""
+  if [ -z "$CAPTURE_SQL_STATS" ]; then
+    return 0
+  fi
+  if scripts/sql-stats.sh reset; then
+    SQL_STATS_RESET=true
+  else
+    echo "Warning: Failed to reset SQL statistics, this run gets none"
+  fi
+}
+
+save_sql_stats() {
+  local gatling_dir="$1"
+  if [ -z "$SQL_STATS_RESET" ]; then
+    return 0
+  fi
+  scripts/sql-stats.sh save "$gatling_dir"
+}
+
+summarize_sql_stats() {
+  # Needs simulation.csv, so runs after post_process_gatling_logs
+  if [ -z "$CAPTURE_SQL_STATS" ]; then
+    return 0
+  fi
+  local dir
+  for dir in target/gatling/*/; do
+    if [ -f "$dir/sql-stats.tsv" ] && [ -f "$dir/simulation.csv" ]; then
+      scripts/sql-stats.sh top "$dir" > "$dir/sql-stats-top.md" || echo "Warning: Failed to summarize SQL statistics of $dir"
+    fi
+  done
+}
+
 run_simulation() {
   local warmup_num="${1:-0}"
   local mvn_args="$MVN_ARGS"
@@ -900,7 +1001,13 @@ run_simulation() {
   fi
 
   enable_sql_logs "$warmup_num"
+  reset_sql_stats
   start_profiler
+
+  # Read the counters right around mvn, after the profiler starts and before it stops, so they
+  # measure the Gatling run only
+  local resources_before resources_after
+  resources_before=$(scripts/resources.sh snapshot) || echo "Warning: Failed to read resources"
 
   echo "Running $SIMULATION_CLASS..."
   # Allow Maven to fail (e.g., assertion failures) but continue to post-process results
@@ -914,6 +1021,7 @@ run_simulation() {
   local mvn_exit_code=$?
   set -e
 
+  resources_after=$(scripts/resources.sh snapshot) || echo "Warning: Failed to read resources"
   stop_profiler
 
   # Find the gatling report directory
@@ -924,6 +1032,9 @@ run_simulation() {
 
   # If we found a gatling directory, process it
   if [ -n "$gatling_run_dir" ] && [ -d "$gatling_run_dir" ]; then
+    # Right after the run, before the post-processing below adds idle time
+    save_sql_stats "$gatling_run_dir" || echo "Warning: Failed to save SQL statistics"
+
     # Build suffix from REPORT_SUFFIX and warmup indicator
     local suffix_parts=()
     if [ -n "$REPORT_SUFFIX" ]; then
@@ -957,6 +1068,9 @@ run_simulation() {
     post_process_profiler_data "$gatling_run_dir" || echo "Warning: Failed to post-process profiler data"
     post_process_sql_logs "$gatling_run_dir" "$warmup_num" || echo "Warning: Failed to post-process SQL logs"
     generate_metadata "$gatling_run_dir" || echo "Warning: Failed to generate metadata"
+    scripts/resources.sh diff <(echo "$resources_before") <(echo "$resources_after") \
+      > "$gatling_run_dir/resources.env" || echo "Warning: Failed to write resources"
+    report_resources "$gatling_run_dir" "$warmup_num" || echo "Warning: Failed to report resources"
 
     # Track non-warmup run directory for output summary (shown after post-processing)
     if [ "$warmup_num" -eq 0 ]; then
@@ -973,6 +1087,7 @@ run_simulation() {
 ################################################################################
 # MAIN EXECUTION
 ################################################################################
+warn_if_cpu_clock_not_fixed
 pull_mutable_image
 ensure_db_image
 
@@ -981,6 +1096,10 @@ echo "========================================"
 echo "PHASE: Container Startup"
 echo "========================================"
 start_containers
+
+if [ -n "$CAPTURE_SQL_STATS" ]; then
+  scripts/sql-stats.sh init || echo "Warning: Failed to create the pg_stat_statements extension"
+fi
 
 if [ -n "$POPULATE_SCRIPT" ]; then
   echo ""

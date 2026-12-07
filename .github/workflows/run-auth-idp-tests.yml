@@ -36,7 +36,16 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-          cache: maven
+      - name: Cache Maven repository
+        if: env.REUSE_PR_IMAGE != 'true'
+        uses: actions/cache@v6
+        with:
+          # Same path and key as setup-java's `cache: maven` (the cache version hashes the literal
+          # path), so its caches are reused; restore-keys lets a pom change start from the newest
+          # older cache instead of an empty repo (GeoTools is only on repo.osgeo.org).
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: setup-java-Linux-x64-maven-
 
       - name: Wait for PR image from api tests build
         if: env.REUSE_PR_IMAGE == 'true'
@@ -61,14 +70,15 @@ jobs:
         if: env.REUSE_PR_IMAGE != 'true'
         run: |
           mvn clean verify --threads 2C --batch-mode --no-transfer-progress \
-            -DskipTests -Dpackaging.type=jar -Dmdep.analyze.skip --update-snapshots --file dhis-2/pom.xml \
-            --projects dhis-web-server --also-make --activate-profiles embedded,jibDockerBuild \
-            -Djib.to.image=$CORE_IMAGE_NAME
+            -DskipTests -Dmdep.analyze.skip --update-snapshots --file dhis-2/pom.xml \
+            --projects dhis-web-server --also-make --activate-profiles embedded
+          mvn --batch-mode --no-transfer-progress --file docker/image/pom.xml \
+            antrun:run@prepare jib:dockerBuild -Djib.to.image=$CORE_IMAGE_NAME
 
       - name: Run auth IdP tests
         run: |
           cd dhis-2/dhis-test-e2e
-          DHIS2_E2E_TEST_ARGS="-Pauth-idp" SELENIUM_IMAGE=selenium/standalone-chrome:latest DHIS2_IMAGE=$CORE_IMAGE_NAME \
+          SELENIUM_IMAGE=selenium/standalone-chrome:latest DHIS2_IMAGE=$CORE_IMAGE_NAME \
             docker compose -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.e2e-auth.yml \
             up --remove-orphans --exit-code-from test
 
@@ -90,7 +100,7 @@ jobs:
   send-slack-message:
     runs-on: ubuntu-latest
     if: |
-      always() &&
+      !cancelled() &&
       contains(needs.*.result, 'failure') &&
       github.event_name == 'schedule'
     needs: [auth-idp-test]
