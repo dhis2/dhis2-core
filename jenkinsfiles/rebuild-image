@@ -20,7 +20,7 @@ pipeline {
         stage('Rebuild Docker images') {
             environment {
                 OLD_VERSION_SCHEMA_PREFIX = '2'
-                IMAGE_REPOSITORY = 'dhis2/core'
+                IMAGE_REPOSITORY = 'dhis2/core-pr' // TEST ONLY: never push test rebuilds to dhis2/core
                 SUPPORTED_VERSIONS_JSON = sh(returnStdout: true, script: 'curl -fsSL "https://releases.dhis2.org/v1/versions/stable.json" | jq -r \'.versions[] | select(.supported == true)\'').trim()
             }
 
