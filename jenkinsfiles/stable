@@ -3,19 +3,23 @@
 /*
 TEST BRANCH, NEVER MERGE. Delete the branch after the test.
 
-patch/2.99.0 is not a release. It tries the release flow we want: the build agent builds and uploads
-the WAR, and a separate signing agent signs what is in the bucket.
+patch/2.99.0 is not a release. It tries the release flow we want, with the shape of the real stable
+pipeline: one build agent for the whole run, and a separate signing agent that the signing job
+allocates. Two agents in total.
 
 What this pipeline does:
-1. Build agent (ec2-jdk17): builds the WAR the way the real stable pipeline does, with tests skipped,
-   and uploads it to a test path, s3://releases.dhis2.org/signing-test/patch-2.99.0-<build>/dhis.war.
+1. Build: builds the WAR the way the real stable pipeline does, with tests skipped.
+2. Sync WAR: uploads it to a test path, s3://releases.dhis2.org/signing-test/patch-2.99.0-<build>/dhis.war.
    That path is not a release location.
-2. It then starts the job release-signing/sign-release, exactly as a real release pipeline will. That
-   job runs on its own signing agent (ec2-jdk17-signing) with no dhis2-core source tree. It downloads
-   the WAR from the bucket, refuses it unless its sha256 is the one this build reported, signs it on
-   the Sigstore STAGING instance, verifies, and uploads the bundle next to the WAR.
-3. Build agent again: checks that the bundle in the bucket is for the WAR of this build, then deletes
-   the WAR and the bundle. The deletion also runs when the build fails or is aborted.
+3. Sign: starts the job release-signing/sign-release, exactly as a real release pipeline will, and
+   waits for it. That job runs on its own signing agent (ec2-jdk17-signing) with no dhis2-core source
+   tree. It downloads the WAR from the bucket, refuses it unless its sha256 is the one this build
+   reported, signs it on the Sigstore STAGING instance, verifies, and uploads the bundle next to the
+   WAR. The build agent does nothing meanwhile.
+4. Check bundle: back on the build agent, checks that the bundle in the bucket is for the WAR of this
+   build. In the real pipeline "Update stable.json" comes here, so a release is only announced
+   after it is signed.
+5. Always, also when the build fails or is aborted: deletes the WAR and the bundle from the test path.
 
 What it does not do, on purpose: no Docker image, no release key in releases.dhis2.org, no
 stable.json, no play instance, no Slack.
@@ -26,7 +30,9 @@ If a build is killed before the cleanup: aws s3 rm --recursive s3://releases.dhi
 */
 
 pipeline {
-    agent none
+    agent {
+        label 'ec2-jdk17'
+    }
 
     options {
         timeout(time: 90)
@@ -41,11 +47,7 @@ pipeline {
     }
 
     stages {
-        stage('Build and upload to the test path') {
-            agent {
-                label 'ec2-jdk17'
-            }
-
+        stage('Build') {
             steps {
                 echo 'Building DHIS2 ...'
                 script {
@@ -57,13 +59,18 @@ pipeline {
                 }
 
                 echo "WAR sha256 on the build agent: ${env.WAR_SHA256}"
+            }
+        }
+
+        stage('Sync WAR') {
+            steps {
                 sh 'aws s3 cp --no-progress dhis-2/dhis-web-server/target/dhis.war "s3://$RELEASES_BUCKET/$TEST_KEY"'
             }
         }
 
         stage('Sign') {
-            // No agent here: this build only waits. The job allocates its own signing agent, and a
-            // failed signing job fails this stage.
+            // The build agent only waits here. The job allocates its own signing agent, and a failed
+            // signing job fails this stage.
             steps {
                 build job: 'release-signing/sign-release', parameters: [
                     string(name: 'SIGSTORE_ENV', value: 'staging'),
@@ -71,44 +78,33 @@ pipeline {
                     string(name: 'WAR_SHA256', value: env.WAR_SHA256),
                     text(name: 'IMAGE_DIGESTS', value: ''),
                 ]
+            }
+        }
 
-                script {
-                    env.SIGNED = 'true'
-                }
+        stage('Check bundle') {
+            steps {
+                // The bundle the signing agent published must be for the WAR this build produced
+                sh '''
+                    aws s3 cp --no-progress "s3://$RELEASES_BUCKET/$TEST_KEY.sigstore.json" bundle.json
+                    bundle_sha256="$(jq -r .messageSignature.messageDigest.digest bundle.json | base64 -d | od -An -tx1 | tr -d ' \\n')"
+                    echo "sha256 on the build agent: $WAR_SHA256"
+                    echo "sha256 in the bundle:      $bundle_sha256"
+                    if [ "$bundle_sha256" != "$WAR_SHA256" ]; then
+                        echo "The published bundle is not for the WAR of this build"
+                        exit 1
+                    fi
+                    echo "OK: the bundle in the bucket is for the WAR of this build"
+                '''
             }
         }
     }
 
     post {
         always {
-            script {
-                node('ec2-jdk17') {
-                    try {
-                        if (env.SIGNED == 'true') {
-                            // The bundle the signing agent published must be for the WAR this build produced
-                            sh '''
-                                aws s3 cp --no-progress "s3://$RELEASES_BUCKET/$TEST_KEY.sigstore.json" bundle.json
-                                bundle_sha256="$(jq -r .messageSignature.messageDigest.digest bundle.json | base64 -d | od -An -tx1 | tr -d ' \\n')"
-                                echo "sha256 on the build agent: $WAR_SHA256"
-                                echo "sha256 in the bundle:      $bundle_sha256"
-                                if [ "$bundle_sha256" != "$WAR_SHA256" ]; then
-                                    echo "The published bundle is not for the WAR of this build"
-                                    exit 1
-                                fi
-                                echo "OK: the bundle in the bucket is for the WAR of this build"
-                            '''
-                        }
-                    } catch (e) {
-                        currentBuild.result = 'FAILURE'
-                        echo "Bundle check failed: ${e}"
-                    } finally {
-                        sh '''
-                            aws s3 rm "s3://$RELEASES_BUCKET/$TEST_KEY"
-                            aws s3 rm "s3://$RELEASES_BUCKET/$TEST_KEY.sigstore.json"
-                        '''
-                    }
-                }
-            }
+            sh '''
+                aws s3 rm "s3://$RELEASES_BUCKET/$TEST_KEY"
+                aws s3 rm "s3://$RELEASES_BUCKET/$TEST_KEY.sigstore.json"
+            '''
         }
     }
 }
