@@ -48,6 +48,7 @@ import org.hisp.dhis.feedback.NotFoundException;
 import org.hisp.dhis.feedback.ObjectReport;
 import org.hisp.dhis.jsontree.JsonMixed;
 import org.hisp.dhis.query.GetObjectListParams;
+import org.hisp.dhis.query.Query;
 import org.hisp.dhis.scheduling.JobConfiguration;
 import org.hisp.dhis.scheduling.JobConfigurationService;
 import org.hisp.dhis.scheduling.JobEntry;
@@ -86,6 +87,15 @@ public class JobConfigurationController
 
   private final JobConfigurationService jobConfigurationService;
   private final JobSchedulerService jobSchedulerService;
+
+  /**
+   * The scheduler writes job rows through a stateless session, which does not invalidate the query
+   * cache. A cached list could then contain jobs that have been deleted since.
+   */
+  @Override
+  protected void modifyGetObjectList(GetObjectListParams params, Query<JobConfiguration> query) {
+    query.setCacheable(false);
+  }
 
   @Maturity.Beta
   @RequiresAuthority(anyOf = F_JOB_LOG_READ)
