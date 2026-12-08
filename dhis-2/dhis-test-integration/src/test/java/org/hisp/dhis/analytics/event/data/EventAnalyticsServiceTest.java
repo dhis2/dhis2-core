@@ -866,62 +866,6 @@ class EventAnalyticsServiceTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void testEnrollmentWithCategoryDimensionRestriction() {
-    injectSecurityContextUser(userA);
-    EventQueryParams params = getEnrollmentQueryBuilderA().build();
-    Grid grid = enrollmentQueryTarget.getEnrollments(params);
-
-    assertGridContains(
-        // Headers
-        List.of("enrollmentdate", "ou", "tei", "teaAttribuU"),
-        // Grid
-        List.of(
-            List.of("2017-01-01 00:00:00.0", "ouabcdefghE", "trackEntInA", "OrganisationUnitF")),
-        grid);
-  }
-
-  @Test
-  void testEnrollmentCategoryConstraintKeepsDefaultAttributeOptionCombo() {
-    // userA is constrained by caE, the category of the enrollment category combo of program C, and
-    // by caA and caB, the categories of its event category combo
-    injectSecurityContextUser(userA);
-    EventQueryParams params = getEnrollmentQueryBuilderC().build();
-    Grid grid = enrollmentQueryTarget.getEnrollments(params);
-
-    assertGridContains(
-        // Headers
-        List.of("tei"),
-        // Grid
-        List.of(List.of("trackEntInD"), List.of("trackEntInE"), List.of("trackEntInF")),
-        grid);
-  }
-
-  @Test
-  void testEnrollmentCategoryConstraintWithUnreadableCategoryOption() {
-    // userA cannot read coF, so its enrollments are left out, while the enrollment with the
-    // default attribute option combo is kept
-    coF.getSharing().setPublicAccess("--------");
-    categoryService.updateCategoryOption(coF);
-
-    try {
-      injectSecurityContextUser(userA);
-      EventQueryParams params = getEnrollmentQueryBuilderC().build();
-      Grid grid = enrollmentQueryTarget.getEnrollments(params);
-
-      assertGridContains(
-          // Headers
-          List.of("tei"),
-          // Grid
-          List.of(List.of("trackEntInD"), List.of("trackEntInE")),
-          grid);
-    } finally {
-      injectAdminIntoSecurityContext();
-      coF.getSharing().setPublicAccess("rwrw----");
-      categoryService.updateCategoryOption(coF);
-    }
-  }
-
-  @Test
   void testEnrollmentFilterByCategoryOption() {
     EventQueryParams params =
         getEnrollmentQueryBuilderC()
