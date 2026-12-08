@@ -55,6 +55,8 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -312,6 +314,53 @@ class JdbcOwnershipAnalyticsTableManagerTest extends TestBase {
     assertEquals(Map.of(TRACKEDENTITY, te1, STARTDATE, start1, ENDDATE, end1, OU, ou1), map0);
     assertEquals(Map.of(TRACKEDENTITY, te2, STARTDATE, start2, ENDDATE, end2, OU, ou2), map1);
     assertEquals(Map.of(TRACKEDENTITY, te2, STARTDATE, start3, ENDDATE, end3, OU, ou2), map2);
+  }
+
+  @Test
+  void testPopulateTableConvertsLocalDateTimeToTimestamp() throws SQLException {
+    String te1 = "teUid00001";
+    String ou1 = "orgUnit0001";
+    LocalDateTime end1 = LocalDateTime.of(2026, 3, 3, 10, 51, 44, 599_000_000);
+
+    when(jdbcConfiguration.getDialect()).thenReturn(StatementDialect.POSTGRESQL);
+    when(jdbcConfiguration.getDataSource()).thenReturn(dataSource);
+    when(dataSource.getConnection()).thenReturn(connection);
+    when(connection.createStatement()).thenReturn(statement);
+
+    // The MySQL driver used for Doris returns DATETIME columns as LocalDateTime
+    ResultSet resultSet1 = mock(ResultSet.class);
+
+    doAnswer(
+            invocation -> {
+              RowCallbackHandler callbackHandler = invocation.getArgument(1);
+              callbackHandler.processRow(resultSet1);
+              return null;
+            })
+        .when(jdbcTemplate)
+        .query(anyString(), any(RowCallbackHandler.class));
+
+    when(resultSet1.getObject(1)).thenReturn(te1);
+    when(resultSet1.getObject(2)).thenReturn("1001-01-01");
+    when(resultSet1.getObject(3)).thenReturn(end1);
+    when(resultSet1.getObject(4)).thenReturn(ou1);
+
+    AnalyticsTableUpdateParams params = AnalyticsTableUpdateParams.newBuilder().build();
+
+    try (MockedStatic<JdbcOwnershipWriter> mocked = mockStatic(JdbcOwnershipWriter.class)) {
+      mocked.when(() -> JdbcOwnershipWriter.getInstance(any())).thenReturn(writer);
+
+      manager.populateTable(params, partitionA);
+    }
+
+    List<Invocation> writerInvocations = getInvocations(writer);
+    assertEquals(1, writerInvocations.size());
+
+    Map<String, Object> map0 = writerInvocations.get(0).getArgument(0);
+
+    assertEquals(
+        Map.of(
+            TRACKEDENTITY, te1, STARTDATE, "1001-01-01", ENDDATE, Timestamp.valueOf(end1), OU, ou1),
+        map0);
   }
 
   @Test

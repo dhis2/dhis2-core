@@ -39,6 +39,8 @@ import static org.hisp.dhis.program.ProgramType.WITHOUT_REGISTRATION;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -292,10 +294,22 @@ public class JdbcOwnershipAnalyticsTableManager extends AbstractEventJdbcTableMa
     Map<String, Object> rowMap = new HashMap<>();
 
     for (int i = 0; i < columnNames.size(); i++) {
-      rowMap.put(columnNames.get(i), resultSet.getObject(i + 1));
+      rowMap.put(columnNames.get(i), toDateIfLocalDateTime(resultSet.getObject(i + 1)));
     }
 
     return rowMap;
+  }
+
+  /**
+   * The PostgreSQL driver returns timestamp columns as {@link Timestamp}, while the MySQL driver
+   * used for Doris returns them as {@link LocalDateTime}. {@link JdbcOwnershipWriter} works with
+   * {@link Date}, so convert {@link LocalDateTime} values to {@link Timestamp}.
+   *
+   * @param value the column value.
+   * @return the value, with a {@link LocalDateTime} converted to a {@link Timestamp}.
+   */
+  private static Object toDateIfLocalDateTime(Object value) {
+    return value instanceof LocalDateTime localDateTime ? Timestamp.valueOf(localDateTime) : value;
   }
 
   /**
