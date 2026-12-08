@@ -55,7 +55,6 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import org.hibernate.Session;
 import org.hibernate.query.NativeQuery;
@@ -302,8 +301,8 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   public DataEntryValue getPartialDataValue(
       @Nonnull UID dataElement,
       @Nonnull UID orgUnit,
-      @CheckForNull UID categoryOptionCombo,
-      @CheckForNull UID attributeOptionCombo,
+      @Nonnull UID categoryOptionCombo,
+      @Nonnull UID attributeOptionCombo,
       @Nonnull Period period) {
     String sql =
         """
@@ -315,8 +314,6 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
         AND dv.attributeoptioncomboid = (SELECT aoc.categoryoptioncomboid FROM categoryoptioncombo aoc WHERE aoc.uid = :aoc)
         AND dv.periodid = (SELECT pe.periodid FROM period pe WHERE pe.iso = :iso)
       """;
-    if (categoryOptionCombo == null) categoryOptionCombo = getDefaultCategoryOptionComboUid();
-    if (attributeOptionCombo == null) attributeOptionCombo = getDefaultCategoryOptionComboUid();
     List<Object[]> rows =
         createNativeRawQuery(sql)
             .setParameter("de", dataElement.getValue())
@@ -436,7 +433,6 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   public UIDConnection getCocNotInDataSet(UID dataSet, Stream<UIDConnection> deCocPairs) {
     // the core idea is that we unfold the mapping into a list of DE-COC pairs and use that a bulk
     // input we test with
-    UID defaultCoc = getDefaultCategoryOptionComboUid();
     List<String> deFlat = new ArrayList<>();
     List<String> cocFlat = new ArrayList<>();
     deCocPairs
@@ -445,7 +441,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
             pair -> {
               deFlat.add(pair.from().getValue());
               UID coc = pair.to();
-              cocFlat.add(coc == null ? defaultCoc.getValue() : coc.getValue());
+              cocFlat.add(coc.getValue());
             });
 
     String sql =
@@ -514,13 +510,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
             )
         )""";
     String ds = dataSet.getValue();
-    UID defaultAoc = getDefaultCategoryOptionComboUid();
-    String[] aoc =
-        optionCombos
-            .map(id -> id == null ? defaultAoc : id)
-            .map(UID::getValue)
-            .distinct()
-            .toArray(String[]::new);
+    String[] aoc = optionCombos.map(UID::getValue).distinct().toArray(String[]::new);
     return listAsStrings(sql, q -> q.setParameter("aoc", aoc).setParameter("ds", ds));
   }
 
@@ -806,7 +796,6 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
               .collect(joining(","));
       sql = sql1.replace("(:de1, :coc1, :aoc1)", triplets);
     }
-    UID defaultCoc = getDefaultCategoryOptionComboUid();
     String[] ou = scope.orgUnits().stream().map(UID::getValue).toArray(String[]::new);
     String[] pe = scope.periods().stream().map(Period::getIsoDate).toArray(String[]::new);
     NativeQuery<?> query = createNativeRawQuery(sql).setParameter("ou", ou).setParameter("pe", pe);
@@ -815,9 +804,9 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
     for (DataEntryGroup.Scope.Element e : scope.elements()) {
       query.setParameter("de" + i, e.dataElement().getValue());
       UID coc = e.categoryOptionCombo();
-      query.setParameter("coc" + i, coc == null ? defaultCoc.getValue() : coc.getValue());
+      query.setParameter("coc" + i, coc.getValue());
       UID aoc = e.attributeOptionCombo();
-      query.setParameter("aoc" + i, aoc == null ? defaultCoc.getValue() : aoc.getValue());
+      query.setParameter("aoc" + i, aoc.getValue());
       i++;
     }
     return query;
@@ -993,17 +982,14 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
     Map<String, Long> ous = getOrgUnitIdMap(values.stream().map(DataEntryValue::orgUnit));
     Map<String, Long> cocs = getOptionComboIdMap(values);
     Map<String, Long> pes = getPeriodsIdMap(values);
-    long defaultCoc = getDefaultCategoryOptionComboId();
-    Function<UID, Long> cocOf = uid -> uid == null ? defaultCoc : cocs.get(uid.getValue());
 
     List<DataEntryRow> internalValues = new ArrayList<>(values.size());
-
     for (DataEntryValue value : values) {
       Long de = des.get(value.dataElement().getValue());
       Long pe = pes.get(value.period().getIsoDate());
       Long ou = ous.get(value.orgUnit().getValue());
-      Long coc = cocOf.apply(value.categoryOptionCombo());
-      Long aoc = cocOf.apply(value.attributeOptionCombo());
+      Long coc = cocs.get(value.categoryOptionCombo().getValue());
+      Long aoc = cocs.get(value.attributeOptionCombo().getValue());
       if (de != null && pe != null && ou != null && coc != null && aoc != null) {
         Boolean deleted = value.deleted();
         if (deleted == null) deleted = false;
@@ -1044,12 +1030,9 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
     return getIdMap("categoryoptioncombo", ids);
   }
 
-  private long getDefaultCategoryOptionComboId() {
-    String sql = "select categoryoptioncomboid from categoryoptioncombo where name = 'default'";
-    return ((Number) getSession().createNativeQuery(sql).getSingleResult()).longValue();
-  }
-
-  private UID getDefaultCategoryOptionComboUid() {
+  @Nonnull
+  @Override
+  public UID getDefaultCategoryOptionComboUid() {
     String sql = "select uid from categoryoptioncombo where name = 'default'";
     return UID.of((String) getSession().createNativeQuery(sql).getSingleResult());
   }
@@ -1058,7 +1041,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
     return getOptionComboIdMap(
         Stream.concat(
             values.stream().map(DataEntryValue::categoryOptionCombo),
-            values.stream().map(DataEntryValue::attributeOptionCombo).filter(Objects::nonNull)));
+            values.stream().map(DataEntryValue::attributeOptionCombo)));
   }
 
   @Nonnull

@@ -144,6 +144,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     String deGroup = group.dataElement();
     String ouGroup = group.orgUnit();
     String aocGroup = group.attributeOptionCombo();
+
+    UID defaultCoc = store.getDefaultCategoryOptionComboUid();
     if (ids != null) {
       if (dataSet != null && ids.dataSets().isNotUID())
         dsOf = idCoder.mapDecodedIds(DS, ids.dataSets(), Stream.of(dataSet))::get;
@@ -237,7 +239,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       if (cocVal != null && cocVal.isEmpty()) cocVal = null;
       Map<String, String> co = dv.categoryOptions();
       String cocUID = null;
-      if (cocVal == null && co != null) {
+      boolean cocHasValue = cocVal != null && !cocVal.isEmpty();
+      if (!cocHasValue && co != null) {
         if (categoriesByDe == null) {
           if (ds == null) throw new BadRequestException(ErrorCode.E8101, i, co);
           IdProperty dataElements = ids == null ? IdProperty.UID : ids.dataElements();
@@ -258,19 +261,21 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
         Map<Set<String>, String> cocByOptions = cocByOptionsByDe.get(deVal);
         cocUID = cocByOptions == null ? null : cocByOptions.get(key);
         if (cocUID == null) throw new BadRequestException(ErrorCode.E8108, i, co);
-      } else {
-        cocUID = cocVal == null ? null : cocOf.apply(cocVal);
-        if (cocUID == null && cocVal != null)
-          throw new BadRequestException(ErrorCode.E8108, i, cocVal);
+      } else if (cocHasValue) {
+        cocUID = cocOf.apply(cocVal);
+        if (cocUID == null) throw new BadRequestException(ErrorCode.E8108, i, cocVal);
       }
-      UID coc = decodeUID(cocUID);
-      if (coc == null && cocUID != null) throw new BadRequestException(ErrorCode.E8109, i, cocUID);
+      UID coc = !cocHasValue ? defaultCoc : decodeUID(cocUID);
+      if (coc == null) throw new BadRequestException(ErrorCode.E8109, i, cocUID);
       // AOC
       String aocVal = dv.attributeOptionCombo();
-      if (aocVal != null && aocVal.isEmpty()) aocVal = null;
-      if (aocVal == null) aocVal = aocGroup;
+      boolean aocHasValue = aocVal != null && !aocVal.isEmpty();
+      if (!aocHasValue) {
+        aocVal = aocGroup;
+        aocHasValue = aocVal != null && !aocVal.isEmpty();
+      }
       String aCc = dv.attributeCombo();
-      if (aocVal == null && aCc != null) {
+      if (!aocHasValue && aCc != null) {
         if (aocOptionsByCc == null)
           aocOptionsByCc =
               store.getCategoryComboAocIdMapping(
@@ -281,11 +286,13 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
         if (aocVal == null)
           throw new BadRequestException(ErrorCode.E8127, i, aCc, dv.attributeOptions());
       }
-      String aocUID = aocVal == null ? null : aocOf.apply(aocVal);
-      if (aocUID == null && aocVal != null)
-        throw new BadRequestException(ErrorCode.E8110, i, aocVal);
-      UID aoc = decodeUID(aocUID);
-      if (aoc == null && aocUID != null) throw new BadRequestException(ErrorCode.E8111, i, aocUID);
+      String aocUID = null;
+      if (aocHasValue) {
+        aocUID = aocOf.apply(aocVal);
+        if (aocUID == null) throw new BadRequestException(ErrorCode.E8110, i, aocVal);
+      }
+      UID aoc = !aocHasValue ? defaultCoc : decodeUID(aocUID);
+      if (aoc == null) throw new BadRequestException(ErrorCode.E8111, i, aocUID);
 
       String value = dv.value();
       String comment = dv.comment();
@@ -322,12 +329,15 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       for (String id : deletion.orgUnits()) ouScope.add(decodeID(id, ouOf));
       List<Period> peScope = deletion.periods().stream().map(Period::of).toList();
       List<DataEntryGroup.Scope.Element> elements = new ArrayList<>();
-      for (DataEntryGroup.Input.Scope.Element e : deletion.elements())
+      for (DataEntryGroup.Input.Scope.Element e : deletion.elements()) {
+        String eCoc = e.categoryOptionCombo();
+        String eAoc = e.attributeOptionCombo();
         elements.add(
             new DataEntryGroup.Scope.Element(
                 decodeID(e.dataElement(), deOf),
-                decodeID(e.categoryOptionCombo(), cocOf),
-                decodeID(e.attributeOptionCombo(), aocOf)));
+                eCoc == null || eCoc.isEmpty() ? defaultCoc : decodeID(eCoc, cocOf),
+                eAoc == null || eAoc.isEmpty() ? defaultCoc : decodeID(eAoc, aocOf)));
+      }
       del = new DataEntryGroup.Scope(ouScope, peScope, elements);
     }
     return new DataEntryGroup(ds, completion, del, decoded);
@@ -993,8 +1003,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     Stream<UID> optionCombos();
 
     /**
-     * @return all attribute option combos in the source (must maintain nulls; not necessarily
-     *     distinct yet)
+     * @return all attribute option combos in the source (must not contain nulls for default AOC but
+     *     actual ID; not necessarily distinct yet)
      */
     Stream<UID> attributeOptionCombos();
 
@@ -1101,7 +1111,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
           .filter(
               dv -> {
                 UID aoc = dv.attributeOptionCombo();
-                return aoc != null && aocOuRestricted.contains(aoc.getValue());
+                return aocOuRestricted.contains(aoc.getValue());
               })
           .map(dv -> new UIDConnection(dv.orgUnit(), dv.attributeOptionCombo()));
     }
