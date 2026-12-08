@@ -816,7 +816,8 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   public int deleteByKeys(List<DataValueKey> keys) {
     // ATM it does not seem worth it to make a dedicated implementation
     // instead we do...
-    return upsertValues(keys.stream().map(DataValueKey::toDeletedValue).toList());
+    UID defaultCoc = getDefaultCategoryOptionComboUid();
+    return upsertValues(keys.stream().map(key -> key.toDeletedValue(() -> defaultCoc)).toList());
   }
 
   @Override

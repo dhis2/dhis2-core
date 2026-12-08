@@ -547,7 +547,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
   @Transactional
   public boolean deleteValue(boolean force, @CheckForNull UID dataSet, @Nonnull DataValueKey key)
       throws ConflictException, BadRequestException {
-    DataEntryValue value = key.toDeletedValue();
+    DataEntryValue value = key.toDeletedValue(store::getDefaultCategoryOptionComboUid);
     List<DataEntryError> errors = new ArrayList<>(1);
     ValidationSource source = ValidationSource.of(List.of(value));
     DataEntryGroup valid = validate(force, true, dataSet, source, errors);
@@ -562,7 +562,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
   @Transactional(readOnly = true)
   public LockStatus getEntryStatus(UID dataSet, @Nonnull DataValueKey key)
       throws ConflictException {
-    DataEntryValue e = key.toDeletedValue();
+    DataEntryValue e = key.toDeletedValue(store::getDefaultCategoryOptionComboUid);
     ValidationSource source = ValidationSource.of(List.of(e));
     UID ds = dataSet != null ? dataSet : autoTargetDataSet(source);
     try {
