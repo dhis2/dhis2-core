@@ -71,7 +71,9 @@ pipeline {
 
                             catchError(message: "DHIS2 version ${version} didn't respond with 200", buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                 timeout(5) {
-                                    waitFor.statusOk("localhost:8080")
+                                    // A starting container refuses or resets connections, so curl fails at first.
+                                    // waitFor.statusOk stops at the first failed curl, this keeps trying.
+                                    sh 'until [ "$(curl -ksL -o /dev/null -w "%{http_code}" localhost:8080)" = "200" ]; do sleep 5; done'
                                 }
                             }
 
