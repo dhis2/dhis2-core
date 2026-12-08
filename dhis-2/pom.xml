@@ -91,7 +91,7 @@
     <reactor.bom.version>2026.0.0</reactor.bom.version>
 
     <!-- DHIS2 Rule Engine -->
-    <dhis2-rule-engine.version>3.9.1</dhis2-rule-engine.version>
+    <dhis2-rule-engine.version>3.10.0</dhis2-rule-engine.version>
 
     <!-- HISP Quick and Staxwax -->
     <dhis-hisp-quick.version>1.4.6</dhis-hisp-quick.version>
