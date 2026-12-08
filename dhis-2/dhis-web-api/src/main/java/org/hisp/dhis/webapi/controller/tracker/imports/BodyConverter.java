@@ -31,7 +31,9 @@ package org.hisp.dhis.webapi.controller.tracker.imports;
 
 import com.fasterxml.jackson.databind.util.StdConverter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.webapi.controller.tracker.view.Enrollment;
@@ -77,7 +79,10 @@ import org.hisp.dhis.webapi.controller.tracker.view.TrackedEntity;
  * </pre>
  *
  * <p>This converter also assigns UIDs to Tracked Entities, Enrollment and Events if the payload
- * does not contain UIDs
+ * does not contain UIDs. It returns the UIDs it generated in {@link Body#getGeneratedUids()}: they
+ * cannot exist in the database yet, so the importer does not look them up.
+ *
+ * <p>The converter keeps no state: the generated UIDs are passed through the calls.
  *
  * @author Luciano Fiandesio
  */
@@ -97,54 +102,57 @@ class BodyConverter extends StdConverter<Body, Body> {
     List<Enrollment> enrollments = new ArrayList<>();
     List<Event> events = new ArrayList<>();
     List<Relationship> relationships = new ArrayList<>();
+    Set<UID> generated = new HashSet<>();
 
     // Extract all enrollments and relationships, and set parent reference.
     for (TrackedEntity te : body.getTrackedEntities()) {
-      updateTrackedEntityReferences(te);
+      updateTrackedEntityReferences(te, generated);
       trackedEntities.add(te);
 
-      enrollments.addAll(extractEnrollments(te));
+      enrollments.addAll(extractEnrollments(te, generated));
 
-      relationships.addAll(extractRelationships(te));
+      relationships.addAll(extractRelationships(te, generated));
     }
 
     // Set UID for all enrollments and notes
     body.getEnrollments().stream()
-        .map(enrollment -> updateEnrollmentReferences(enrollment, enrollment.getTrackedEntity()))
+        .map(
+            enrollment ->
+                updateEnrollmentReferences(enrollment, enrollment.getTrackedEntity(), generated))
         .forEach(enrollments::add);
 
     // Extract all events and relationships, and set parent references
     for (Enrollment enrollment : enrollments) {
-      events.addAll(extractEvents(enrollment));
+      events.addAll(extractEvents(enrollment, generated));
 
-      relationships.addAll(extractRelationships(enrollment));
+      relationships.addAll(extractRelationships(enrollment, generated));
 
       enrollment.setNotes(
           enrollment.getNotes().stream()
               .filter(note -> !StringUtils.isEmpty(note.getValue()))
-              .map(this::updateNoteReferences)
+              .map(note -> updateNoteReferences(note, generated))
               .toList());
     }
 
     // Set UID for all events and notes
     body.getEvents().stream()
-        .map(event -> updateEventReferences(event, event.getEnrollment()))
+        .map(event -> updateEventReferences(event, event.getEnrollment(), generated))
         .forEach(events::add);
 
     // Extract all relationships
     for (Event event : events) {
-      relationships.addAll(extractRelationships(event));
+      relationships.addAll(extractRelationships(event, generated));
 
       event.setNotes(
           event.getNotes().stream()
               .filter(note -> !StringUtils.isEmpty(note.getValue()))
-              .map(this::updateNoteReferences)
+              .map(note -> updateNoteReferences(note, generated))
               .toList());
     }
 
     // Set UID for all relationships
     body.getRelationships().stream()
-        .map(this::updateRelationshipReferences)
+        .map(relationship -> updateRelationshipReferences(relationship, generated))
         .forEach(relationships::add);
 
     return Body.builder()
@@ -152,6 +160,7 @@ class BodyConverter extends StdConverter<Body, Body> {
         .enrollments(enrollments)
         .events(events)
         .relationships(relationships)
+        .generatedUids(generated)
         .build();
   }
 
@@ -160,11 +169,14 @@ class BodyConverter extends StdConverter<Body, Body> {
    * the relationships
    *
    * @param trackedEntity the trackedEntity to extract relationships from
+   * @param generated collects the uids generated
    * @return a list of relationships
    */
-  private List<Relationship> extractRelationships(TrackedEntity trackedEntity) {
+  private List<Relationship> extractRelationships(TrackedEntity trackedEntity, Set<UID> generated) {
     List<Relationship> relationships =
-        trackedEntity.getRelationships().stream().map(this::updateRelationshipReferences).toList();
+        trackedEntity.getRelationships().stream()
+            .map(relationship -> updateRelationshipReferences(relationship, generated))
+            .toList();
 
     trackedEntity.setRelationships(new ArrayList<>());
 
@@ -176,11 +188,14 @@ class BodyConverter extends StdConverter<Body, Body> {
    * of the relationships
    *
    * @param enrollment the enrollment to extract relationships from
+   * @param generated collects the uids generated
    * @return a list of relationships
    */
-  private List<Relationship> extractRelationships(Enrollment enrollment) {
+  private List<Relationship> extractRelationships(Enrollment enrollment, Set<UID> generated) {
     List<Relationship> relationships =
-        enrollment.getRelationships().stream().map(this::updateRelationshipReferences).toList();
+        enrollment.getRelationships().stream()
+            .map(relationship -> updateRelationshipReferences(relationship, generated))
+            .toList();
 
     enrollment.setRelationships(new ArrayList<>());
 
@@ -192,11 +207,14 @@ class BodyConverter extends StdConverter<Body, Body> {
    * the relationships
    *
    * @param event the event to extract relationships from
+   * @param generated collects the uids generated
    * @return a list of relationships
    */
-  private List<Relationship> extractRelationships(Event event) {
+  private List<Relationship> extractRelationships(Event event, Set<UID> generated) {
     List<Relationship> relationships =
-        event.getRelationships().stream().map(this::updateRelationshipReferences).toList();
+        event.getRelationships().stream()
+            .map(relationship -> updateRelationshipReferences(relationship, generated))
+            .toList();
 
     event.setRelationships(new ArrayList<>());
 
@@ -208,12 +226,13 @@ class BodyConverter extends StdConverter<Body, Body> {
    * events
    *
    * @param enrollment the enrollment to extract events from
+   * @param generated collects the uids generated
    * @return a list of events
    */
-  private List<Event> extractEvents(Enrollment enrollment) {
+  private List<Event> extractEvents(Enrollment enrollment, Set<UID> generated) {
     List<Event> events =
         enrollment.getEvents().stream()
-            .map(event -> updateEventReferences(event, enrollment.getEnrollment()))
+            .map(event -> updateEventReferences(event, enrollment.getEnrollment(), generated))
             .toList();
 
     enrollment.setEvents(new ArrayList<>());
@@ -226,14 +245,16 @@ class BodyConverter extends StdConverter<Body, Body> {
    * enrollments
    *
    * @param trackedEntity the trackedEntity to extract enrollments from
+   * @param generated collects the uids generated
    * @return a list of enrollments
    */
-  private List<Enrollment> extractEnrollments(TrackedEntity trackedEntity) {
+  private List<Enrollment> extractEnrollments(TrackedEntity trackedEntity, Set<UID> generated) {
     List<Enrollment> enrollments =
         trackedEntity.getEnrollments().stream()
             .map(
                 enrollment ->
-                    updateEnrollmentReferences(enrollment, trackedEntity.getTrackedEntity()))
+                    updateEnrollmentReferences(
+                        enrollment, trackedEntity.getTrackedEntity(), generated))
             .toList();
 
     trackedEntity.setEnrollments(new ArrayList<>());
@@ -246,19 +267,26 @@ class BodyConverter extends StdConverter<Body, Body> {
    * uid. Otherwise, return the uid.
    *
    * @param uid the uid to check and update
+   * @param generated collects the uids generated here
    * @return a valid uid
    */
-  private UID updateReference(UID uid) {
-    return uid == null ? UID.generate() : uid;
+  private UID updateReference(UID uid, Set<UID> generated) {
+    if (uid != null) {
+      return uid;
+    }
+    UID newUid = UID.generate();
+    generated.add(newUid);
+    return newUid;
   }
 
   /**
    * Updates uid of references in a relationship
    *
    * @param relationship the relationship to update references for
+   * @param generated collects the uids generated
    */
-  private Relationship updateRelationshipReferences(Relationship relationship) {
-    relationship.setRelationship(updateReference(relationship.getRelationship()));
+  private Relationship updateRelationshipReferences(Relationship relationship, Set<UID> generated) {
+    relationship.setRelationship(updateReference(relationship.getRelationship(), generated));
     return relationship;
   }
 
@@ -267,9 +295,10 @@ class BodyConverter extends StdConverter<Body, Body> {
    *
    * @param event the event to check and update references for
    * @param enrollment the parent enrollment uid
+   * @param generated collects the uids generated
    */
-  private Event updateEventReferences(Event event, UID enrollment) {
-    event.setEvent(updateReference(event.getEvent()));
+  private Event updateEventReferences(Event event, UID enrollment, Set<UID> generated) {
+    event.setEvent(updateReference(event.getEvent(), generated));
     event.setEnrollment(enrollment);
     return event;
   }
@@ -279,9 +308,11 @@ class BodyConverter extends StdConverter<Body, Body> {
    *
    * @param enrollment the enrollment to check and update references for
    * @param trackedEntity the parent trackedEntity uid
+   * @param generated collects the uids generated
    */
-  private Enrollment updateEnrollmentReferences(Enrollment enrollment, UID trackedEntity) {
-    enrollment.setEnrollment(updateReference(enrollment.getEnrollment()));
+  private Enrollment updateEnrollmentReferences(
+      Enrollment enrollment, UID trackedEntity, Set<UID> generated) {
+    enrollment.setEnrollment(updateReference(enrollment.getEnrollment(), generated));
     enrollment.setTrackedEntity(trackedEntity);
     return enrollment;
   }
@@ -290,18 +321,20 @@ class BodyConverter extends StdConverter<Body, Body> {
    * Updates uid of references in a trackedEntity
    *
    * @param trackedEntity the trackedEntity to check and update references for
+   * @param generated collects the uids generated
    */
-  private void updateTrackedEntityReferences(TrackedEntity trackedEntity) {
-    trackedEntity.setTrackedEntity(updateReference(trackedEntity.getTrackedEntity()));
+  private void updateTrackedEntityReferences(TrackedEntity trackedEntity, Set<UID> generated) {
+    trackedEntity.setTrackedEntity(updateReference(trackedEntity.getTrackedEntity(), generated));
   }
 
   /**
    * Updates uid of references in a note
    *
    * @param note the note to check and update references for
+   * @param generated collects the uids generated
    */
-  private Note updateNoteReferences(Note note) {
-    note.setNote(updateReference(note.getNote()));
+  private Note updateNoteReferences(Note note, Set<UID> generated) {
+    note.setNote(updateReference(note.getNote(), generated));
     return note;
   }
 }

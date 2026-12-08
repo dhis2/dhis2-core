@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -72,6 +73,15 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class TrackerIdentifierCollector {
+  /** Types whose payload UIDs the server generates when missing, see {@link #collect}. */
+  private static final List<Class<?>> GENERATED_UID_TYPES =
+      List.of(
+          TrackedEntity.class,
+          Enrollment.class,
+          TrackerEvent.class,
+          SingleEvent.class,
+          Relationship.class);
+
   private final ProgramRuleActionService programRuleActionService;
 
   public Map<Class<?>, Set<String>> collect(TrackerObjects trackerObjects) {
@@ -81,7 +91,28 @@ public class TrackerIdentifierCollector {
     collectEvents(identifiers, trackerObjects.getEvents());
     collectRelationships(identifiers, trackerObjects.getRelationships());
     collectProgramRuleActionFields(identifiers);
+    removeGeneratedUids(identifiers, trackerObjects.getGeneratedUids());
     return identifiers;
+  }
+
+  /**
+   * Removes the UIDs the server generated for the payload's tracked entities, enrollments, events
+   * and relationships. They cannot exist in the database yet, so looking them up only costs a query
+   * that finds nothing.
+   */
+  private void removeGeneratedUids(Map<Class<?>, Set<String>> identifiers, Set<UID> generatedUids) {
+    if (generatedUids.isEmpty()) {
+      return;
+    }
+    Set<String> generated = generatedUids.stream().map(UID::getValue).collect(Collectors.toSet());
+    for (Class<?> klass : GENERATED_UID_TYPES) {
+      identifiers.computeIfPresent(
+          klass,
+          (k, uids) -> {
+            uids.removeAll(generated);
+            return uids.isEmpty() ? null : uids;
+          });
+    }
   }
 
   private void collectProgramRuleActionFields(Map<Class<?>, Set<String>> map) {
