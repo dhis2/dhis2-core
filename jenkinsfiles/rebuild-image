@@ -1,6 +1,7 @@
 #!/usr/bin/env groovy
 
-@Library('pipeline-library') _
+// TEST ONLY: the pipeline library from the branch with the waitFor fix
+@Library('pipeline-library@fix-wait-for-curl-errors') _
 
 pipeline {
     agent {
