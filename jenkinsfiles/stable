@@ -3,30 +3,31 @@
 /*
 TEST BRANCH, NEVER MERGE. Delete the branch after the test.
 
-patch/2.99.0 is not a release. It exists to prove that the dhis2-core-stable job can sign what it
-builds with Sigstore, on a Jenkins agent, without any stored secret.
+patch/2.99.0 is not a release. It tries the release flow we want: the build agent builds and uploads
+the WAR, and a separate signing agent signs what is in the bucket.
 
 What this pipeline does:
-* builds the WAR the way the real stable pipeline does, with tests skipped
-* signs it on the Sigstore STAGING instance and verifies the signature
-* checks that a wrong identity and a modified WAR are rejected
-* archives the signature bundle (a few KB) with the build
+1. Build agent (ec2-jdk17): builds the WAR the way the real stable pipeline does, with tests skipped,
+   and uploads it to a test path, s3://releases.dhis2.org/signing-test/patch-2.99.0-<build>/dhis.war.
+   That path is not a release location.
+2. Signing agent (ec2-jdk17-signing): no source tree. It downloads the WAR from the bucket, refuses it
+   unless its sha256 is the one the build agent reported, signs it on the Sigstore STAGING instance,
+   verifies, and uploads the bundle next to the WAR.
+3. Build agent again: checks that the bundle in the bucket is for the WAR of this build, then deletes
+   the WAR and the bundle. The deletion also runs when the build fails or is aborted.
 
-What it does not do, on purpose: no Docker image, no upload to releases.dhis2.org, no stable.json,
-no play instance, no Slack. Nothing leaves the agent except the staging signature.
+What it does not do, on purpose: no Docker image, no release key in releases.dhis2.org, no
+stable.json, no play instance, no Slack.
 
-Build and signing share one agent here because the WAR is too large to hand over through Jenkins and
-must not be published. That is only acceptable because nothing real is signed: the staging instance
-and a proof of concept identity are used. For real releases the build agent never signs. It calls
-the sign-release job in dhis2-sre/jenkins, which runs on its own agent.
+The signing scripts are the real ones of the sign-release job, taken from the branch
+feat/sign-release-job of dhis2-sre/jenkins. A real release pipeline starts that job with
+"build job: 'release-signing/sign-release'" where this pipeline runs the scripts in a stage of its own.
 
-The signing scripts come from the branch feat/sign-release-job of dhis2-sre/jenkins.
+If a build is killed before the cleanup: aws s3 rm --recursive s3://releases.dhis2.org/signing-test/
 */
 
 pipeline {
-    agent {
-        label 'ec2-jdk17-signing'
-    }
+    agent none
 
     options {
         timeout(time: 90)
@@ -35,42 +36,99 @@ pipeline {
 
     environment {
         MAVEN_OPTS = '-Xms1024m -Xmx4096m -Dmaven.wagon.http.retryHandler.class=standard -Dmaven.wagon.http.retryHandler.count=3 -Dmaven.wagon.httpconnectionManager.ttlSeconds=125'
-        SIGSTORE_ENV = 'staging'
-        // Read by sign-and-verify.sh: on any other label it would run its negative test instead
-        AGENT_LABEL = 'ec2-jdk17-signing'
-        SIGNING_AGENT_LABEL = 'ec2-jdk17-signing'
+        AWS_DEFAULT_REGION = 'eu-west-1'
+        RELEASES_BUCKET = 'releases.dhis2.org'
+        TEST_KEY = "signing-test/patch-2.99.0-${BUILD_NUMBER}/dhis.war"
     }
 
     stages {
-        stage('Build') {
+        stage('Build and upload to the test path') {
+            agent {
+                label 'ec2-jdk17'
+            }
+
             steps {
                 echo 'Building DHIS2 ...'
                 script {
                     withMaven(options: [artifactsPublisher(disabled: true)]) {
                         sh 'mvn --threads 4 --batch-mode --no-transfer-progress clean install --file dhis-2/pom.xml --update-snapshots --activate-profiles embedded -DskipTests'
                     }
+
+                    env.WAR_SHA256 = sh(returnStdout: true, script: "sha256sum dhis-2/dhis-web-server/target/dhis.war | cut -d' ' -f1").trim()
                 }
+
+                echo "WAR sha256 on the build agent: ${env.WAR_SHA256}"
+                sh 'aws s3 cp --no-progress dhis-2/dhis-web-server/target/dhis.war "s3://$RELEASES_BUCKET/$TEST_KEY"'
             }
         }
 
-        stage('Sign') {
+        stage('Sign on the signing agent') {
+            agent {
+                label 'ec2-jdk17-signing'
+            }
+
+            options {
+                // The signing agent gets no dhis2-core source tree
+                skipDefaultCheckout()
+            }
+
+            environment {
+                SIGSTORE_ENV = 'staging'
+                WAR_KEYS = "${TEST_KEY}"
+            }
+
             steps {
                 dir('jenkins-signing') {
                     git url: 'https://github.com/dhis2-sre/jenkins.git', branch: 'feat/sign-release-job', credentialsId: 'github-token-as-password'
                 }
 
+                sh './jenkins-signing/pipelines/sign-release/validate.sh'
                 sh './jenkins-signing/pipelines/release-signing/install-cosign.sh'
-                sh '''
-                    export ARTIFACT_PATH="$WORKSPACE/dhis-2/dhis-web-server/target/dhis.war"
-                    ./jenkins-signing/pipelines/release-signing-test/sign-and-verify.sh
-                '''
+                sh './jenkins-signing/pipelines/sign-release/sign-war.sh'
+
+                script {
+                    env.SIGNED = 'true'
+                }
+            }
+
+            post {
+                always {
+                    archiveArtifacts artifacts: 'signing/*.sigstore.json', allowEmptyArchive: true
+                }
             }
         }
     }
 
     post {
         always {
-            archiveArtifacts artifacts: 'signing/*.sigstore.json', allowEmptyArchive: true
+            script {
+                node('ec2-jdk17') {
+                    try {
+                        if (env.SIGNED == 'true') {
+                            // The bundle the signing agent published must be for the WAR this build produced
+                            sh '''
+                                aws s3 cp --no-progress "s3://$RELEASES_BUCKET/$TEST_KEY.sigstore.json" bundle.json
+                                bundle_sha256="$(jq -r .messageSignature.messageDigest.digest bundle.json | base64 -d | od -An -tx1 | tr -d ' \\n')"
+                                echo "sha256 on the build agent: $WAR_SHA256"
+                                echo "sha256 in the bundle:      $bundle_sha256"
+                                if [ "$bundle_sha256" != "$WAR_SHA256" ]; then
+                                    echo "The published bundle is not for the WAR of this build"
+                                    exit 1
+                                fi
+                                echo "OK: the bundle in the bucket is for the WAR of this build"
+                            '''
+                        }
+                    } catch (e) {
+                        currentBuild.result = 'FAILURE'
+                        echo "Bundle check failed: ${e}"
+                    } finally {
+                        sh '''
+                            aws s3 rm "s3://$RELEASES_BUCKET/$TEST_KEY"
+                            aws s3 rm "s3://$RELEASES_BUCKET/$TEST_KEY.sigstore.json"
+                        '''
+                    }
+                }
+            }
         }
     }
 }
