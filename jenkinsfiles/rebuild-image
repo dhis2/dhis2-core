@@ -59,7 +59,8 @@ pipeline {
                                 # The M.m.p tag is the one every rebuild pushes.
                                 export DHIS2_IMAGE="\$IMAGE_REPOSITORY:$version"
                                 export GIT_BRANCH=\$DHIS2_VERSION
-                                export GIT_COMMIT=\$(git rev-parse \$VERSION_NAME)
+                                # Release tags are annotated: without ^{commit} this is the id of the tag, not of the commit.
+                                export GIT_COMMIT=\$(git rev-parse "\${VERSION_NAME}^{commit}")
                                 echo "DHIS2 version is \$DHIS2_VERSION"
                                 echo "Git commit is \$GIT_COMMIT"
 
