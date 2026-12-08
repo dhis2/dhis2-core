@@ -186,6 +186,31 @@ class DataIntegritySummaryControllerTest extends AbstractDataIntegrityIntegratio
   }
 
   @Test
+  void testGetSummaryMetricsFinishedTimestamp() {
+    long before = System.currentTimeMillis() / 1000;
+    postSummary("categories-no-options");
+    long after = System.currentTimeMillis() / 1000;
+    String content =
+        GET("/api/dataIntegrity/metrics", HttpClientAdapter.Accept("text/plain"))
+            .content("text/plain");
+    assertTrue(
+        content.contains("# TYPE dhis_data_integrity_check_finished_timestamp_seconds gauge"),
+        "Finished timestamp type is missing");
+    String prefix =
+        "dhis_data_integrity_check_finished_timestamp_seconds{check=\"categories_no_options\",severity=\"WARNING\",object_type=\"categories\"} ";
+    String line =
+        content
+            .lines()
+            .filter(l -> l.startsWith(prefix))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("Finished timestamp is missing:\n" + content));
+    long timestamp = Long.parseLong(line.substring(prefix.length()));
+    assertTrue(
+        timestamp >= before && timestamp <= after,
+        "Timestamp %d not between %d and %d".formatted(timestamp, before, after));
+  }
+
+  @Test
   void testGetSummaries_MaxAge() {
     postSummary("categories-no-options");
     // a result that just finished is given with the default, a larger and no (0) maximum age
