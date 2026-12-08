@@ -10,18 +10,17 @@ What this pipeline does:
 1. Build agent (ec2-jdk17): builds the WAR the way the real stable pipeline does, with tests skipped,
    and uploads it to a test path, s3://releases.dhis2.org/signing-test/patch-2.99.0-<build>/dhis.war.
    That path is not a release location.
-2. Signing agent (ec2-jdk17-signing): no source tree. It downloads the WAR from the bucket, refuses it
-   unless its sha256 is the one the build agent reported, signs it on the Sigstore STAGING instance,
-   verifies, and uploads the bundle next to the WAR.
+2. It then starts the job release-signing/sign-release, exactly as a real release pipeline will. That
+   job runs on its own signing agent (ec2-jdk17-signing) with no dhis2-core source tree. It downloads
+   the WAR from the bucket, refuses it unless its sha256 is the one this build reported, signs it on
+   the Sigstore STAGING instance, verifies, and uploads the bundle next to the WAR.
 3. Build agent again: checks that the bundle in the bucket is for the WAR of this build, then deletes
    the WAR and the bundle. The deletion also runs when the build fails or is aborted.
 
 What it does not do, on purpose: no Docker image, no release key in releases.dhis2.org, no
 stable.json, no play instance, no Slack.
 
-The signing scripts are the real ones of the sign-release job, taken from the branch
-feat/sign-release-job of dhis2-sre/jenkins. A real release pipeline starts that job with
-"build job: 'release-signing/sign-release'" where this pipeline runs the scripts in a stage of its own.
+The sign-release job is defined in dhis2-sre/jenkins (jcasc/jobs.yaml, pipelines/sign-release).
 
 If a build is killed before the cleanup: aws s3 rm --recursive s3://releases.dhis2.org/signing-test/
 */
@@ -62,38 +61,19 @@ pipeline {
             }
         }
 
-        stage('Sign on the signing agent') {
-            agent {
-                label 'ec2-jdk17-signing'
-            }
-
-            options {
-                // The signing agent gets no dhis2-core source tree
-                skipDefaultCheckout()
-            }
-
-            environment {
-                SIGSTORE_ENV = 'staging'
-                WAR_KEYS = "${TEST_KEY}"
-            }
-
+        stage('Sign') {
+            // No agent here: this build only waits. The job allocates its own signing agent, and a
+            // failed signing job fails this stage.
             steps {
-                dir('jenkins-signing') {
-                    git url: 'https://github.com/dhis2-sre/jenkins.git', branch: 'feat/sign-release-job', credentialsId: 'github-token-as-password'
-                }
-
-                sh './jenkins-signing/pipelines/sign-release/validate.sh'
-                sh './jenkins-signing/pipelines/release-signing/install-cosign.sh'
-                sh './jenkins-signing/pipelines/sign-release/sign-war.sh'
+                build job: 'release-signing/sign-release', parameters: [
+                    string(name: 'SIGSTORE_ENV', value: 'staging'),
+                    text(name: 'WAR_KEYS', value: env.TEST_KEY),
+                    string(name: 'WAR_SHA256', value: env.WAR_SHA256),
+                    text(name: 'IMAGE_DIGESTS', value: ''),
+                ]
 
                 script {
                     env.SIGNED = 'true'
-                }
-            }
-
-            post {
-                always {
-                    archiveArtifacts artifacts: 'signing/*.sigstore.json', allowEmptyArchive: true
                 }
             }
         }
