@@ -39,8 +39,36 @@ Settings that keep baseline and candidate comparable:
 * Maintenance (RAID check, upgrades, reboots) runs from 19:00 to 00:59 UTC, outside the nightly
   run at 01:00 UTC and the hours when compares typically run.
 
-Each run records the host's CPU governor and turbo setting in `run-simulation.env`. On CI, a run
-warns when the CPU clock is not fixed.
+Each run records the host's CPU governor, turbo setting and kernel in `run-simulation.env`. On
+CI, a run warns when the CPU clock is not fixed.
+
+Each run also records in `resources.env` what DHIS2, Postgres, and Maven and Gatling used and
+waited for while Gatling ran, from each part's cgroup:
+
+* Cores used by DHIS2, Postgres, Maven and Gatling, and the whole host.
+* CPU wait of DHIS2, Postgres, and Maven and Gatling: the share of the time at least one of its
+  threads was ready to run but had no CPU (PSI `some`). Other parts, a `cpus` quota or `cpuset`,
+  and the part's own threads outnumbering its CPUs all count.
+* I/O wait of Postgres: the share of the time at least one of its processes waited for I/O. This
+  includes background processes such as the checkpointer and autovacuum, not only queries.
+* Memory wait of DHIS2 and Postgres: the share of the time at least one of its threads waited for
+  memory, for example rereading page cache evicted because of the container's 16 GB limit.
+
+Maven and Gatling share the cgroup of `run-simulation.sh`, which runs `mvn gatling:test`: on the
+runner, the GitHub runner's service, which includes the runner agent streaming the job log.
+Locally, your terminal's, which may include other programs. Maven compiles the simulations in the
+first run of a job, and Gatling writes its report at the end of each run.
+
+The counters are read right before and right after `mvn gatling:test`, so nothing runs during the
+measurement. The values are averages over that time, which includes Maven starting and Gatling
+writing its report. A measured run warns, on CI as a GitHub warning, when a wait exceeds 1% of the
+time: its timings may then include waiting rather than work. A wait doesn't say what the part
+waited for, and it isn't the share of each request spent waiting. `CAPTURE_SQL_LOGS` and
+`PROF_ARGS` add work to Postgres and DHIS2 that shows up here too.
+
+The counters need Linux with cgroup v2. Docker Desktop's containers run in a VM, so there a run
+warns that the waits weren't measured. `scripts/resources.sh table <run directory>...` prints runs
+side by side.
 
 ## Results
 
@@ -57,13 +85,23 @@ Test results are saved to `target/gatling/<simulation-class>-<timestamp>/`:
 * `postgresql.log` - SQL logs (if enabled with `CAPTURE_SQL_LOGS`)
 * `pgbadger.html` - SQL analysis report (if `CAPTURE_SQL_LOGS` enabled and `pgbadger` installed)
 * `gc.log` - JVM GC and safepoint logs (always captured)
+* `resources.env` - What DHIS2, Postgres and Gatling used and waited for during the run (see
+  [Runner](#runner))
+* `sql-stats.tsv` - Per query statistics of the run from `pg_stat_statements` (if
+  `CAPTURE_SQL_STATS` enabled), see [SQL statistics](#sql-statistics)
+* `sql-stats.env` - Entries and evictions of the run (if `CAPTURE_SQL_STATS` enabled)
+* `sql-stats-top.md` - The run's most expensive and most frequent queries (if `CAPTURE_SQL_STATS`
+  enabled and `glog` installed, as it divides by the requests in `simulation.csv`)
 
 ### Analysis
 
 * Look at Gatling's own `index.html`
 * Analyze `gc.log` with [Eclipse Jifa](https://github.com/eclipse-jifa/jifa) (`bash jifa.sh gc.log`)
 * If `index.html` doesn't provide the analysis you need, try [gatling-statistics](https://github.com/dhis2/gatling-statistics)
-* To compare two runs (e.g. baseline vs feature branch), use
+
+#### HTTP response times
+
+To compare two runs (e.g. baseline vs candidate), use
 [gstat](https://github.com/dhis2/gatling-statistics) directly:
 
 ```sh
@@ -90,6 +128,66 @@ UI matters, use `index.html` as the source of truth.
 Since Gatling 3.12, test results are written in binary format. The `run-simulation.sh` script
 automatically converts `simulation.log` to `simulation.csv` if
 [glog](https://github.com/dhis2/gatling/releases) is installed like in CI.
+
+#### SQL statistics
+
+With `CAPTURE_SQL_STATS` set, the database loads
+[pg_stat_statements](https://www.postgresql.org/docs/16/pgstatstatements.html)
+(`docker-compose.sql-stats.yml`), and `run-simulation.sh` resets it right before every run and
+saves it right after, warmups included.
+
+pg_stat_statements aggregates: one row per distinct query (its SQL with the parameters replaced by
+`$1`, `$2`, ...), with totals over all its executions (calls) in the run: calls, rows, exec time,
+shared and temp blocks and WAL. Per HTTP request and per call they point to N+1s (calls per HTTP
+request), plan changes (blocks per call), spills (temp blocks) and new queries. Calls barely move
+between identical runs (calls per HTTP request varied 0.14% in 5 smoke runs of a tracker test), so
+they show changes that the noise of response times hides.
+
+* `sql-stats.tsv`: every query of the run, by exec time, also with its min, max and standard
+  deviation of exec time: a large spread hints at a cost that depends on the parameters
+* `sql-stats-top.md`: the queries with the most exec time and the most calls, per HTTP request
+
+Compare two runs, per HTTP request of each:
+
+```sh
+scripts/sql-stats.sh compare \
+  target/gatling/<simulation>-<timestamp>-baseline \
+  target/gatling/<simulation>-<timestamp>-candidate
+```
+
+Compare a warmup with its measured run to see what the warmup warms up. `top` and `compare` cut
+the query at 100 characters, `scripts/sql-stats.sh query <run dir> <queryid>` prints all of it.
+
+`compare` matches queries on their queryid. Postgres computes it from the parsed query, including
+the OIDs of its tables, but not from column aliases. So the same SQL on the same DB image has the
+same queryid, also across DHIS2 versions. SQL that changed gets a new queryid and shows as one query
+gone and one new. A query whose queryid isn't in the other run, as on a different DB image (another
+`DB_TYPE` or `DB_VERSION`) or a table a migration recreated, matches on its text instead, with
+parameter lists squashed.
+
+Limits:
+
+* Failed statements are not counted. A run with timeouts can look cheaper: `sql-stats-top.md` and
+  `compare` show the Gatling KOs first.
+* Totals per query only: no parameters, no plans, and not which request ran a query. Use
+  `CAPTURE_SQL_LOGS` for single executions.
+* Known noise between identical runs: blocks per call of a query can jump when Postgres picks a
+  different plan for a prepared statement (custom or generic plan, after `vacuum analyze`), and
+  queries behind a cache that expires vary in calls. Time per query is noisy under load, and tests
+  that end on a timer vary their request mix. Trust calls, rows and blocks over time.
+* The overhead is not measured yet.
+
+`CAPTURE_SQL_STATS` or `CAPTURE_SQL_LOGS`: use the stats to find out what changed, the logs to find
+out why.
+
+* `CAPTURE_SQL_STATS`: aggregated, one row per query with its totals over the run. Small, so cheap
+  to keep and to compare between runs, and it has blocks per query, which the log doesn't.
+* `CAPTURE_SQL_LOGS`: one line per execution of the measured run, with its parameters and duration,
+  into `postgresql.log` and a pgbadger report. Writing every statement costs time in the run it
+  measures. It has what the aggregate can't: parameters to `EXPLAIN` a query, single slow
+  executions, failed statements, and locks, checkpoints and temp files.
+
+When a compare flags a query, run again with `CAPTURE_SQL_LOGS` to get its parameters and plan.
 
 ## Databases
 

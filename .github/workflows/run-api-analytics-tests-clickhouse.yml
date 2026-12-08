@@ -57,15 +57,24 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-          cache: maven
+      - name: Cache Maven repository
+        uses: actions/cache@v6
+        with:
+          # Same path and key as setup-java's `cache: maven` (the cache version hashes the literal
+          # path), so its caches are reused; restore-keys lets a pom change start from the newest
+          # older cache instead of an empty repo (GeoTools is only on repo.osgeo.org).
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: setup-java-Linux-x64-maven-
 
       - name: Build container image
         run: |
           # only build image for running api tests in this workflow
           mvn clean package --threads 2C --batch-mode --no-transfer-progress \
             -DskipTests -Dmaven.test.skip=true --update-snapshots --file dhis-2/pom.xml \
-            --projects dhis-web-server --also-make --activate-profiles jibDockerBuild \
-            -Djib.to.image=$CORE_IMAGE_NAME
+            --projects dhis-web-server --also-make --activate-profiles embedded
+          mvn --batch-mode --no-transfer-progress --file docker/image/pom.xml \
+            antrun:run@prepare jib:dockerBuild -Djib.to.image=$CORE_IMAGE_NAME
 
       - name: Get Sierra Leone DB from cache
         uses: actions/cache@v6
@@ -125,7 +134,7 @@ jobs:
   send-slack-message:
     runs-on: ubuntu-22.04
     if: |
-      always() &&
+      !cancelled() &&
       contains(needs.*.result, 'failure') &&
       github.ref == 'refs/heads/master'
 
