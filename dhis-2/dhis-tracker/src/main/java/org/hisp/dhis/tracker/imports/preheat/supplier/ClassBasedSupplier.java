@@ -57,6 +57,9 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class ClassBasedSupplier extends AbstractPreheatSupplier implements ApplicationContextAware {
+  private static final Set<String> SKIPPED_LOOKUPS =
+      Set.of("TrackedEntity", "Enrollment", "TrackerEvent", "SingleEvent");
+
   private ApplicationContext context;
 
   private final TrackerIdentifierCollector identifierCollector;
@@ -79,6 +82,11 @@ public class ClassBasedSupplier extends AbstractPreheatSupplier implements Appli
 
     identifierMap.forEach(
         (key, identifiers) -> {
+          // EXPERIMENT, not for merge: the ceiling of skipping lookups of server generated UIDs.
+          // Correct only for payloads without UIDs, where every entity is new.
+          if (SKIPPED_LOOKUPS.contains(key.getSimpleName())) {
+            return;
+          }
           List<List<String>> splitList =
               Lists.partition(new ArrayList<>(identifiers), Constant.SPLIT_LIST_PARTITION_SIZE);
 
