@@ -417,6 +417,7 @@ public enum ErrorCode {
   E4313("SQL query contains variable names that are invalid: `{0}`"),
   E4314("Provided `{0}`: (`{1}`) are not part of the selected `{2}`"),
   E4315("Provided program: (`{0}`) is without registration"),
+  E4316("Database view `{0}` cannot be dropped because other database views read from it: `{1}`"),
 
   /* Preheat */
   E5000(
