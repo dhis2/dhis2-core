@@ -32,8 +32,8 @@ package org.hisp.dhis.analytics.security;
 import static org.hisp.dhis.analytics.security.CategorySecurityUtils.getConstrainedCategories;
 import static org.hisp.dhis.analytics.security.CategorySecurityUtils.getConstrainedEnrollmentCategories;
 import static org.hisp.dhis.analytics.util.AnalyticsUtils.throwIllegalQueryEx;
-import static org.hisp.dhis.analytics.util.EnrollmentCategoryUtils.getEnrollmentCategoryUids;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_DIM_ID;
+import static org.hisp.dhis.common.DimensionType.CATEGORY;
 import static org.hisp.dhis.security.Authorities.F_VIEW_EVENT_ANALYTICS;
 import static org.hisp.dhis.security.Authorities.F_VIEW_UNAPPROVED_DATA;
 
@@ -404,22 +404,10 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
       categories = getConstrainedCategories(params.getProgram(), dimensionalObjects);
     }
 
-    // User category constraints apply to enrollments only when the enrollment analytics table has
-    // a column for the category.
-    Set<String> enrollmentCategoryUids =
-        enrollmentQuery ? getEnrollmentCategoryUids(params.getProgram()) : Set.of();
-
-    Stream<DimensionalObject> userConstraints =
-        currentUser.getDimensionConstraints().stream()
-            .filter(
-                dim ->
-                    !enrollmentQuery
-                        || dim.getDimensionType() != DimensionType.CATEGORY
-                        || enrollmentCategoryUids.contains(dim.getDimension()));
-
     // Union of user and category constraints.
     Set<DimensionalObject> dimensionConstraints =
-        Stream.concat(userConstraints, categories.stream()).collect(Collectors.toSet());
+        Stream.concat(currentUser.getDimensionConstraints().stream(), categories.stream())
+            .collect(Collectors.toSet());
 
     if (dimensionConstraints.isEmpty()) // if no constraints
     {
@@ -465,7 +453,7 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
       // Enrollments with the default attribute option combo have no value in the category
       // columns, and must still pass a category constraint.
       if (enrollmentQuery
-          && dimension.getDimensionType() == DimensionType.CATEGORY
+          && dimension.getDimensionType() == CATEGORY
           && builder instanceof EventQueryParams.Builder eventBuilder) {
         eventBuilder.addCategoryConstraintDimension(dimension.getDimension());
       }

@@ -31,6 +31,7 @@ package org.hisp.dhis.analytics.event.data;
 
 import static java.util.stream.Collectors.joining;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.hisp.dhis.analytics.AnalyticsConstants.ANALYTICS_TBL_ALIAS;
 import static org.hisp.dhis.analytics.common.CteDefinition.ENROLLMENT_AGGR_BASE;
 import static org.hisp.dhis.analytics.event.data.EnrollmentQueryHelper.getHeaderColumns;
@@ -470,19 +471,6 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
 
       String dimName = dim.getDimensionName();
       boolean piDisagDimension = params.isPiDisagDimension(dimName);
-      boolean enrollmentCategory =
-          type == DimensionType.CATEGORY
-              && !piDisagDimension
-              && enrollmentCategoryUids.contains(dimName);
-
-      // Skip attribute category filters without a column in the enrollment table, such as user
-      // category constraints on categories outside the enrollment category combo
-      if (type == DimensionType.CATEGORY
-          && !piDisagDimension
-          && !enrollmentCategory
-          && isAttributeCategory(dim)) {
-        continue;
-      }
 
       String col =
           piDisagDimension
@@ -491,11 +479,7 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
 
       String items = getQuotedCommaDelimitedString(getUids(dim.getItems()));
 
-      // Enrollments with the default attribute option combo have null in the category columns,
-      // and pass category constraints of the user
-      if (enrollmentCategory && params.isCategoryConstraintDimension(dimName)) {
-        sql += "and (" + col + " in (" + items + ") or " + col + " is null) ";
-      } else {
+      if (isNotBlank(items)) {
         sql += "and " + col + " in (" + items + ") ";
       }
     }

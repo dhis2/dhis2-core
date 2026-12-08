@@ -72,7 +72,6 @@ import org.hisp.dhis.user.UserDetails;
 import org.jasypt.encryption.pbe.PBEStringCleanablePasswordEncryptor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationContext;
-import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferFactory;
 import org.springframework.core.io.buffer.DataBufferUtils;
@@ -88,7 +87,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -494,18 +492,10 @@ public class RouteService {
   }
 
   protected WebClient.RequestHeadersSpec<?> buildUpstreamRequestHeaderSpec(
-      HttpServletRequest request, WebClient.RequestBodySpec requestBodySpec)
-      throws BadGatewayException {
-    try {
-      Flux<DataBuffer> requestBodyFlux =
-          DataBufferUtils.read(
-                  new InputStreamResource(request.getInputStream()), dataBufferFactory, 8192)
-              .doOnNext(DataBufferUtils.releaseConsumer());
-      return requestBodySpec.body(requestBodyFlux, DataBuffer.class);
-    } catch (IOException e) {
-      log.error(e.getMessage(), e);
-      throw new BadGatewayException("An error occurred while processing the request");
-    }
+      HttpServletRequest request, WebClient.RequestBodySpec requestBodySpec) {
+    Flux<DataBuffer> requestBodyFlux =
+        DataBufferUtils.readInputStream(request::getInputStream, dataBufferFactory, 8192);
+    return requestBodySpec.body(requestBodyFlux, DataBuffer.class);
   }
 
   protected WebClient.RequestHeadersSpec<?> buildMultipartUpstreamRequestHeaderSpec(
@@ -514,25 +504,16 @@ public class RouteService {
     try {
       MultipartBodyBuilder multipartBodyBuilder = new MultipartBodyBuilder();
       for (Part part : request.getParts()) {
-        multipartBodyBuilder.asyncPart(
-            part.getName(),
-            DataBufferUtils.read(
-                new InputStreamResource(part.getInputStream()), dataBufferFactory, 8192),
-            DataBuffer.class);
-      }
-
-      for (Map.Entry<String, MultipartFile> file :
-          ((MultipartHttpServletRequest) request).getFileMap().entrySet()) {
         MultipartBodyBuilder.PartBuilder partBuilder =
             multipartBodyBuilder.asyncPart(
-                file.getKey(),
-                DataBufferUtils.read(file.getValue().getResource(), dataBufferFactory, 8192),
+                part.getName(),
+                DataBufferUtils.readInputStream(part::getInputStream, dataBufferFactory, 8192),
                 DataBuffer.class);
-        if (file.getValue().getContentType() != null) {
-          partBuilder.contentType(MediaType.valueOf(file.getValue().getContentType()));
+        if (part.getContentType() != null) {
+          partBuilder.contentType(MediaType.valueOf(part.getContentType()));
         }
-        if (file.getValue().getOriginalFilename() != null) {
-          partBuilder.filename(file.getValue().getOriginalFilename());
+        if (part.getSubmittedFileName() != null) {
+          partBuilder.filename(part.getSubmittedFileName());
         }
       }
 
