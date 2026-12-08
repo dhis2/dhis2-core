@@ -38,7 +38,6 @@ import static org.hisp.dhis.analytics.event.data.EnrollmentQueryHelper.getHeader
 import static org.hisp.dhis.analytics.event.data.OrgUnitTableJoiner.joinOrgUnitTables;
 import static org.hisp.dhis.analytics.util.AnalyticsUtils.throwIllegalQueryEx;
 import static org.hisp.dhis.analytics.util.AnalyticsUtils.withExceptionHandling;
-import static org.hisp.dhis.analytics.util.EnrollmentCategoryUtils.getEnrollmentCategoryUids;
 import static org.hisp.dhis.analytics.util.EventQueryParamsUtils.getProgramIndicators;
 import static org.hisp.dhis.analytics.util.EventQueryParamsUtils.withoutProgramStageItems;
 import static org.hisp.dhis.common.DataDimensionType.ATTRIBUTE;
@@ -454,8 +453,6 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
                 DimensionType.CATEGORY,
                 DimensionType.CATEGORY_OPTION_GROUP_SET,
                 DimensionType.PROGRAM_STATUS));
-
-    Set<String> enrollmentCategoryUids = getEnrollmentCategoryUids(params.getProgram());
 
     for (DimensionalObject dim : dynamicDimensions) {
       // PROGRAM_STATUS without items means group-by only — the column comes from the generic
