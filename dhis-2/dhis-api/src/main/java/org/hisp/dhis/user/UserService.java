@@ -446,14 +446,16 @@ public interface UserService {
   List<ErrorReport> validateUserCreateAccess(User user, UserDetails currentUser);
 
   /**
-   * Validate that the current user is allowed to update the given user, as {@link
-   * #validateUserCreateAccess} does for a new user, but only for what the update adds: per scope,
-   * only the organisation units the stored user does not have yet are checked, and removals are not
-   * checked. The last data capture organisation unit cannot be removed, but a user that has none
-   * does not need to get one. A user left without data view organisation units has its added data
-   * capture organisation units checked against the data view scope of the current user, or all of
-   * them when the update removes the data view organisation units. The data view max organisation
-   * unit level is only checked when the update changes it.
+   * Validate that the current user is allowed to update the given user. Unless the current user has
+   * the ALL authority, the data capture organisation units of the stored user must lie within the
+   * data capture scope of the current user (see {@link #checkUserInCaptureScope}). Beyond that the
+   * update is checked as {@link #validateUserCreateAccess} does for a new user, but only for what
+   * it adds: per scope, only the organisation units the stored user does not have yet are checked,
+   * and removals are not checked. The last data capture organisation unit cannot be removed, but a
+   * user that has none does not need to get one. A user left without data view organisation units
+   * has its added data capture organisation units checked against the data view scope of the
+   * current user, or all of them when the update removes the data view organisation units. The data
+   * view max organisation unit level is only checked when the update changes it.
    *
    * @param user the User with the values of the update.
    * @param storedUser the User as stored before the update.
@@ -473,6 +475,18 @@ public interface UserService {
    * @return a list of ErrorReport.
    */
   List<ErrorReport> validateUserDeleteAccess(User user, UserDetails currentUser);
+
+  /**
+   * Checks that the current user may change the given stored user by organisation unit: unless the
+   * current user has the ALL authority, the data capture organisation units of the user must lie
+   * within the data capture scope of the current user. A user without data capture organisation
+   * units passes.
+   *
+   * @param user the User as stored.
+   * @param currentUser the current User.
+   * @throws ForbiddenException with E7617 for the first data capture organisation unit outside
+   */
+  void checkUserInCaptureScope(User user, UserDetails currentUser) throws ForbiddenException;
 
   /**
    * Validate that the current user is allowed to create or modify properties of the given user

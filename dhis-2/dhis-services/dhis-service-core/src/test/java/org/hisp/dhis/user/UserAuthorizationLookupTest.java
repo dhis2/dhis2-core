@@ -29,8 +29,10 @@
  */
 package org.hisp.dhis.user;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -45,12 +47,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.hisp.dhis.attribute.AttributeService;
 import org.hisp.dhis.cache.CacheProvider;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.feedback.ErrorReport;
+import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.message.MessageSender;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
@@ -289,23 +293,68 @@ class UserAuthorizationLookupTest {
   @Test
   void updateChecksOnlyTheUnitsItAddsPerScope() {
     givenAdmin(Set.of(BO), Set.of(), Set.of());
-    User stored = user(Set.of(BADJIA, KENEMA), Set.of(ROOT), Set.of(KENEMA));
-    User updated = user(Set.of(BADJIA, KENEMA), Set.of(ROOT), Set.of(KENEMA, ROOT));
+    User stored = user(Set.of(BADJIA), Set.of(ROOT), Set.of(KENEMA));
+    User updated = user(Set.of(BADJIA), Set.of(ROOT), Set.of(KENEMA, ROOT));
 
     assertEquals(
         List.of("teiSearchOrganisationUnits:OrgUnitRoot"),
         errors(validateUpdate(updated, stored), ErrorCode.E7617));
   }
 
-  /** Removals are not checked, and with nothing added no organisation unit is loaded. */
+  /** Removals are not checked. */
   @Test
-  void updateRemovingUnitsOutsideAdminScopesLoadsNothing() {
-    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
-    User stored = user(Set.of(BADJIA, KENEMA), Set.of(BADJIA, ROOT), Set.of(ROOT));
+  void updateRemovingUnitsOutsideAdminScopesIsAccepted() {
+    givenAdmin(Set.of(BO), Set.of(), Set.of());
+    User stored = user(Set.of(BADJIA), Set.of(BADJIA, ROOT), Set.of(ROOT));
     User updated = user(Set.of(BADJIA), Set.of(BADJIA), Set.of());
 
     assertEquals(List.of(), errors(validateUpdate(updated, stored), ErrorCode.E7617));
-    verifyNoInteractions(organisationUnitService);
+  }
+
+  /**
+   * The data capture units of the stored user must lie within the admin's capture, also when the
+   * update adds nothing or removes the unit outside.
+   */
+  @ParameterizedTest
+  @CsvSource({"OrgUnitKene, OrgUnitKene", "OrgUnitKene, OrgUnitBo01", "OrgUnitKene, none"})
+  void updateOfUserWithStoredCaptureOutsideAdminCaptureIsRejected(
+      String storedCapture, String updatedCapture) {
+    givenAdmin(Set.of(BO), Set.of(), Set.of());
+    Map<String, OrganisationUnit> units = Map.of("OrgUnitKene", KENEMA, "OrgUnitBo01", BO);
+    User stored = user(Set.of(BADJIA, units.get(storedCapture)), Set.of(), Set.of());
+    User updated =
+        user(
+            "none".equals(updatedCapture)
+                ? Set.of(BADJIA)
+                : Set.of(BADJIA, units.get(updatedCapture)),
+            Set.of(),
+            Set.of());
+
+    assertEquals(
+        List.of("organisationUnits:OrgUnitKene"),
+        errors(validateUpdate(updated, stored), ErrorCode.E7617));
+  }
+
+  @Test
+  void storedUserCaptureOutsideAdminCaptureIsReportedForAccountChanges() {
+    when(currentUser.getUserOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
+    when(organisationUnitService.getOrganisationUnitsByUid(any()))
+        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
+
+    ForbiddenException ex =
+        assertThrows(
+            ForbiddenException.class,
+            () ->
+                userService.checkUserInCaptureScope(
+                    user(Set.of(BADJIA, KENEMA), Set.of(), Set.of()), currentUser));
+
+    assertEquals(ErrorCode.E7617, ex.getCode());
+    assertDoesNotThrow(
+        () ->
+            userService.checkUserInCaptureScope(
+                user(Set.of(BADJIA), Set.of(), Set.of()), currentUser));
+    assertDoesNotThrow(
+        () -> userService.checkUserInCaptureScope(user(Set.of(), Set.of(), Set.of()), currentUser));
   }
 
   /** The last data capture unit cannot be removed; a user without one does not need one. */
