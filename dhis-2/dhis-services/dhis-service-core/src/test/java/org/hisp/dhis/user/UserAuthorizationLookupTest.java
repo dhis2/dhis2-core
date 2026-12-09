@@ -166,7 +166,7 @@ class UserAuthorizationLookupTest {
             Set.of("OrgUnitIns1", "OrgUnitOut1", "OrgUnitUnk1")))
         .thenReturn(List.of(inside, outside));
 
-    List<ErrorReport> errors = userService.validateUserCreateOrUpdateAccess(user, currentUser);
+    List<ErrorReport> errors = userService.validateUserCreateAccess(user, currentUser);
 
     List<String> orgUnitErrors =
         errors.stream()
@@ -282,6 +282,67 @@ class UserAuthorizationLookupTest {
 
     assertEquals(List.of(), validate(user(Set.of(), Set.of(), Set.of())));
     verifyNoInteractions(organisationUnitService);
+  }
+
+  /** An update checks per scope only the units the stored user does not have yet. */
+  @Test
+  void updateChecksOnlyTheUnitsItAddsPerScope() {
+    givenAdmin(Set.of(BO), Set.of(), Set.of());
+    User stored = user(Set.of(BADJIA, KENEMA), Set.of(ROOT), Set.of(KENEMA));
+    User updated = user(Set.of(BADJIA, KENEMA), Set.of(ROOT), Set.of(KENEMA, ROOT));
+
+    assertEquals(
+        List.of("teiSearchOrganisationUnits:OrgUnitRoot"),
+        errors(validateUpdate(updated, stored), ErrorCode.E7617));
+  }
+
+  /** Removals are not checked, and with nothing added no organisation unit is loaded. */
+  @Test
+  void updateRemovingUnitsOutsideAdminScopesLoadsNothing() {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    User stored = user(Set.of(BADJIA, KENEMA), Set.of(BADJIA, ROOT), Set.of(ROOT));
+    User updated = user(Set.of(BADJIA), Set.of(BADJIA), Set.of());
+
+    assertEquals(List.of(), errors(validateUpdate(updated, stored), ErrorCode.E7617));
+    verifyNoInteractions(organisationUnitService);
+  }
+
+  /** The last data capture unit cannot be removed; a user without one does not need one. */
+  @ParameterizedTest
+  @CsvSource({"true, true", "false, false"})
+  void updateLeavingNoCaptureUnitIsRejectedOnlyWhenItRemovesTheLast(
+      boolean storedHasCapture, boolean rejected) {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    User stored = user(storedHasCapture ? Set.of(BADJIA) : Set.of(), Set.of(), Set.of());
+    User updated = user(Set.of(), Set.of(), Set.of());
+
+    assertEquals(
+        rejected ? List.of("organisationUnits:organisationUnits") : List.of(),
+        errors(validateUpdate(updated, stored), ErrorCode.E4000));
+  }
+
+  /** Without data view units, the capture units an update adds are checked against the view. */
+  @Test
+  void updateOfUserWithoutDataViewChecksAddedCaptureAgainstAdminDataView() {
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT));
+    User stored = user(Set.of(KENEMA), Set.of(), Set.of());
+    User updated = user(Set.of(KENEMA, BADJIA, ROOT), Set.of(), Set.of());
+
+    assertEquals(
+        List.of("dataViewOrganisationUnits:OrgUnitRoot"),
+        errors(validateUpdate(updated, stored), ErrorCode.E7617));
+  }
+
+  /** An update that empties the data view checks all capture units against the admin's view. */
+  @Test
+  void updateEmptyingDataViewChecksWholeCaptureAgainstAdminDataView() {
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of(ROOT));
+    User stored = user(Set.of(KENEMA, BADJIA), Set.of(BADJIA), Set.of());
+    User updated = user(Set.of(KENEMA, BADJIA), Set.of(), Set.of());
+
+    assertEquals(
+        List.of("dataViewOrganisationUnits:OrgUnitKene"),
+        errors(validateUpdate(updated, stored), ErrorCode.E7617));
   }
 
   /**
@@ -405,7 +466,11 @@ class UserAuthorizationLookupTest {
   }
 
   private List<ErrorReport> validate(User user) {
-    return userService.validateUserCreateOrUpdateAccess(user, currentUser);
+    return userService.validateUserCreateAccess(user, currentUser);
+  }
+
+  private List<ErrorReport> validateUpdate(User user, User storedUser) {
+    return userService.validateUserUpdateAccess(user, storedUser, currentUser);
   }
 
   /** The errors of the given code as {@code errorProperty:firstArg}. */

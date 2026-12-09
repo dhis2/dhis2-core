@@ -207,20 +207,137 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
             ErrorCode.E7617));
   }
 
-  /** The full sets are checked, also when the update leaves them unchanged. */
-  @Test
-  void renameOfUserHoldingUnitOutsideManagerScopeIsRejected() {
-    User target = existingUser("target", Set.of(badjia), Set.of(country), Set.of());
+  // -------------------------------------------------------------------------
+  // Update: only the organisation units the save adds are checked
+  // -------------------------------------------------------------------------
+
+  /** A unit the stored user already has passes, also outside the manager's bound for its scope. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"organisationUnits", "dataViewOrganisationUnits", "teiSearchOrganisationUnits"})
+  void renameOfUserHoldingUnitOutsideManagerScopeIsAccepted(String scope) {
+    User target = existingUserWithUnitInScope(scope, kenema);
     switchToManager(Set.of(bo), Set.of(), Set.of());
 
+    assertStatus(
+        HttpStatus.OK,
+        PATCH(
+            "/users/" + target.getUid(),
+            "[{'op':'replace','path':'/firstName','value':'Renamed'}]"));
+  }
+
+  /** A save that keeps a stored unit outside the bound and adds one inside it is accepted. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"organisationUnits", "dataViewOrganisationUnits", "teiSearchOrganisationUnits"})
+  void updateKeepingStoredUnitOutsideManagerScopeAndAddingOneInsideIsAccepted(String scope) {
+    User target = existingUserWithUnitInScope(scope, kenema);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
+
+    assertStatus(
+        HttpStatus.OK,
+        PUT("/users/" + target.getUid(), userJsonWithUnitsInScope(scope, kenema, bo)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"organisationUnits", "dataViewOrganisationUnits", "teiSearchOrganisationUnits"})
+  void updateAddingUnitOutsideManagerScopeIsRejected(String scope) {
+    User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+    switchToManager(Set.of(bo), Set.of(), Set.of());
+
+    // A capture unit added to a user without data view units also widens what it views.
+    List<String> expected =
+        "organisationUnits".equals(scope)
+            ? List.of(
+                "organisationUnits:" + kenema.getUid(),
+                "dataViewOrganisationUnits:" + kenema.getUid())
+            : List.of(scope + ":" + kenema.getUid());
     assertEquals(
-        List.of("dataViewOrganisationUnits:" + country.getUid()),
+        expected,
         errors(
-            PATCH(
-                "/users/" + target.getUid(),
-                "[{'op':'replace','path':'/firstName','value':'Renamed'}]"),
+            PUT("/users/" + target.getUid(), userJsonWithUnitsInScope(scope, kenema)),
             HttpStatus.CONFLICT,
             ErrorCode.E7617));
+  }
+
+  /** Removals are not checked: a manager may remove units outside its own scopes. */
+  @Test
+  void updateRemovingUnitsOutsideManagerScopeIsAccepted() {
+    User target =
+        existingUser("target", Set.of(badjia, kenema), Set.of(badjia, country), Set.of(country));
+    switchToManager(Set.of(bo), Set.of(), Set.of());
+
+    assertStatus(
+        HttpStatus.OK,
+        PUT(
+            "/users/" + target.getUid(),
+            userJson("target", List.of(badjia), List.of(badjia), List.of())));
+    switchToAdminUser();
+    User updated = userService.getUser(target.getUid());
+    assertEquals(Set.of(badjia), updated.getOrganisationUnits());
+    assertEquals(Set.of(badjia), updated.getDataViewOrganisationUnits());
+    assertTrue(updated.getTeiSearchOrganisationUnits().isEmpty());
+  }
+
+  /** Without data view units, the capture units a save adds are checked against the view. */
+  @Test
+  void captureAddedToUserWithoutViewMustBeInsideManagerView() {
+    User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+    switchToManager(Set.of(country), Set.of(bo), Set.of());
+
+    assertEquals(
+        List.of("dataViewOrganisationUnits:" + kenema.getUid()),
+        errors(
+            PUT(
+                "/users/" + target.getUid(),
+                userJson("target", List.of(badjia, kenema), List.of(), List.of())),
+            HttpStatus.CONFLICT,
+            ErrorCode.E7617));
+  }
+
+  /** Without data view units, a stored capture unit outside the manager's view is kept. */
+  @Test
+  void storedCaptureOutsideManagerViewOfUserWithoutViewIsAccepted() {
+    User target = existingUser("target", Set.of(kenema), Set.of(), Set.of());
+    switchToManager(Set.of(country), Set.of(bo), Set.of());
+
+    assertStatus(
+        HttpStatus.OK,
+        PATCH(
+            "/users/" + target.getUid(),
+            "[{'op':'replace','path':'/firstName','value':'Renamed'}]"));
+  }
+
+  /**
+   * A save that empties the data view lets the user view data for all its capture units, so the
+   * whole capture set is checked against the manager's view, also the stored units.
+   */
+  @Test
+  void emptyingViewChecksWholeCaptureAgainstManagerView() {
+    User target = existingUser("target", Set.of(kenema), Set.of(badjia), Set.of());
+    switchToManager(Set.of(country), Set.of(bo), Set.of());
+
+    assertEquals(
+        List.of("dataViewOrganisationUnits:" + kenema.getUid()),
+        errors(
+            PUT(
+                "/users/" + target.getUid(),
+                userJson("target", List.of(kenema), List.of(), List.of())),
+            HttpStatus.CONFLICT,
+            ErrorCode.E7617));
+  }
+
+  @Test
+  void emptyingViewIsAcceptedWhenWholeCaptureIsInsideManagerView() {
+    User target = existingUser("target", Set.of(badjia), Set.of(bo), Set.of());
+    switchToManager(Set.of(country), Set.of(bo), Set.of());
+
+    assertStatus(
+        HttpStatus.OK,
+        PUT(
+            "/users/" + target.getUid(),
+            userJson("target", List.of(badjia), List.of(), List.of())));
   }
 
   // -------------------------------------------------------------------------
@@ -251,10 +368,10 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
         errors(response, HttpStatus.CONFLICT, ErrorCode.E4000));
   }
 
-  /** An existing user without capture unit: every save by a manager must add one. */
+  /** An existing user without capture unit can be edited: E4000 needs a removal or a create. */
   @ParameterizedTest
   @ValueSource(strings = {"rename", "password", "role"})
-  void editOfExistingUserWithoutCaptureUnitIsRejected(String edit) {
+  void editOfExistingUserWithoutCaptureUnitIsAccepted(String edit) {
     User target = existingUser("target", Set.of(), Set.of(), Set.of());
     switchToManager(Set.of(country), Set.of(), Set.of());
 
@@ -267,9 +384,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
                   .formatted(plainRole.getUid());
         };
 
-    assertEquals(
-        List.of("organisationUnits:organisationUnits"),
-        errors(PATCH("/users/" + target.getUid(), patch), HttpStatus.CONFLICT, ErrorCode.E4000));
+    assertStatus(HttpStatus.OK, PATCH("/users/" + target.getUid(), patch));
   }
 
   @Test
@@ -602,6 +717,31 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     user.getTeiSearchOrganisationUnits().addAll(search);
     userService.updateUser(user);
     return user;
+  }
+
+  /** A stored user with capture badjia and the given unit in the given scope. */
+  private User existingUserWithUnitInScope(String scope, OrganisationUnit unit) {
+    return switch (scope) {
+      case "organisationUnits" -> existingUser("target", Set.of(badjia, unit), Set.of(), Set.of());
+      case "dataViewOrganisationUnits" ->
+          existingUser("target", Set.of(badjia), Set.of(unit), Set.of());
+      default -> existingUser("target", Set.of(badjia), Set.of(), Set.of(unit));
+    };
+  }
+
+  /** The update payload of user "target" with capture badjia and the given units in the scope. */
+  private String userJsonWithUnitsInScope(String scope, OrganisationUnit... units) {
+    List<OrganisationUnit> unitList = List.of(units);
+    return switch (scope) {
+      case "organisationUnits" ->
+          userJson(
+              "target",
+              Stream.concat(Stream.of(badjia), unitList.stream()).toList(),
+              List.of(),
+              List.of());
+      case "dataViewOrganisationUnits" -> userJson("target", List.of(badjia), unitList, List.of());
+      default -> userJson("target", List.of(badjia), List.of(), unitList);
+    };
   }
 
   private void switchToManager(

@@ -429,23 +429,38 @@ public interface UserService {
   List<UID> getRolesCurrentUserCanIssue();
 
   /**
-   * Validate that the current user are allowed to create or modify properties of the given user.
-   * Unless the current user has the ALL authority, the given user must have at least one data
-   * capture organisation unit, and each of its organisation unit scopes must be within the same
-   * scope of the current user: data capture, data view and search. The data view scope of the
-   * current user falls back to its data capture scope when empty; its search scope is its data
-   * capture plus its search organisation units. A user without data view organisation units has its
-   * data capture organisation units checked against the data view scope of the current user. When
-   * the current user has a data view max organisation unit level, a user with data view
-   * organisation units outside the data capture organisation units of the current user must have a
-   * data view max organisation unit level that is set and not deeper than the one of the current
-   * user.
+   * Validate that the current user is allowed to create the given user. Unless the current user has
+   * the ALL authority, the given user must have at least one data capture organisation unit, and
+   * each of its organisation unit scopes must be within the same scope of the current user: data
+   * capture, data view and search. The data view scope of the current user falls back to its data
+   * capture scope when empty; its search scope is its data capture plus its search organisation
+   * units. A user without data view organisation units has its data capture organisation units
+   * checked against the data view scope of the current user. When the current user has a data view
+   * max organisation unit level, a user with data view organisation units outside the data capture
+   * organisation units of the current user must have a data view max organisation unit level that
+   * is set and not deeper than the one of the current user.
    *
    * @param user the User.
    * @param currentUser the current User.
    * @return a list of ErrorReport.
    */
-  List<ErrorReport> validateUserCreateOrUpdateAccess(User user, UserDetails currentUser);
+  List<ErrorReport> validateUserCreateAccess(User user, UserDetails currentUser);
+
+  /**
+   * Validate that the current user is allowed to update the given user, as {@link
+   * #validateUserCreateAccess} does for a new user, but only for what the update adds: per scope,
+   * only the organisation units the stored user does not have yet are checked, and removals are not
+   * checked. The last data capture organisation unit cannot be removed, but a user that has none
+   * does not need to get one. A user left without data view organisation units has its added data
+   * capture organisation units checked against the data view scope of the current user, or all of
+   * them when the update removes the data view organisation units.
+   *
+   * @param user the User with the values of the update.
+   * @param storedUser the User as stored before the update.
+   * @param currentUser the current User.
+   * @return a list of ErrorReport.
+   */
+  List<ErrorReport> validateUserUpdateAccess(User user, User storedUser, UserDetails currentUser);
 
   /**
    * Validate that the current user is allowed to delete the given user. Unless the current user has

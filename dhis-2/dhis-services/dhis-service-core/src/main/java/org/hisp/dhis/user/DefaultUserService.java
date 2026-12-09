@@ -707,7 +707,22 @@ public class DefaultUserService implements UserService {
 
   @Override
   @Transactional(readOnly = true)
-  public List<ErrorReport> validateUserCreateOrUpdateAccess(User user, UserDetails currentUser) {
+  public List<ErrorReport> validateUserCreateAccess(User user, UserDetails currentUser) {
+    return validateUserSaveAccess(user, null, currentUser);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<ErrorReport> validateUserUpdateAccess(
+      User user, User storedUser, UserDetails currentUser) {
+    return validateUserSaveAccess(user, storedUser, currentUser);
+  }
+
+  /**
+   * @param storedUser the user as stored before the save; null when the user is created
+   */
+  private List<ErrorReport> validateUserSaveAccess(
+      User user, @CheckForNull User storedUser, UserDetails currentUser) {
 
     List<ErrorReport> errors = new ArrayList<>();
 
@@ -717,8 +732,8 @@ public class DefaultUserService implements UserService {
 
     checkSuperuserRolesAndGroups(user, currentUser, errors);
 
-    checkHasDataCaptureOrgUnit(user, errors);
-    checkIsInOrgUnitScopes(user, currentUser, errors);
+    checkHasDataCaptureOrgUnit(user, storedUser, errors);
+    checkIsInOrgUnitScopes(user, storedUser, currentUser, errors);
 
     return errors;
   }
@@ -754,9 +769,14 @@ public class DefaultUserService implements UserService {
     checkHasAccessToUserGroups(user, currentUser, errors);
   }
 
-  /** Every user saved by a user without ALL keeps at least one data capture organisation unit. */
-  private static void checkHasDataCaptureOrgUnit(User user, List<ErrorReport> errors) {
-    if (user.getOrganisationUnits() == null || user.getOrganisationUnits().isEmpty()) {
+  /**
+   * A user created by a user without ALL gets at least one data capture organisation unit, and an
+   * update may not remove the last one. An update of a user that has none does not need to add one.
+   */
+  private static void checkHasDataCaptureOrgUnit(
+      User user, @CheckForNull User storedUser, List<ErrorReport> errors) {
+    boolean required = storedUser == null || !nonNull(storedUser.getOrganisationUnits()).isEmpty();
+    if (required && nonNull(user.getOrganisationUnits()).isEmpty()) {
       errors.add(
           new ErrorReport(User.class, ErrorCode.E4000, ORG_UNITS.getValue())
               .setErrorProperty(ORG_UNITS.getValue()));
@@ -764,24 +784,42 @@ public class DefaultUserService implements UserService {
   }
 
   /**
-   * Checks that each organisation unit scope of the user is within the same scope of the current
-   * user: data capture within data capture, data view within data view and search within search.
-   * The data view scope of the current user falls back to its data capture scope when empty. The
-   * search scope of the current user is its data capture plus its search organisation units. A user
-   * without data view organisation units views data for its data capture organisation units, so
-   * those are then checked against the data view scope of the current user.
+   * Checks that the organisation units the save adds to each scope of the user are within the same
+   * scope of the current user: data capture within data capture, data view within data view and
+   * search within search. Units the stored user already has in a scope pass, and removals are not
+   * checked; a created user has all its units added. The data view scope of the current user falls
+   * back to its data capture scope when empty. The search scope of the current user is its data
+   * capture plus its search organisation units. A user without data view organisation units views
+   * data for its data capture organisation units, so the added ones are then checked against the
+   * data view scope of the current user, and all of them when the save empties the data view.
    */
   private void checkIsInOrgUnitScopes(
-      User user, UserDetails currentUser, List<ErrorReport> errors) {
+      User user, @CheckForNull User storedUser, UserDetails currentUser, List<ErrorReport> errors) {
     Set<OrganisationUnit> capture = nonNull(user.getOrganisationUnits());
+    Set<OrganisationUnit> addedCapture = added(capture, storedUser, User::getOrganisationUnits);
     Set<OrganisationUnit> dataView = nonNull(user.getDataViewOrganisationUnits());
     boolean dataViewFromCapture = dataView.isEmpty();
 
+    Set<OrganisationUnit> checkedDataView;
+    if (!dataViewFromCapture) {
+      checkedDataView = added(dataView, storedUser, User::getDataViewOrganisationUnits);
+    } else if (stored(storedUser, User::getDataViewOrganisationUnits).isEmpty()) {
+      checkedDataView = addedCapture;
+    } else {
+      // The save empties the data view, so the user now views data for all its capture units.
+      checkedDataView = capture;
+    }
+
     Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope =
         new EnumMap<>(UserOrgUnitProperty.class);
-    unitsByScope.put(ORG_UNITS, capture);
-    unitsByScope.put(DATA_VIEW_ORG_UNITS, dataViewFromCapture ? capture : dataView);
-    unitsByScope.put(TEI_SEARCH_ORG_UNITS, nonNull(user.getTeiSearchOrganisationUnits()));
+    unitsByScope.put(ORG_UNITS, addedCapture);
+    unitsByScope.put(DATA_VIEW_ORG_UNITS, checkedDataView);
+    unitsByScope.put(
+        TEI_SEARCH_ORG_UNITS,
+        added(
+            nonNull(user.getTeiSearchOrganisationUnits()),
+            storedUser,
+            User::getTeiSearchOrganisationUnits));
 
     Map<UserOrgUnitProperty, List<OrganisationUnit>> loaded =
         checkOrgUnitsInScopes(
@@ -794,14 +832,35 @@ public class DefaultUserService implements UserService {
         loaded.getOrDefault(DATA_VIEW_ORG_UNITS, List.of()), user, currentUser, errors);
   }
 
+  /** The organisation units of the given scope of the stored user; none when it is created. */
+  private static Set<OrganisationUnit> stored(
+      @CheckForNull User storedUser, Function<User, Set<OrganisationUnit>> scope) {
+    return storedUser == null ? Set.of() : nonNull(scope.apply(storedUser));
+  }
+
+  /** The given organisation units that the stored user does not have in the same scope. */
+  private static Set<OrganisationUnit> added(
+      Set<OrganisationUnit> units,
+      @CheckForNull User storedUser,
+      Function<User, Set<OrganisationUnit>> scope) {
+    Set<OrganisationUnit> stored = stored(storedUser, scope);
+    if (stored.isEmpty()) {
+      return units;
+    }
+    Set<String> storedUids = new HashSet<>(getUids(stored));
+    return units.stream()
+        .filter(orgUnit -> !storedUids.contains(orgUnit.getUid()))
+        .collect(Collectors.toSet());
+  }
+
   /**
    * A current user limited to a data view max organisation unit level cannot give a user data view
    * organisation units outside its own data capture organisation units without a level at least as
    * strict: there the user could run analytics deeper than the current user can. Inside the data
    * capture organisation units of the current user the level is not compared.
    *
-   * @param dataView the data view organisation units of the user found in the store; the data
-   *     capture ones when the user has none
+   * @param dataView the data view organisation units the save gives the user, found in the store;
+   *     data capture ones when the user has no data view organisation units
    */
   private static void checkDataViewMaxOrgUnitLevel(
       List<OrganisationUnit> dataView,
@@ -2084,7 +2143,7 @@ public class DefaultUserService implements UserService {
   private void checkCanReplicateUser(User source, UserDetails currentUser)
       throws ForbiddenException {
     checkCanChangeUser(source, currentUser);
-    throwIfAny(validateUserCreateOrUpdateAccess(source, currentUser));
+    throwIfAny(validateUserCreateAccess(source, currentUser));
 
     if (currentUser.isSuper()) {
       return;
