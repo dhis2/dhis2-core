@@ -62,7 +62,6 @@ import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
 import org.hisp.dhis.analytics.common.processing.MetadataParamsHandler;
 import org.hisp.dhis.analytics.trackedentity.query.context.querybuilder.AggregateQueryBuilder;
-import org.hisp.dhis.analytics.trackedentity.query.context.querybuilder.PeriodBucketColumn;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.SqlQueryCreator;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.SqlQueryCreatorService;
 import org.hisp.dhis.common.DisplayProperty;
@@ -370,7 +369,7 @@ public class TrackedEntityAggregateService {
 
     for (DimensionIdentifier<DimensionParam> dimension :
         AggregateQueryBuilder.getGroupedDimensions(contextParams)) {
-      List<PeriodDimension> periods = groupedPeriods(dimension);
+      List<PeriodDimension> periods = groupedPeriods(contextParams, dimension);
       if (!periods.isEmpty()) {
         metadataParamsHandler.addPeriods(grid, dimension, periods, includeMetadataDetails);
       }
@@ -382,9 +381,10 @@ public class TrackedEntityAggregateService {
    * not a date or is grouped on its raw timestamp.
    */
   private static List<PeriodDimension> groupedPeriods(
+      ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> contextParams,
       DimensionIdentifier<DimensionParam> dimension) {
     return dimension.getDimension().isPeriodDimension()
-        ? PeriodBucketColumn.periods(dimension)
+        ? AggregateQueryBuilder.getGroupedPeriods(contextParams, dimension)
         : List.of();
   }
 

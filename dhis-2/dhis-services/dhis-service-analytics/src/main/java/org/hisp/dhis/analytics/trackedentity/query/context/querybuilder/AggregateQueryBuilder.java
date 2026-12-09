@@ -88,6 +88,7 @@ import org.hisp.dhis.analytics.trackedentity.query.context.sql.RenderableSqlQuer
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.SqlQueryBuilder;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.SqlQueryBuilders;
 import org.hisp.dhis.db.sql.PostgreSqlAnalyticsSqlBuilder;
+import org.hisp.dhis.period.PeriodDimension;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 
@@ -176,8 +177,9 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
 
   /**
    * A sort on a scoped dimension or a tracked entity date is claimed here so that the order clause
-   * is built from the same expression the query groups on. Whether the dimension really is grouped
-   * can only be decided with the query context, so it is checked again in {@link #buildSqlQuery}.
+   * is built from the expression the query groups on, see {@link #addGroupedDimension}. Whether the
+   * dimension really is grouped can only be decided with the query context, so it is checked again
+   * in {@link #buildSqlQuery}.
    */
   @Getter
   private final List<Predicate<AnalyticsSortingParams>> sortingFilters =
@@ -222,16 +224,18 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
 
     // Only dimension entries define the grouping and its period granularity. Filters may have
     // the same key, but must not replace that expression or contribute a second column.
-    Map<String, Renderable> groupedExpressions = new LinkedHashMap<>();
+    Map<String, Renderable> orderExpressions = new LinkedHashMap<>();
     groupedDimensions.forEach(
         dimension ->
-            groupedExpressions.put(
-                dimension.getKey(), addGroupedDimension(builder, dimension, sharedValue)));
+            orderExpressions.put(
+                dimension.getKey(),
+                addGroupedDimension(
+                    builder, dimension, queryContext.getContextParams(), sharedValue)));
 
     // Keep restrictions separate from projection. A filter on a grouped dimension reads the
     // same selected row, but its conditions must intersect the dimension's own restrictions.
     acceptedDimensions.stream()
-        .filter(dimension -> groupedExpressions.containsKey(dimension.getKey()))
+        .filter(dimension -> orderExpressions.containsKey(dimension.getKey()))
         .filter(dimension -> groupableColumn(dimension).isPresent())
         .filter(SqlQueryBuilders::hasRestrictions)
         .forEach(
@@ -246,14 +250,14 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
                             sharedValue))));
 
     acceptedSortingParams.stream()
-        .filter(sortingParam -> groupedExpressions.containsKey(sortingParam.getOrderBy().getKey()))
+        .filter(sortingParam -> orderExpressions.containsKey(sortingParam.getOrderBy().getKey()))
         .forEach(
             sortingParam ->
                 builder.orderClause(
                     IndexedOrder.of(
                         sortingParam.getIndex(),
                         org.hisp.dhis.analytics.common.query.Order.of(
-                            groupedExpressions.get(sortingParam.getOrderBy().getKey()),
+                            orderExpressions.get(sortingParam.getOrderBy().getKey()),
                             sortingParam.getSortDirection()))));
 
     // The aggregate value column is the last select column and is not grouped.
@@ -271,10 +275,21 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
    * period bucket for a date, so it needs two fields: the select column is aliased to the header
    * name, because the grid reads each row by header name, while the group by repeats the bare
    * expression, since an alias is not a valid group by key.
+   *
+   * <p>A date the request asked for by period is grouped on its period bucket: the column of the
+   * single event or enrollment chosen for each tracked entity, or of the tracked entity itself,
+   * reduced to the period it falls in. A date without a resolvable period is grouped as it is,
+   * which is how the enrollment aggregate endpoint answers the same request.
+   *
+   * @return the expression a sort on the dimension orders by. That is the grouped expression,
+   *     except for a period bucket: a period label does not sort as a date, {@code 2015W10} comes
+   *     before {@code 2015W2} as text, so a bucket is ordered by the earliest date it holds.
+   *     Buckets of one period type do not overlap, so this is the order of their start dates.
    */
   private Renderable addGroupedDimension(
       RenderableSqlQuery.RenderableSqlQueryBuilder builder,
       DimensionIdentifier<DimensionParam> dimension,
+      ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> contextParams,
       EventValue sharedValue) {
     Optional<GroupableColumn> column = groupableColumn(dimension);
 
@@ -285,11 +300,24 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
       return field;
     }
 
-    Renderable expression = groupedExpression(dimension, column.get(), sharedValue);
-    builder.selectField(Field.ofUnquoted(expression, groupedDimensionName(dimension)));
-    builder.groupByField(Field.ofUnquoted(expression, ""));
+    Renderable expression = columnExpression(dimension, column.get().column(), sharedValue);
+    Optional<String> bucket =
+        column.get().dateBucketed()
+            ? PeriodBucketColumn.of(entriesOf(contextParams, dimension))
+            : Optional.empty();
+    Renderable groupedExpression =
+        bucket
+            .<Renderable>map(
+                periodBucket ->
+                    () ->
+                        periodBucketRenderer.renderPeriodBucketExpression(
+                            expression.render(), periodBucket))
+            .orElse(expression);
 
-    return expression;
+    builder.selectField(Field.ofUnquoted(groupedExpression, groupedDimensionName(dimension)));
+    builder.groupByField(Field.ofUnquoted(groupedExpression, ""));
+
+    return bucket.isPresent() ? () -> "min(" + expression.render() + ")" : groupedExpression;
   }
 
   /**
@@ -360,33 +388,6 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
     return queryContext.isAggregate()
         && groupableColumn(dimension).isPresent()
         && getGroupedDimensionKeys(queryContext.getContextParams()).contains(dimension.getKey());
-  }
-
-  /**
-   * Returns the expression a scoped dimension or tracked entity date is grouped on: the column of
-   * the single event or enrollment chosen for each tracked entity, or of the tracked entity itself,
-   * reduced to a period bucket when the dimension is a date the request asked for by period. A date
-   * without a resolvable period is grouped as it is, which is how the enrollment aggregate endpoint
-   * answers the same request.
-   */
-  private Renderable groupedExpression(
-      DimensionIdentifier<DimensionParam> dimension,
-      GroupableColumn column,
-      EventValue sharedValue) {
-    Renderable expression = columnExpression(dimension, column.column(), sharedValue);
-
-    if (!column.dateBucketed()) {
-      return expression;
-    }
-
-    return PeriodBucketColumn.of(dimension)
-        .map(
-            bucket ->
-                (Renderable)
-                    () ->
-                        periodBucketRenderer.renderPeriodBucketExpression(
-                            expression.render(), bucket))
-        .orElse(expression);
   }
 
   /**
@@ -613,6 +614,32 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
         .filter(dimension -> requestedKeys.stream().anyMatch(requestKeysOf(dimension)::contains))
         .forEach(dimension -> dimensions.putIfAbsent(dimension.getKey(), dimension));
     return List.copyOf(dimensions.values());
+  }
+
+  /**
+   * Returns the periods a grouped date dimension is bucketed into, which are the values its column
+   * can take, or none when it is grouped on its raw date. Every {@code dimension} parameter naming
+   * the dimension counts, see {@link #entriesOf}.
+   */
+  public static List<PeriodDimension> getGroupedPeriods(
+      ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> contextParams,
+      DimensionIdentifier<DimensionParam> dimension) {
+    return PeriodBucketColumn.periods(entriesOf(contextParams, dimension));
+  }
+
+  /**
+   * Returns the parsed entries of every {@code dimension} parameter naming the given dimension. A
+   * request may repeat a dimension, {@code dimension=CREATED:2017&dimension=CREATED:2015}, and the
+   * entries share one restriction group, so they are alternatives: the period the dimension is
+   * grouped on must be read from all of them, or it would depend on the order of the parameters.
+   */
+  private static List<DimensionIdentifier<DimensionParam>> entriesOf(
+      ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> contextParams,
+      DimensionIdentifier<DimensionParam> dimension) {
+    return contextParams.getCommonParsed().getDimensionIdentifiers().stream()
+        .filter(entry -> entry.getDimension().isDimension())
+        .filter(entry -> entry.getKey().equals(dimension.getKey()))
+        .toList();
   }
 
   /**
