@@ -407,6 +407,8 @@ class RouteControllerTest extends DhisControllerIntegrationTest {
     route.put("url", "https://stub");
 
     HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
+    MockPart mockFilePart = new MockPart("file", "foo", "bar".getBytes());
+    mockFilePart.getHeaders().setContentType(org.springframework.http.MediaType.TEXT_PLAIN);
     MockHttpServletRequestBuilder multipartHttpServletRequestBuilder =
         MockMvcRequestBuilders.multipart(
                 org.springframework.http.HttpMethod.POST,
@@ -414,6 +416,7 @@ class RouteControllerTest extends DhisControllerIntegrationTest {
                     + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
                     + "/run")
             .part(new MockPart("domain", "DOCUMENT".getBytes()))
+            .part(mockFilePart)
             .file(new MockMultipartFile("file", "foo", "text/plain", "bar".getBytes()));
     MvcResult mvcResult = webRequestWithMvcResult(multipartHttpServletRequestBuilder);
 
