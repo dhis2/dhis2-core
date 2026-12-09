@@ -597,7 +597,7 @@ class AnalyticsUtilsTest extends TestBase {
   }
 
   @Test
-  void testGetDataValueSetFromGridWithoutScientificNotation() {
+  void testGetDataValueSetFromGridWritesPlainValues() {
     Grid grid = new ListGrid();
     grid.addHeader(new GridHeader(DATA_X_DIM_ID));
     grid.addHeader(new GridHeader(ORGUNIT_DIM_ID));
@@ -607,20 +607,28 @@ class AnalyticsUtilsTest extends TestBase {
     grid.addHeader(new GridHeader(VALUE_ID, VALUE_HEADER_NAME, ValueType.NUMBER, false, false));
     grid.addRow().addValuesAsList(Lists.newArrayList("dxA", "ouA", "peA", null, null, 12345678.9));
     grid.addRow().addValuesAsList(Lists.newArrayList("dxB", "ouB", "peB", null, null, 0.0005));
+    grid.addRow().addValuesAsList(Lists.newArrayList("dxC", "ouC", "peA", null, null, 72.5));
+    grid.addRow().addValuesAsList(Lists.newArrayList("dxD", "ouD", "peB", null, null, 72869d));
+    grid.addRow().addValuesAsList(Lists.newArrayList("dxE", "ouE", "peA", null, null, 7));
 
     DataValueSet dvs = AnalyticsUtils.getDataValueSet(DataQueryParams.newBuilder().build(), grid);
 
     assertEquals("12345678.9", dvs.getDataValues().get(0).getValue());
     assertEquals("0.0005", dvs.getDataValues().get(1).getValue());
+    assertEquals("72.5", dvs.getDataValues().get(2).getValue());
+    assertEquals("72869", dvs.getDataValues().get(3).getValue());
+    assertEquals("7", dvs.getDataValues().get(4).getValue());
   }
 
   @Test
   void testToPlainString() {
     assertEquals("72.5", AnalyticsUtils.toPlainString(72.5d));
     assertEquals("72869", AnalyticsUtils.toPlainString(72869d));
+    assertEquals("9999999.5", AnalyticsUtils.toPlainString(9999999.5));
     assertEquals("10000000", AnalyticsUtils.toPlainString(1.0E7));
     assertEquals("12345678.9", AnalyticsUtils.toPlainString(12345678.9));
     assertEquals("3000000000", AnalyticsUtils.toPlainString(3.0E9));
+    assertEquals("0.001", AnalyticsUtils.toPlainString(0.001));
     assertEquals("0.0005", AnalyticsUtils.toPlainString(0.0005));
     assertEquals("-0.00000015", AnalyticsUtils.toPlainString(-1.5E-7));
     assertEquals("0.3", AnalyticsUtils.toPlainString(0.3));

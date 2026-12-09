@@ -321,34 +321,46 @@ class AggregateDataExchangeServiceTest {
   }
 
   @Test
-  void testToDataEntryGroupWithoutScientificNotation() {
-    Grid grid = gridWithLargeAndSmallDecimal();
+  void testToDataEntryGroupWritesPlainValues() {
+    Grid grid = gridWithDecimals();
 
     List<DataEntryValue.Input> values =
         AggregateDataExchangeService.toDataEntryGroup(grid, null).values();
 
     assertEquals("12345678.9", values.get(0).value());
     assertEquals("0.0005", values.get(1).value());
+    assertEquals("72.5", values.get(2).value());
+    assertEquals("72869", values.get(3).value());
+    assertEquals("7", values.get(4).value());
   }
 
   @Test
-  void testToDataExportGroupWithoutScientificNotation() {
-    Grid grid = gridWithLargeAndSmallDecimal();
+  void testToDataExportGroupWritesPlainValues() {
+    Grid grid = gridWithDecimals();
 
     List<DataExportValue.Output> values =
         AggregateDataExchangeService.toDataExportGroup(grid, null).values().toList();
 
     assertEquals("12345678.9", values.get(0).value());
     assertEquals("0.0005", values.get(1).value());
+    assertEquals("72.5", values.get(2).value());
+    assertEquals("72869", values.get(3).value());
+    assertEquals("7", values.get(4).value());
   }
 
-  private Grid gridWithLargeAndSmallDecimal() {
+  private Grid gridWithDecimals() {
     Grid grid = emptyGrid();
     grid.addRow()
         .addValuesAsList(
             Arrays.asList("deUid000001", "2025", "ouUid000001", null, null, 12345678.9));
     grid.addRow()
         .addValuesAsList(Arrays.asList("deUid000002", "2026", "ouUid000002", null, null, 0.0005));
+    grid.addRow()
+        .addValuesAsList(Arrays.asList("deUid000003", "2025", "ouUid000003", null, null, 72.5));
+    grid.addRow()
+        .addValuesAsList(Arrays.asList("deUid000004", "2026", "ouUid000004", null, null, 72869d));
+    grid.addRow()
+        .addValuesAsList(Arrays.asList("deUid000005", "2025", "ouUid000005", null, null, 7));
     return grid;
   }
 
