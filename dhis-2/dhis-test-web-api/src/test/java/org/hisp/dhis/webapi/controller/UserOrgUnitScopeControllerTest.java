@@ -885,6 +885,70 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     }
   }
 
+  /**
+   * A user without data view units views data for its capture units. An update that adds capture
+   * units to such a user, or empties its data view, so changes what it views and checks the level
+   * it does not change.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "adds-capture, none, CONFLICT",
+        "adds-capture, 5, CONFLICT",
+        "adds-capture, 2, OK",
+        "gets-capture, none, CONFLICT",
+        "gets-capture, 2, OK",
+        "empties-view, none, CONFLICT",
+        "empties-view, 5, CONFLICT",
+        "empties-view, 2, OK"
+      })
+  void updateChangingViewThroughCaptureChecksTheUnchangedLevel(
+      String change, Integer storedLevel, HttpStatus expected) {
+    User target = levelTarget(change, storedLevel);
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    HttpResponse response = changeViewThroughCapture(change, target);
+
+    assertEquals(expected, response.status(), () -> response.contentUnchecked().toString());
+    if (expected == HttpStatus.CONFLICT) {
+      assertEquals(
+          List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+          errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"adds-capture", "gets-capture", "empties-view"})
+  void updateChangingViewThroughCaptureUnderManagerWithoutLevelIsAccepted(String change) {
+    User target = levelTarget(change, null);
+    switchToManager(Set.of(bo), Set.of(country), Set.of());
+
+    assertStatus(HttpStatus.OK, changeViewThroughCapture(change, target));
+  }
+
+  /** Capture units added to a user with data view units do not change what it views. */
+  @Test
+  void updateAddingCaptureToUserWithViewDoesNotCheckTheLevel() {
+    User target = existingUser("target", Set.of(badjia), Set.of(badjia), Set.of());
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    assertStatus(HttpStatus.OK, changeViewThroughCapture("adds-capture", target));
+  }
+
+  /**
+   * An update that touches neither level, view nor capture of a user without data view units or
+   * level passes: existing users are not migrated.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"put-unchanged", "patch-rename"})
+  void updateNotChangingViewOfUserWithoutViewOrLevelIsAccepted(String edit) {
+    User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    assertStatus(HttpStatus.OK, update(edit, target, badjia));
+  }
+
   @Test
   void updateWideningViewOutsideManagerCaptureWithLevelIsAccepted() {
     User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
@@ -1198,6 +1262,31 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
       case "none" -> existingUser("target", Set.of(), Set.of(), Set.of());
       default -> throw new IllegalArgumentException(target);
     };
+  }
+
+  /** The stored user with the given level for the given change of the view through capture. */
+  private User levelTarget(String change, Integer level) {
+    return switch (change) {
+      case "adds-capture" -> existingUser("target", Set.of(badjia), Set.of(), Set.of(), level);
+      case "gets-capture" -> existingUser("target", Set.of(), Set.of(), Set.of(), level);
+      case "empties-view" ->
+          existingUser("target", Set.of(badjia), Set.of(badjia), Set.of(), level);
+      default -> throw new IllegalArgumentException(change);
+    };
+  }
+
+  /**
+   * Changes the view of the user through its capture units: gives it the capture units badjia and
+   * bo, or empties its data view.
+   */
+  private HttpResponse changeViewThroughCapture(String change, User target) {
+    String url = "/users/" + target.getUid();
+    return "empties-view".equals(change)
+        ? PATCH(url, "[{'op':'replace','path':'/dataViewOrganisationUnits','value':[]}]")
+        : PATCH(
+            url,
+            "[{'op':'add','path':'/organisationUnits','value':[{'id':'%s'},{'id':'%s'}]}]"
+                .formatted(badjia.getUid(), bo.getUid()));
   }
 
   /** A stored user with capture badjia and the given unit in the given scope. */

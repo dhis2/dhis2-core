@@ -911,7 +911,7 @@ public class DefaultUserService implements UserService {
    * A current user limited to a data view max organisation unit level gives a user a level that is
    * set and not deeper than its own: without one, or with a deeper one, the user could run
    * analytics deeper than the current user can. An update is checked when it changes the level or
-   * adds data view organisation units.
+   * the data view of the user (see {@link #changesDataView}).
    */
   private static void checkDataViewMaxOrgUnitLevel(
       User user, @CheckForNull User storedUser, UserDetails currentUser, List<ErrorReport> errors) {
@@ -922,11 +922,7 @@ public class DefaultUserService implements UserService {
     Integer level = user.getDataViewMaxOrganisationUnitLevel();
     if (storedUser != null
         && Objects.equals(level, storedUser.getDataViewMaxOrganisationUnitLevel())
-        && added(
-                nonNull(user.getDataViewOrganisationUnits()),
-                storedUser,
-                User::getDataViewOrganisationUnits)
-            .isEmpty()) {
+        && !changesDataView(user, storedUser)) {
       return;
     }
     if (level == null || level > maxLevel) {
@@ -936,6 +932,23 @@ public class DefaultUserService implements UserService {
                   User.class, ErrorCode.E4008, DATA_VIEW_MAX_LEVEL, minLevel, maxLevel, level)
               .setErrorProperty(DATA_VIEW_MAX_LEVEL));
     }
+  }
+
+  /**
+   * Whether the update widens the organisation units the user views data for: it adds data view
+   * organisation units, or, for a user left without data view organisation units, who views data
+   * for its data capture organisation units, it adds data capture organisation units or empties the
+   * data view.
+   */
+  private static boolean changesDataView(User user, User storedUser) {
+    Set<OrganisationUnit> dataView = nonNull(user.getDataViewOrganisationUnits());
+    if (!dataView.isEmpty()) {
+      return !added(dataView, storedUser, User::getDataViewOrganisationUnits).isEmpty();
+    }
+    Set<OrganisationUnit> capture = nonNull(user.getOrganisationUnits());
+    boolean emptiesDataView = !nonNull(storedUser.getDataViewOrganisationUnits()).isEmpty();
+    return (emptiesDataView && !capture.isEmpty())
+        || !added(capture, storedUser, User::getOrganisationUnits).isEmpty();
   }
 
   /**

@@ -557,6 +557,94 @@ class UserAuthorizationLookupTest {
         errors(validateUpdate(updated, stored), ErrorCode.E4008));
   }
 
+  /**
+   * A user without data view units views data for its capture units. An update that adds capture
+   * units to such a user, or empties its data view, so changes what it views and is checked as one
+   * that adds data view units.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "adds-capture, none, true",
+        "adds-capture, 5, true",
+        "adds-capture, 2, false",
+        "gets-capture, none, true",
+        "gets-capture, 2, false",
+        "empties-view, none, true",
+        "empties-view, 5, true",
+        "empties-view, 2, false"
+      })
+  void updateChangingTheViewThroughCaptureChecksTheLevel(
+      String change, Integer level, boolean rejected) {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(2);
+    User stored = levelTarget(change);
+    stored.setDataViewMaxOrganisationUnitLevel(level);
+    User updated = levelUpdate(change);
+    updated.setDataViewMaxOrganisationUnitLevel(level);
+
+    assertEquals(
+        rejected
+            ? List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel")
+            : List.of(),
+        errors(validateUpdate(updated, stored), ErrorCode.E4008));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"adds-capture", "gets-capture", "empties-view"})
+  void updateChangingTheViewThroughCaptureUnderAdminWithoutLevelIsAccepted(String change) {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(null);
+
+    assertEquals(
+        List.of(),
+        errors(validateUpdate(levelUpdate(change), levelTarget(change)), ErrorCode.E4008));
+  }
+
+  /**
+   * Capture units added to a user with data view units do not change what it views, and an update
+   * that touches neither level, view nor capture of a user without data view units passes: existing
+   * users are not migrated.
+   */
+  @Test
+  void updateNotChangingTheViewDoesNotCheckTheLevel() {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(2);
+    User withView = user(Set.of(BADJIA), Set.of(BADJIA), Set.of());
+    User withoutView = user(Set.of(BADJIA), Set.of(), Set.of());
+
+    assertEquals(
+        List.of(),
+        errors(
+            validateUpdate(user(Set.of(BADJIA, BO), Set.of(BADJIA), Set.of()), withView),
+            ErrorCode.E4008));
+    assertEquals(
+        List.of(),
+        errors(
+            validateUpdate(user(Set.of(BADJIA), Set.of(), Set.of()), withoutView),
+            ErrorCode.E4008));
+  }
+
+  /** The stored user of the given change of the view through the capture units. */
+  private static User levelTarget(String change) {
+    return switch (change) {
+      case "adds-capture" -> user(Set.of(BADJIA), Set.of(), Set.of());
+      case "gets-capture" -> user(Set.of(), Set.of(), Set.of());
+      case "empties-view" -> user(Set.of(BADJIA), Set.of(BADJIA), Set.of());
+      default -> throw new IllegalArgumentException(change);
+    };
+  }
+
+  /** The updated user of the given change of the view through the capture units. */
+  private static User levelUpdate(String change) {
+    return switch (change) {
+      case "adds-capture" -> user(Set.of(BADJIA, BO), Set.of(), Set.of());
+      case "gets-capture", "empties-view" -> user(Set.of(BADJIA), Set.of(), Set.of());
+      default -> throw new IllegalArgumentException(change);
+    };
+  }
+
   /** An admin without a max level does not limit the level of the user. */
   @Test
   void adminWithoutMaxLevelDoesNotLimitTheLevel() {
