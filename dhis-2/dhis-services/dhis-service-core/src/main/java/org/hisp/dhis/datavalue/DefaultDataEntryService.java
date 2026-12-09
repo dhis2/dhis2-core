@@ -743,7 +743,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
           } else {
             // - require: if DE uses comment OptionSet - is comment a valid option?
             Set<String> cOptions = commentOptionsByDe.get(de);
-            if (cOptions != null && (comment == null || !cOptions.contains(comment))) {
+            if (!isEmpty(comment) && cOptions != null && !cOptions.contains(comment)) {
               errors.add(error(e, ErrorCode.E8124, e.index(), comment));
             } else {
               // - require: does the comment not exceed maximum length?
