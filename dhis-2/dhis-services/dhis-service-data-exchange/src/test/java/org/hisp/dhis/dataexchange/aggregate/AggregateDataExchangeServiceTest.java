@@ -331,12 +331,13 @@ class AggregateDataExchangeServiceTest {
 
   @Test
   void testToExternalRequestBodyHasValuesInTheRightFields() throws Exception {
+    // every row differs in every field, so a value taken from the wrong column or row shows
     Grid grid = emptyGrid();
-    grid.addRow().addValuesAsList(List.<Object>of("deUid000001", "2026", "UG"));
+    grid.addRow().addValuesAsList(List.<Object>of("deUid000001", "2025", "UG"));
     grid.addValue(null).addValue(null).addValue(72869);
     grid.addRow()
         .addValuesAsList(
-            List.<Object>of("deUid000001", "2026", "UG", "cocUid00001", "aocUid00001", 12));
+            List.<Object>of("deUid000002", "2026", "UG-KLA", "cocUid00001", "aocUid00001", 12));
 
     AggregateDataExchangeService.ExternalRequest request =
         service.toExternalRequest(
@@ -350,24 +351,26 @@ class AggregateDataExchangeServiceTest {
 
     JsonNode dv0 = values.get(0);
     assertEquals("deUid000001", dv0.get("dataElement").asText());
-    assertEquals("2026", dv0.get("period").asText());
+    assertEquals("2025", dv0.get("period").asText());
     assertEquals("UG", dv0.get("orgUnit").asText());
     assertFalse(dv0.hasNonNull("categoryOptionCombo"));
     assertFalse(dv0.hasNonNull("attributeOptionCombo"));
     assertEquals("72869", dv0.get("value").asText());
 
     JsonNode dv1 = values.get(1);
-    assertEquals("deUid000001", dv1.get("dataElement").asText());
+    assertEquals("deUid000002", dv1.get("dataElement").asText());
     assertEquals("2026", dv1.get("period").asText());
-    assertEquals("UG", dv1.get("orgUnit").asText());
+    assertEquals("UG-KLA", dv1.get("orgUnit").asText());
     assertEquals("cocUid00001", dv1.get("categoryOptionCombo").asText());
     assertEquals("aocUid00001", dv1.get("attributeOptionCombo").asText());
     assertEquals("12", dv1.get("value").asText());
 
     JsonNode deletion = body.get("deletion");
-    assertEquals(List.of("UG"), textValues(deletion.get("orgUnits")));
-    assertEquals(List.of("2026"), textValues(deletion.get("periods")));
-    assertEquals("deUid000001", deletion.get("elements").get(0).get("dataElement").asText());
+    assertEquals(List.of("UG", "UG-KLA"), textValues(deletion.get("orgUnits")));
+    assertEquals(List.of("2025", "2026"), textValues(deletion.get("periods")));
+    List<String> elements = new ArrayList<>();
+    deletion.get("elements").forEach(e -> elements.add(e.get("dataElement").asText()));
+    assertEquals(List.of("deUid000001", "deUid000002"), elements);
   }
 
   @Test
@@ -413,18 +416,27 @@ class AggregateDataExchangeServiceTest {
   }
 
   private DataQueryParams externalQueryParams() {
-    DataElement de = new DataElement();
-    de.setUid("deUid000001");
-    OrganisationUnit ou = new OrganisationUnit();
-    ou.setUid("ouUid000001");
-    ou.setCode("UG");
+    DataElement deA = new DataElement();
+    deA.setUid("deUid000001");
+    DataElement deB = new DataElement();
+    deB.setUid("deUid000002");
+    OrganisationUnit ouA = new OrganisationUnit();
+    ouA.setUid("ouUid000001");
+    ouA.setCode("UG");
+    OrganisationUnit ouB = new OrganisationUnit();
+    ouB.setUid("ouUid000002");
+    ouB.setCode("UG-KLA");
     return DataQueryParams.newBuilder()
-        .addDimension(new BaseDimensionalObject(DATA_X_DIM_ID, DimensionType.DATA_X, List.of(de)))
+        .addDimension(
+            new BaseDimensionalObject(DATA_X_DIM_ID, DimensionType.DATA_X, List.of(deA, deB)))
         .addDimension(
             new BaseDimensionalObject(
-                PERIOD_DIM_ID, DimensionType.PERIOD, List.of(PeriodDimension.of("2026"))))
+                PERIOD_DIM_ID,
+                DimensionType.PERIOD,
+                List.of(PeriodDimension.of("2025"), PeriodDimension.of("2026"))))
         .addDimension(
-            new BaseDimensionalObject(ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, List.of(ou)))
+            new BaseDimensionalObject(
+                ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, List.of(ouA, ouB)))
         .withOutputIdScheme(IdScheme.UID)
         .withOutputDataElementIdScheme(IdScheme.UID)
         .withOutputOrgUnitIdScheme(IdScheme.CODE)
