@@ -33,11 +33,8 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1058;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1059;
 
 import java.util.Date;
-import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
-import org.hisp.dhis.i18n.I18nFormat;
-import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.domain.Enrollment;
@@ -48,10 +45,7 @@ import org.hisp.dhis.util.DateUtils;
 import org.springframework.stereotype.Component;
 
 @Component("org.hisp.dhis.tracker.imports.validation.validator.enrollment.CategoryOptValidator")
-@RequiredArgsConstructor
 class CategoryOptValidator implements Validator<Enrollment> {
-  private final I18nManager i18nManager;
-
   @Override
   public void validate(Reporter reporter, TrackerBundle bundle, Enrollment enrollment) {
     TrackerPreheat preheat = bundle.getPreheat();
@@ -64,15 +58,13 @@ class CategoryOptValidator implements Validator<Enrollment> {
     }
     Date enrollmentDate = DateUtils.fromInstant(enrollment.getEnrolledAt());
 
-    I18nFormat i18nFormat = i18nManager.getI18nFormat();
-
     for (CategoryOption option : categoryOptionCombo.getCategoryOptions()) {
       if (option.getStartDate() != null && enrollmentDate.compareTo(option.getStartDate()) < 0) {
         reporter.addError(
             enrollment,
             E1058,
-            i18nFormat.formatDate(enrollmentDate),
-            i18nFormat.formatDate(option.getStartDate()),
+            DateUtils.toMediumDate(enrollmentDate),
+            DateUtils.toMediumDate(option.getStartDate()),
             option.getName());
       }
 
@@ -81,8 +73,8 @@ class CategoryOptValidator implements Validator<Enrollment> {
         reporter.addError(
             enrollment,
             E1059,
-            i18nFormat.formatDate(enrollmentDate),
-            i18nFormat.formatDate(option.getAdjustedEndDate(program)),
+            DateUtils.toMediumDate(enrollmentDate),
+            DateUtils.toMediumDate(option.getAdjustedEndDate(program)),
             option.getName(),
             program.getName());
       }
