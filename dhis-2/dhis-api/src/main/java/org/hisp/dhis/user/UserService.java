@@ -436,9 +436,8 @@ public interface UserService {
    * capture scope when empty; its search scope is its data capture plus its search organisation
    * units. A user without data view organisation units has its data capture organisation units
    * checked against the data view scope of the current user. When the current user has a data view
-   * max organisation unit level, a user with data view organisation units outside the data capture
-   * organisation units of the current user must have a data view max organisation unit level that
-   * is set and not deeper than the one of the current user.
+   * max organisation unit level, the given user must have a data view max organisation unit level
+   * that is set and not deeper than the one of the current user.
    *
    * @param user the User.
    * @param currentUser the current User.
@@ -453,7 +452,8 @@ public interface UserService {
    * checked. The last data capture organisation unit cannot be removed, but a user that has none
    * does not need to get one. A user left without data view organisation units has its added data
    * capture organisation units checked against the data view scope of the current user, or all of
-   * them when the update removes the data view organisation units.
+   * them when the update removes the data view organisation units. The data view max organisation
+   * unit level is only checked when the update changes it.
    *
    * @param user the User with the values of the update.
    * @param storedUser the User as stored before the update.

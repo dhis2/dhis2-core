@@ -734,6 +734,7 @@ public class DefaultUserService implements UserService {
 
     checkHasDataCaptureOrgUnit(user, storedUser, errors);
     checkIsInOrgUnitScopes(user, storedUser, currentUser, errors);
+    checkDataViewMaxOrgUnitLevel(user, storedUser, currentUser, errors);
 
     return errors;
   }
@@ -821,15 +822,12 @@ public class DefaultUserService implements UserService {
             storedUser,
             User::getTeiSearchOrganisationUnits));
 
-    Map<UserOrgUnitProperty, List<OrganisationUnit>> loaded =
-        checkOrgUnitsInScopes(
-            unitsByScope,
-            dataViewFromCapture,
-            scope -> getOrgUnitScope(currentUser, scope),
-            currentUser,
-            errors);
-    checkDataViewMaxOrgUnitLevel(
-        loaded.getOrDefault(DATA_VIEW_ORG_UNITS, List.of()), user, currentUser, errors);
+    checkOrgUnitsInScopes(
+        unitsByScope,
+        dataViewFromCapture,
+        scope -> getOrgUnitScope(currentUser, scope),
+        currentUser,
+        errors);
   }
 
   /** The organisation units of the given scope of the stored user; none when it is created. */
@@ -854,28 +852,22 @@ public class DefaultUserService implements UserService {
   }
 
   /**
-   * A current user limited to a data view max organisation unit level cannot give a user data view
-   * organisation units outside its own data capture organisation units without a level at least as
-   * strict: there the user could run analytics deeper than the current user can. Inside the data
-   * capture organisation units of the current user the level is not compared.
-   *
-   * @param dataView the data view organisation units the save gives the user, found in the store;
-   *     data capture ones when the user has no data view organisation units
+   * A current user limited to a data view max organisation unit level gives a user a level that is
+   * set and not deeper than its own: without one, or with a deeper one, the user could run
+   * analytics deeper than the current user can. Like the organisation unit scopes, an update is
+   * only checked when it changes the level.
    */
   private static void checkDataViewMaxOrgUnitLevel(
-      List<OrganisationUnit> dataView,
-      User user,
-      UserDetails currentUser,
-      List<ErrorReport> errors) {
+      User user, @CheckForNull User storedUser, UserDetails currentUser, List<ErrorReport> errors) {
     Integer maxLevel = currentUser.getDataViewMaxOrganisationUnitLevel();
     if (maxLevel == null) {
       return;
     }
-    Set<String> captureScope = currentUser.getUserOrgUnitIds();
-    if (dataView.stream().allMatch(orgUnit -> orgUnit.isDescendant(captureScope))) {
+    Integer level = user.getDataViewMaxOrganisationUnitLevel();
+    if (storedUser != null
+        && Objects.equals(level, storedUser.getDataViewMaxOrganisationUnitLevel())) {
       return;
     }
-    Integer level = user.getDataViewMaxOrganisationUnitLevel();
     if (level == null || level > maxLevel) {
       int minLevel = Math.min(1, maxLevel);
       errors.add(
@@ -906,11 +898,10 @@ public class DefaultUserService implements UserService {
    * Checks the organisation units of each scope of the user against the given bound of the current
    * user. The organisation units are loaded in one query, as the payload objects lack the path.
    *
-   * @param dataViewFromCapture the data view entry holds the data capture organisation units, so
+   * @param dataViewFromCapture the data view entry holds data capture organisation units, so
    *     unknown ones are reported only for the data capture scope
-   * @return the organisation units found in the store, by scope
    */
-  private Map<UserOrgUnitProperty, List<OrganisationUnit>> checkOrgUnitsInScopes(
+  private void checkOrgUnitsInScopes(
       Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope,
       boolean dataViewFromCapture,
       Function<UserOrgUnitProperty, Set<String>> scopeBound,
@@ -919,14 +910,12 @@ public class DefaultUserService implements UserService {
     Set<String> uids = new HashSet<>();
     unitsByScope.values().forEach(units -> uids.addAll(getUids(units)));
     if (uids.isEmpty()) {
-      return Map.of();
+      return;
     }
     Map<String, OrganisationUnit> byUid = new HashMap<>();
     for (OrganisationUnit unit : organisationUnitService.getOrganisationUnitsByUid(uids)) {
       byUid.put(unit.getUid(), unit);
     }
-    Map<UserOrgUnitProperty, List<OrganisationUnit>> loadedByScope =
-        new EnumMap<>(UserOrgUnitProperty.class);
     for (Map.Entry<UserOrgUnitProperty, Set<OrganisationUnit>> entry : unitsByScope.entrySet()) {
       UserOrgUnitProperty scope = entry.getKey();
       boolean reportUnknown = scope != DATA_VIEW_ORG_UNITS || !dataViewFromCapture;
@@ -941,9 +930,7 @@ public class DefaultUserService implements UserService {
         }
       }
       checkLoadedOrgUnitsInScope(loaded, scope, scopeBound.apply(scope), currentUser, errors);
-      loadedByScope.put(scope, loaded);
     }
-    return loadedByScope;
   }
 
   /** Checks organisation units loaded from the store against the given scope bound. */

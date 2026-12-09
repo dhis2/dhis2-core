@@ -432,16 +432,15 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   // -------------------------------------------------------------------------
 
   /**
-   * The manager has capture bo (level 2), data view country (level 1) and max level 2. A user that
-   * views the country, outside the manager's capture, needs a level of at most 2: without one it
-   * could run analytics on the facilities of the country, which the manager cannot.
+   * The manager has capture bo (level 2), data view country (level 1) and max level 2. A user it
+   * creates needs a level of at most 2: without one it could run analytics on the facilities below
+   * its data view units, which the manager cannot.
    */
   @ParameterizedTest
   @CsvSource(
       nullValues = "none",
       value = {"none, CONFLICT", "5, CONFLICT", "3, CONFLICT", "2, CREATED", "1, CREATED"})
-  void createWithViewOutsideManagerCaptureNeedsALevelNotDeeperThanManagers(
-      Integer userLevel, HttpStatus expected) {
+  void createNeedsALevelNotDeeperThanManagers(Integer userLevel, HttpStatus expected) {
     switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
 
     HttpResponse response =
@@ -471,36 +470,102 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     assertTrue(message.endsWith("[1 to 2], but number given was null"), message);
   }
 
-  /** Inside the manager's capture the level is not compared, with or without data view units. */
+  /** The level is compared independently of the organisation units of the user. */
   @ParameterizedTest
-  @ValueSource(strings = {"no-view-no-level", "view-no-level", "view-deeper-level"})
-  void viewInsideManagerCaptureIsAcceptedWithAnyLevel(String user) {
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "no-view, none, CONFLICT",
+        "no-view, 3, CONFLICT",
+        "no-view, 2, CREATED",
+        "view-inside-capture, none, CONFLICT",
+        "view-inside-capture, 5, CONFLICT",
+        "view-inside-capture, 1, CREATED"
+      })
+  void createInsideManagerCaptureNeedsALevelNotDeeperThanManagers(
+      String view, Integer userLevel, HttpStatus expected) {
     switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+    List<OrganisationUnit> dataView = "no-view".equals(view) ? List.of() : List.of(badjia);
 
-    String json =
-        switch (user) {
-          case "no-view-no-level" -> userJson("yinside", List.of(badjia), List.of(), List.of());
-          case "view-no-level" -> userJson("yinside", List.of(badjia), List.of(badjia), List.of());
-          default -> withLevel(userJson("yinside", List.of(badjia), List.of(bo), List.of()), 5);
-        };
+    HttpResponse response =
+        POST(
+            "/users",
+            withLevel(userJson("yinside", List.of(badjia), dataView, List.of()), userLevel));
 
-    assertStatus(HttpStatus.CREATED, POST("/users", json));
+    assertEquals(expected, response.status(), () -> response.contentUnchecked().toString());
   }
 
   /** A manager without a max level does not limit the level of the user. */
-  @Test
-  void managerWithoutMaxLevelDoesNotLimitTheLevel() {
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {"none", "7"})
+  void managerWithoutMaxLevelDoesNotLimitTheLevel(Integer userLevel) {
     switchToManager(Set.of(bo), Set.of(country), Set.of());
 
     assertStatus(
         HttpStatus.CREATED,
-        POST("/users", userJson("ywide", List.of(badjia), List.of(country), List.of())));
+        POST(
+            "/users",
+            withLevel(userJson("ywide", List.of(badjia), List.of(country), List.of()), userLevel)));
   }
 
-  /** An update that widens the data view of a user without a level is checked, by PUT and PATCH. */
+  /**
+   * An update that changes the level must leave it set and not deeper than the manager's; clearing
+   * a stored level removes the limit, so it is rejected too.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "none, 3, CONFLICT",
+        "none, 2, OK",
+        "2, none, CONFLICT",
+        "2, 5, CONFLICT",
+        "5, 4, CONFLICT",
+        "5, 2, OK",
+        "3, 1, OK"
+      })
+  void updateChangingLevelNeedsALevelNotDeeperThanManagers(
+      Integer storedLevel, Integer newLevel, HttpStatus expected) {
+    User target = existingUser("target", Set.of(badjia), Set.of(badjia), Set.of(), storedLevel);
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    HttpResponse response =
+        PUT(
+            "/users/" + target.getUid(),
+            withLevel(userJson("target", List.of(badjia), List.of(badjia), List.of()), newLevel));
+
+    assertEquals(expected, response.status(), () -> response.contentUnchecked().toString());
+    if (expected == HttpStatus.CONFLICT) {
+      assertEquals(
+          List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+          errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
+    }
+  }
+
+  /** An update that does not touch the level passes, also with a deeper or no stored level. */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {"none", "5"})
+  void updateNotTouchingLevelIsAccepted(Integer storedLevel) {
+    User target = existingUser("target", Set.of(badjia), Set.of(country), Set.of(), storedLevel);
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    assertStatus(
+        HttpStatus.OK,
+        PATCH(
+            "/users/" + target.getUid(),
+            "[{'op':'replace','path':'/firstName','value':'Renamed'}]"));
+  }
+
+  /**
+   * Widening the data view of a user without a level does not touch the level, by PUT and PATCH.
+   */
   @ParameterizedTest
   @ValueSource(strings = {"put", "patch"})
-  void updateWideningViewOutsideManagerCaptureWithoutLevelIsRejected(String method) {
+  void updateWideningViewWithoutTouchingLevelIsAccepted(String method) {
     User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
     switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
     String url = "/users/" + target.getUid();
@@ -513,9 +578,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
                 "[{'op':'add','path':'/dataViewOrganisationUnits','value':[{'id':'%s'}]}]"
                     .formatted(country.getUid()));
 
-    assertEquals(
-        List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
-        errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
+    assertEquals(HttpStatus.OK, response.status(), () -> response.contentUnchecked().toString());
   }
 
   @Test
@@ -711,10 +774,20 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
       Set<OrganisationUnit> capture,
       Set<OrganisationUnit> dataView,
       Set<OrganisationUnit> search) {
+    return existingUser(username, capture, dataView, search, null);
+  }
+
+  private User existingUser(
+      String username,
+      Set<OrganisationUnit> capture,
+      Set<OrganisationUnit> dataView,
+      Set<OrganisationUnit> search,
+      Integer maxLevel) {
     User user = createUserWithAuth(username);
     user.getOrganisationUnits().addAll(capture);
     user.getDataViewOrganisationUnits().addAll(dataView);
     user.getTeiSearchOrganisationUnits().addAll(search);
+    user.setDataViewMaxOrganisationUnitLevel(maxLevel);
     userService.updateUser(user);
     return user;
   }

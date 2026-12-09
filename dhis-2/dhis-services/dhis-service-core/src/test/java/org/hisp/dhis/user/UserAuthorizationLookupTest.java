@@ -346,16 +346,14 @@ class UserAuthorizationLookupTest {
   }
 
   /**
-   * An admin limited to a data view max level cannot give a user data view units outside the admin
-   * capture unless the user has a level that is not deeper than the admin's. Admin capture bo, data
-   * view country, max level 2; the user views the country.
+   * An admin limited to a data view max level gives a user it creates a level that is set and not
+   * deeper than the admin's. Admin capture bo, data view country, max level 2.
    */
   @ParameterizedTest
   @CsvSource(
       nullValues = "none",
       value = {"none, true", "5, true", "3, true", "2, false", "1, false", "0, false"})
-  void dataViewOutsideAdminCaptureNeedsALevelNotDeeperThanAdmins(
-      Integer userLevel, boolean rejected) {
+  void createNeedsALevelNotDeeperThanAdmins(Integer userLevel, boolean rejected) {
     givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
     User user = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
     user.setDataViewMaxOrganisationUnitLevel(userLevel);
@@ -369,31 +367,54 @@ class UserAuthorizationLookupTest {
         levelErrors);
   }
 
-  /** One data view unit outside the admin capture is enough, also next to ones inside. */
-  @Test
-  void oneDataViewUnitOutsideAdminCaptureNeedsALevel() {
-    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
-    User user = user(Set.of(BADJIA), Set.of(BADJIA, KENEMA), Set.of());
-
-    assertEquals(
-        List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
-        errors(validate(user), ErrorCode.E4008));
-  }
-
-  /** Inside the admin capture the level is not compared, also without data view units. */
+  /** The level is compared also when the organisation units stay inside the admin capture. */
   @ParameterizedTest
   @CsvSource(
       nullValues = "none",
-      value = {"none", "5", "2"})
-  void dataViewInsideAdminCaptureIsAcceptedWithAnyLevel(Integer userLevel) {
+      value = {"none, true", "5, true", "2, false"})
+  void createInsideAdminCaptureNeedsALevelNotDeeperThanAdmins(Integer userLevel, boolean rejected) {
     givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), 2);
     User withView = user(Set.of(BADJIA), Set.of(BADJIA), Set.of());
     withView.setDataViewMaxOrganisationUnitLevel(userLevel);
     User withoutView = user(Set.of(BADJIA), Set.of(), Set.of());
     withoutView.setDataViewMaxOrganisationUnitLevel(userLevel);
+    List<String> expected =
+        rejected
+            ? List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel")
+            : List.of();
 
-    assertEquals(List.of(), errors(validate(withView), ErrorCode.E4008));
-    assertEquals(List.of(), errors(validate(withoutView), ErrorCode.E4008));
+    assertEquals(expected, errors(validate(withView), ErrorCode.E4008));
+    assertEquals(expected, errors(validate(withoutView), ErrorCode.E4008));
+  }
+
+  /** An update that changes the level must leave it set and not deeper than the admin's. */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "none, 3, true",
+        "none, 2, false",
+        "2, none, true",
+        "2, 5, true",
+        "5, 4, true",
+        "5, 2, false",
+        "none, none, false",
+        "5, 5, false"
+      })
+  void updateIsCheckedOnlyWhenItChangesTheLevel(
+      Integer storedLevel, Integer newLevel, boolean rejected) {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(2);
+    User stored = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+    stored.setDataViewMaxOrganisationUnitLevel(storedLevel);
+    User updated = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+    updated.setDataViewMaxOrganisationUnitLevel(newLevel);
+
+    assertEquals(
+        rejected
+            ? List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel")
+            : List.of(),
+        errors(validateUpdate(updated, stored), ErrorCode.E4008));
   }
 
   /** An admin without a max level does not limit the level of the user. */
