@@ -278,11 +278,22 @@ public class OperationsParamsValidator {
   }
 
   /**
-   * Validates that the attribute belongs to the requested program or its tracked entity type, to
-   * the requested tracked entity type, or, if neither is given, to a tracked entity type the user
-   * can read. This stops the user from inferring values they can't see by filtering or ordering on
-   * them.
+   * Validates that the attribute belongs to
    *
+   * <ul>
+   *   <li>the requested program or its tracked entity type, if a program is given
+   *   <li>the requested tracked entity type or one of the {@code readablePrograms} of that type, if
+   *       a tracked entity type is given
+   *   <li>one of the {@code readableTrackedEntityTypes} or {@code readablePrograms} otherwise
+   * </ul>
+   *
+   * This stops the user from inferring values they can't see by filtering or ordering on them.
+   * Attributes of programs the user can read the data of are allowed without a program, so clients
+   * can for example check that a unique program attribute value is not taken by any tracked entity
+   * of a tracked entity type.
+   *
+   * @param readablePrograms tracker programs the user can read the data of, only used if no program
+   *     is given
    * @throws BadRequestException if the attribute is not allowed
    */
   public static void validateAttributeIsAllowed(
@@ -290,7 +301,8 @@ public class OperationsParamsValidator {
       String usage,
       Program program,
       TrackedEntityType requestedTrackedEntityType,
-      List<TrackedEntityType> readableTrackedEntityTypes)
+      List<TrackedEntityType> readableTrackedEntityTypes,
+      List<Program> readablePrograms)
       throws BadRequestException {
     if (program != null) {
       if (!hasAttribute(program.getTrackedEntityAttributes(), tea)
@@ -302,16 +314,26 @@ public class OperationsParamsValidator {
       return;
     }
     if (requestedTrackedEntityType != null) {
-      if (!hasAttribute(requestedTrackedEntityType.getTrackedEntityAttributes(), tea)) {
+      if (!hasAttribute(requestedTrackedEntityType.getTrackedEntityAttributes(), tea)
+          && !isAttributeOfAnyProgram(readablePrograms, requestedTrackedEntityType.getUid(), tea)) {
         throw attributeNotAllowed(
             tea, usage, "tracked entity type '" + requestedTrackedEntityType.getUid() + "'");
       }
       return;
     }
     if (readableTrackedEntityTypes.stream()
-        .noneMatch(t -> hasAttribute(t.getTrackedEntityAttributes(), tea))) {
-      throw attributeNotAllowed(tea, usage, "any tracked entity type you can read");
+            .noneMatch(t -> hasAttribute(t.getTrackedEntityAttributes(), tea))
+        && readablePrograms.stream()
+            .noneMatch(p -> hasAttribute(p.getTrackedEntityAttributes(), tea))) {
+      throw attributeNotAllowed(tea, usage, "any tracked entity type or program you can read");
     }
+  }
+
+  private static boolean isAttributeOfAnyProgram(
+      List<Program> programs, String trackedEntityTypeUid, TrackedEntityAttribute tea) {
+    return programs.stream()
+        .filter(p -> trackedEntityTypeUid.equals(p.getTrackedEntityType().getUid()))
+        .anyMatch(p -> hasAttribute(p.getTrackedEntityAttributes(), tea));
   }
 
   private static boolean hasAttribute(

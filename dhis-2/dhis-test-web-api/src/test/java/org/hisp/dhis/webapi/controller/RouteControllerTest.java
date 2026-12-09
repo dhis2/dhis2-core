@@ -40,6 +40,7 @@ import static org.mockserver.model.HttpRequest.request;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -366,16 +367,19 @@ class RouteControllerTest extends DhisControllerIntegrationTest {
     route.put("url", "https://stub?fields=code%2Ccreated");
 
     HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
+
     MockHttpServletRequestBuilder mockHttpServletRequestBuilder =
         MockMvcRequestBuilders.get(
-            "/routes/"
-                + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
-                + "/run?clientQuery=[code%2Ccreated]");
+            URI.create(
+                "/routes/"
+                    + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
+                    + "/run?datetime=2024-01-01T00:00:00%2B01:00&filter=a%3D1%26b%3D2&q=x%23y"));
+    mockHttpServletRequestBuilder.contentType(org.springframework.http.MediaType.APPLICATION_JSON);
     MvcResult mvcResult = webRequestWithMvcResult(mockHttpServletRequestBuilder);
 
     assertEquals(200, mvcResult.getResponse().getStatus());
     assertEquals(
-        "fields=code%2Ccreated&clientQuery=[code%2Ccreated]",
+        "fields=code%2Ccreated&datetime=2024-01-01T00:00:00%2B01:00&filter=a%3D1%26b%3D2&q=x%23y",
         httpUriRequestArgumentCaptor.getValue().getURI().getQuery());
   }
 
@@ -403,6 +407,8 @@ class RouteControllerTest extends DhisControllerIntegrationTest {
     route.put("url", "https://stub");
 
     HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
+    MockPart mockFilePart = new MockPart("file", "foo", "bar".getBytes());
+    mockFilePart.getHeaders().setContentType(org.springframework.http.MediaType.TEXT_PLAIN);
     MockHttpServletRequestBuilder multipartHttpServletRequestBuilder =
         MockMvcRequestBuilders.multipart(
                 org.springframework.http.HttpMethod.POST,
@@ -410,6 +416,7 @@ class RouteControllerTest extends DhisControllerIntegrationTest {
                     + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
                     + "/run")
             .part(new MockPart("domain", "DOCUMENT".getBytes()))
+            .part(mockFilePart)
             .file(new MockMultipartFile("file", "foo", "text/plain", "bar".getBytes()));
     MvcResult mvcResult = webRequestWithMvcResult(multipartHttpServletRequestBuilder);
 

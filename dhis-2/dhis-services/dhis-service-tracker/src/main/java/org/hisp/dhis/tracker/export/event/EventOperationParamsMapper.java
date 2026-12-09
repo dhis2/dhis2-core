@@ -293,7 +293,7 @@ class EventOperationParamsMapper {
                 .toList()
             : List.of();
 
-    validateAttributeIsAllowed(tea, usage, program, null, readableTrackedEntityTypes);
+    validateAttributeIsAllowed(tea, usage, program, null, readableTrackedEntityTypes, List.of());
   }
 
   private void mapOrderParam(

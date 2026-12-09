@@ -32,8 +32,6 @@ import static org.hisp.dhis.config.HibernateEncryptionConfig.AES_128_STRING_ENCR
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -82,7 +80,6 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -273,20 +270,17 @@ public class RouteService {
       throws ServletException, IOException {
     MultipartBodyBuilder multipartBodyBuilder = new MultipartBodyBuilder();
     for (Part part : request.getParts()) {
-      multipartBodyBuilder.part(part.getName(), part.getInputStream().readAllBytes());
+      MultipartBodyBuilder.PartBuilder partBuilder =
+          multipartBodyBuilder.part(part.getName(), part.getInputStream().readAllBytes());
+
+      if (part.getContentType() != null) {
+        partBuilder.contentType(MediaType.valueOf(part.getContentType()));
+      }
+      if (part.getSubmittedFileName() != null) {
+        partBuilder.filename(part.getSubmittedFileName());
+      }
     }
 
-    for (Map.Entry<String, MultipartFile> file :
-        ((MultipartHttpServletRequest) request).getFileMap().entrySet()) {
-      MultipartBodyBuilder.PartBuilder partBuilder =
-          multipartBodyBuilder.part(file.getKey(), file.getValue().getResource());
-      if (file.getValue().getContentType() != null) {
-        partBuilder.contentType(MediaType.valueOf(file.getValue().getContentType()));
-      }
-      if (file.getValue().getOriginalFilename() != null) {
-        partBuilder.filename(file.getValue().getOriginalFilename());
-      }
-    }
     MultiValueMap<String, HttpEntity<?>> multipartBody = multipartBodyBuilder.build();
     HttpEntity<MultiValueMap<String, HttpEntity<?>>> httpEntity =
         new HttpEntity<>(multipartBody, headers);
@@ -389,9 +383,8 @@ public class RouteService {
   }
 
   protected MultiValueMap<String, String> getQueryParams(HttpServletRequest request) {
-    if (request.getQueryString() != null) {
-      return UriComponentsBuilder.fromUriString(
-              "?" + URLDecoder.decode(request.getQueryString(), StandardCharsets.UTF_8))
+    if (request.getQueryString() != null && !request.getQueryString().isEmpty()) {
+      return UriComponentsBuilder.fromUriString("?" + request.getQueryString())
           .build()
           .getQueryParams();
     } else {
