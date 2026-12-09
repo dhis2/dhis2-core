@@ -211,6 +211,7 @@ class TrackerIdentifierCollectorTest {
     UID enrollment = uid();
     UID event = uid();
     UID relationship = uid();
+    UID note = uid();
     UID existingEvent = uid();
     TrackerObjects trackerObjects =
         TrackerObjects.builder()
@@ -226,6 +227,7 @@ class TrackerIdentifierCollectorTest {
                         .enrollment(enrollment)
                         .trackedEntity(trackedEntity)
                         .program(ofName("sunshine"))
+                        .notes(List.of(Note.builder().note(note).value("new").build()))
                         .build()))
             .events(List.of(TrackerEvent.builder().event(event).enrollment(enrollment).build()))
             .relationships(
@@ -235,7 +237,7 @@ class TrackerIdentifierCollectorTest {
                         .from(RelationshipItem.builder().enrollment(enrollment).build())
                         .to(RelationshipItem.builder().event(existingEvent).build())
                         .build()))
-            .generatedUids(Set.of(trackedEntity, enrollment, event, relationship))
+            .generatedUids(Set.of(trackedEntity, enrollment, event, relationship, note))
             .build();
 
     Map<Class<?>, Set<String>> ids = collector.collect(trackerObjects);
@@ -243,6 +245,7 @@ class TrackerIdentifierCollectorTest {
     assertNull(ids.get(TrackedEntity.class));
     assertNull(ids.get(Enrollment.class));
     assertNull(ids.get(Relationship.class));
+    assertNull(ids.get(org.hisp.dhis.note.Note.class));
     assertContainsOnly(
         Set.of(existingEvent.getValue()), ids.get(org.hisp.dhis.tracker.model.TrackerEvent.class));
     assertContainsOnly(Set.of(existingEvent.getValue()), ids.get(SingleEvent.class));

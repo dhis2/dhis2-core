@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -73,47 +72,17 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class TrackerIdentifierCollector {
-  /** Types whose payload UIDs the server generates when missing, see {@link #collect}. */
-  private static final List<Class<?>> GENERATED_UID_TYPES =
-      List.of(
-          TrackedEntity.class,
-          Enrollment.class,
-          TrackerEvent.class,
-          SingleEvent.class,
-          Relationship.class);
-
   private final ProgramRuleActionService programRuleActionService;
 
   public Map<Class<?>, Set<String>> collect(TrackerObjects trackerObjects) {
     final Map<Class<?>, Set<String>> identifiers = new HashMap<>();
-    collectTrackedEntities(identifiers, trackerObjects.getTrackedEntities());
-    collectEnrollments(identifiers, trackerObjects.getEnrollments());
-    collectEvents(identifiers, trackerObjects.getEvents());
-    collectRelationships(identifiers, trackerObjects.getRelationships());
+    Set<UID> generated = trackerObjects.getGeneratedUids();
+    collectTrackedEntities(identifiers, generated, trackerObjects.getTrackedEntities());
+    collectEnrollments(identifiers, generated, trackerObjects.getEnrollments());
+    collectEvents(identifiers, generated, trackerObjects.getEvents());
+    collectRelationships(identifiers, generated, trackerObjects.getRelationships());
     collectProgramRuleActionFields(identifiers);
-    removeGeneratedUids(identifiers, trackerObjects.getGeneratedUids());
     return identifiers;
-  }
-
-  /**
-   * Removes the UIDs the server generated for the payload's tracked entities, enrollments, events
-   * and relationships. A generated UID means the object is new, so the preheat doesn't look it up.
-   * Should one collide with an existing row, its insert fails on the unique uid instead of updating
-   * that row.
-   */
-  private void removeGeneratedUids(Map<Class<?>, Set<String>> identifiers, Set<UID> generatedUids) {
-    if (generatedUids.isEmpty()) {
-      return;
-    }
-    Set<String> generated = generatedUids.stream().map(UID::getValue).collect(Collectors.toSet());
-    for (Class<?> klass : GENERATED_UID_TYPES) {
-      identifiers.computeIfPresent(
-          klass,
-          (k, uids) -> {
-            uids.removeAll(generated);
-            return uids.isEmpty() ? null : uids;
-          });
-    }
   }
 
   private void collectProgramRuleActionFields(Map<Class<?>, Set<String>> map) {
@@ -136,10 +105,13 @@ public class TrackerIdentifierCollector {
   }
 
   private void collectTrackedEntities(
-      Map<Class<?>, Set<String>> identifiers, List<TrackedEntity> trackedEntities) {
+      Map<Class<?>, Set<String>> identifiers,
+      Set<UID> generated,
+      List<TrackedEntity> trackedEntities) {
     trackedEntities.forEach(
         trackedEntity -> {
-          addIdentifier(identifiers, TrackedEntity.class, trackedEntity.getTrackedEntity());
+          addIdentifier(
+              identifiers, generated, TrackedEntity.class, trackedEntity.getTrackedEntity());
           addIdentifier(identifiers, TrackedEntityType.class, trackedEntity.getTrackedEntityType());
           addIdentifier(identifiers, OrganisationUnit.class, trackedEntity.getOrgUnit());
 
@@ -153,17 +125,17 @@ public class TrackerIdentifierCollector {
   }
 
   private void collectEnrollments(
-      Map<Class<?>, Set<String>> identifiers, List<Enrollment> enrollments) {
+      Map<Class<?>, Set<String>> identifiers, Set<UID> generated, List<Enrollment> enrollments) {
     enrollments.forEach(
         enrollment -> {
-          addIdentifier(identifiers, TrackedEntity.class, enrollment.getTrackedEntity());
-          addIdentifier(identifiers, Enrollment.class, enrollment.getEnrollment());
+          addIdentifier(identifiers, generated, TrackedEntity.class, enrollment.getTrackedEntity());
+          addIdentifier(identifiers, generated, Enrollment.class, enrollment.getEnrollment());
           addIdentifier(identifiers, Program.class, enrollment.getProgram());
           addIdentifier(identifiers, OrganisationUnit.class, enrollment.getOrgUnit());
           addIdentifier(
               identifiers, CategoryOptionCombo.class, enrollment.getAttributeOptionCombo());
 
-          collectNotes(identifiers, enrollment.getNotes());
+          collectNotes(identifiers, generated, enrollment.getNotes());
           enrollment
               .getAttributes()
               .forEach(
@@ -173,23 +145,25 @@ public class TrackerIdentifierCollector {
         });
   }
 
-  private void collectNotes(Map<Class<?>, Set<String>> identifiers, List<Note> notes) {
+  private void collectNotes(
+      Map<Class<?>, Set<String>> identifiers, Set<UID> generated, List<Note> notes) {
     notes.forEach(
         note -> {
           if (StringUtils.isNotEmpty(note.getValue())) {
-            addIdentifier(identifiers, org.hisp.dhis.note.Note.class, note.getNote());
+            addIdentifier(identifiers, generated, org.hisp.dhis.note.Note.class, note.getNote());
           }
         });
   }
 
   private void collectEvents(
       Map<Class<?>, Set<String>> identifiers,
+      Set<UID> generated,
       List<org.hisp.dhis.tracker.imports.domain.TrackerEvent> events) {
     events.forEach(
         event -> {
-          addIdentifier(identifiers, Enrollment.class, event.getEnrollment());
-          addIdentifier(identifiers, TrackerEvent.class, event.getEvent());
-          addIdentifier(identifiers, SingleEvent.class, event.getEvent());
+          addIdentifier(identifiers, generated, Enrollment.class, event.getEnrollment());
+          addIdentifier(identifiers, generated, TrackerEvent.class, event.getEvent());
+          addIdentifier(identifiers, generated, SingleEvent.class, event.getEvent());
           addIdentifier(identifiers, Program.class, event.getProgram());
           addIdentifier(identifiers, ProgramStage.class, event.getProgramStage());
           addIdentifier(identifiers, OrganisationUnit.class, event.getOrgUnit());
@@ -204,31 +178,45 @@ public class TrackerIdentifierCollector {
               .getDataValues()
               .forEach(dv -> addIdentifier(identifiers, DataElement.class, dv.getDataElement()));
 
-          collectNotes(identifiers, event.getNotes());
+          collectNotes(identifiers, generated, event.getNotes());
         });
   }
 
   private void collectRelationships(
-      Map<Class<?>, Set<String>> identifiers, List<Relationship> relationships) {
+      Map<Class<?>, Set<String>> identifiers,
+      Set<UID> generated,
+      List<Relationship> relationships) {
     relationships.forEach(
         relationship -> {
-          addIdentifier(identifiers, Relationship.class, relationship.getRelationship());
+          addIdentifier(identifiers, generated, Relationship.class, relationship.getRelationship());
           addIdentifier(identifiers, RelationshipType.class, relationship.getRelationshipType());
 
           if (Objects.nonNull(relationship.getFrom())) {
             addIdentifier(
-                identifiers, TrackedEntity.class, relationship.getFrom().getTrackedEntity());
-            addIdentifier(identifiers, Enrollment.class, relationship.getFrom().getEnrollment());
-            addIdentifier(identifiers, TrackerEvent.class, relationship.getFrom().getEvent());
-            addIdentifier(identifiers, SingleEvent.class, relationship.getFrom().getEvent());
+                identifiers,
+                generated,
+                TrackedEntity.class,
+                relationship.getFrom().getTrackedEntity());
+            addIdentifier(
+                identifiers, generated, Enrollment.class, relationship.getFrom().getEnrollment());
+            addIdentifier(
+                identifiers, generated, TrackerEvent.class, relationship.getFrom().getEvent());
+            addIdentifier(
+                identifiers, generated, SingleEvent.class, relationship.getFrom().getEvent());
           }
 
           if (Objects.nonNull(relationship.getTo())) {
             addIdentifier(
-                identifiers, TrackedEntity.class, relationship.getTo().getTrackedEntity());
-            addIdentifier(identifiers, Enrollment.class, relationship.getTo().getEnrollment());
-            addIdentifier(identifiers, TrackerEvent.class, relationship.getTo().getEvent());
-            addIdentifier(identifiers, SingleEvent.class, relationship.getTo().getEvent());
+                identifiers,
+                generated,
+                TrackedEntity.class,
+                relationship.getTo().getTrackedEntity());
+            addIdentifier(
+                identifiers, generated, Enrollment.class, relationship.getTo().getEnrollment());
+            addIdentifier(
+                identifiers, generated, TrackerEvent.class, relationship.getTo().getEvent());
+            addIdentifier(
+                identifiers, generated, SingleEvent.class, relationship.getTo().getEvent());
           }
         });
   }
@@ -250,9 +238,18 @@ public class TrackerIdentifierCollector {
     identifiers.computeIfAbsent(klass, k -> new HashSet<>()).add(identifier);
   }
 
+  /**
+   * Adds the UID of a tracked entity, enrollment, event, relationship or note, or of a reference to
+   * one, unless the server generated it. A generated UID means the object is new, so the preheat
+   * doesn't look it up. Should one collide with an existing row, its insert fails on the unique uid
+   * instead of updating that row.
+   */
   private <T> void addIdentifier(
-      @Nonnull Map<Class<?>, Set<String>> identifiers, @Nonnull Class<T> klass, UID identifier) {
-    if (identifier == null) {
+      @Nonnull Map<Class<?>, Set<String>> identifiers,
+      @Nonnull Set<UID> generated,
+      @Nonnull Class<T> klass,
+      UID identifier) {
+    if (identifier == null || generated.contains(identifier)) {
       return;
     }
 
