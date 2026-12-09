@@ -29,6 +29,8 @@
  */
 package org.hisp.dhis.dataexchange.aggregate;
 
+import static org.hisp.dhis.common.DimensionConstants.ATTRIBUTEOPTIONCOMBO_DIM_ID;
+import static org.hisp.dhis.common.DimensionConstants.CATEGORYOPTIONCOMBO_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.DATA_X_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.PERIOD_DIM_ID;
@@ -44,6 +46,10 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import org.hisp.dhis.analytics.AggregationType;
@@ -54,22 +60,32 @@ import org.hisp.dhis.analytics.DataQueryService;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DisplayProperty;
+import org.hisp.dhis.common.Grid;
+import org.hisp.dhis.common.GridHeader;
 import org.hisp.dhis.common.IdProperty;
 import org.hisp.dhis.common.IdScheme;
 import org.hisp.dhis.common.IdentifiableObject;
+import org.hisp.dhis.common.ValueType;
+import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataexchange.client.Dhis2Client;
 import org.hisp.dhis.datavalue.DataEntryGroup;
+import org.hisp.dhis.datavalue.DataEntryValue;
+import org.hisp.dhis.datavalue.DataExportPipeline;
 import org.hisp.dhis.datavalue.DataExportService;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.indicator.Indicator;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
+import org.hisp.dhis.period.PeriodDimension;
 import org.hisp.dhis.program.ProgramIndicator;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.system.grid.ListGrid;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -83,6 +99,8 @@ class AggregateDataExchangeServiceTest {
   @Mock private AclService aclService;
 
   @Mock private DataExportService dataExportService;
+
+  @Spy private DataExportPipeline dataExportPipeline = new DataExportPipeline(null);
 
   @InjectMocks private AggregateDataExchangeService service;
 
@@ -281,5 +299,121 @@ class AggregateDataExchangeServiceTest {
     assertEquals("deTargetUid01", el.dataElement());
     assertEquals("cocTarget001", el.categoryOptionCombo());
     assertEquals("aocTarget001", el.attributeOptionCombo());
+  }
+
+  @Test
+  void testToExternalRequestBodyHasValuesInTheRightFields() throws Exception {
+    Grid grid = emptyGrid();
+    grid.addRow().addValuesAsList(List.<Object>of("deUid000001", "2026", "UG"));
+    grid.addValue(null).addValue(null).addValue(72869);
+    grid.addRow()
+        .addValuesAsList(
+            List.<Object>of("deUid000001", "2026", "UG", "cocUid00001", "aocUid00001", 12));
+
+    AggregateDataExchangeService.ExternalRequest request =
+        service.toExternalRequest(externalExchange(), externalQueryParams(), grid);
+
+    JsonNode body = new ObjectMapper().readTree(request.body());
+    assertEquals("CODE", body.get("orgUnitIdScheme").asText());
+
+    JsonNode values = body.get("dataValues");
+    assertEquals(2, values.size());
+
+    JsonNode dv0 = values.get(0);
+    assertEquals("deUid000001", dv0.get("dataElement").asText());
+    assertEquals("2026", dv0.get("period").asText());
+    assertEquals("UG", dv0.get("orgUnit").asText());
+    assertFalse(dv0.hasNonNull("categoryOptionCombo"));
+    assertFalse(dv0.hasNonNull("attributeOptionCombo"));
+    assertEquals("72869", dv0.get("value").asText());
+
+    JsonNode dv1 = values.get(1);
+    assertEquals("deUid000001", dv1.get("dataElement").asText());
+    assertEquals("2026", dv1.get("period").asText());
+    assertEquals("UG", dv1.get("orgUnit").asText());
+    assertEquals("cocUid00001", dv1.get("categoryOptionCombo").asText());
+    assertEquals("aocUid00001", dv1.get("attributeOptionCombo").asText());
+    assertEquals("12", dv1.get("value").asText());
+
+    JsonNode deletion = body.get("deletion");
+    assertEquals(List.of("UG"), textValues(deletion.get("orgUnits")));
+    assertEquals(List.of("2026"), textValues(deletion.get("periods")));
+    assertEquals("deUid000001", deletion.get("elements").get(0).get("dataElement").asText());
+  }
+
+  @Test
+  void testToExternalRequestUri() {
+    AggregateDataExchangeService.ExternalRequest request =
+        service.toExternalRequest(externalExchange(), externalQueryParams(), emptyGrid());
+
+    URI uri = request.uri();
+    assertEquals("https", uri.getScheme());
+    assertEquals("target.example.org", uri.getAuthority());
+    assertEquals("/api/dataValueSets", uri.getPath());
+    List<String> query = List.of(uri.getQuery().split("&"));
+    assertTrue(query.contains("orgUnitIdScheme=CODE"));
+    assertTrue(query.contains("importStrategy=CREATE_AND_UPDATE"));
+    assertTrue(query.contains("dryRun=false"));
+    assertTrue(query.stream().noneMatch(p -> p.startsWith("dataElementIdScheme=")));
+  }
+
+  @Test
+  void testToDataEntryGroupHasValuesInTheRightFields() {
+    Grid grid = emptyGrid();
+    grid.addRow()
+        .addValuesAsList(
+            List.<Object>of("deUid000001", "2026", "UG", "cocUid00001", "aocUid00001", 12));
+
+    DataEntryValue.Input dv = AggregateDataExchangeService.toDataEntryGroup(grid).values().get(0);
+
+    assertEquals("deUid000001", dv.dataElement());
+    assertEquals("2026", dv.period());
+    assertEquals("UG", dv.orgUnit());
+    assertEquals("cocUid00001", dv.categoryOptionCombo());
+    assertEquals("aocUid00001", dv.attributeOptionCombo());
+    assertEquals("12", dv.value());
+  }
+
+  private AggregateDataExchange externalExchange() {
+    Api api = new Api().setUrl("https://target.example.org");
+    TargetRequest targetRequest = new TargetRequest().setOrgUnitIdScheme(IdProperty.CODE);
+    Target target = new Target().setType(TargetType.EXTERNAL).setApi(api).setRequest(targetRequest);
+    return new AggregateDataExchange().setTarget(target);
+  }
+
+  private DataQueryParams externalQueryParams() {
+    DataElement de = new DataElement();
+    de.setUid("deUid000001");
+    OrganisationUnit ou = new OrganisationUnit();
+    ou.setUid("ouUid000001");
+    ou.setCode("UG");
+    return DataQueryParams.newBuilder()
+        .addDimension(new BaseDimensionalObject(DATA_X_DIM_ID, DimensionType.DATA_X, List.of(de)))
+        .addDimension(
+            new BaseDimensionalObject(
+                PERIOD_DIM_ID, DimensionType.PERIOD, List.of(PeriodDimension.of("2026"))))
+        .addDimension(
+            new BaseDimensionalObject(ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, List.of(ou)))
+        .withOutputIdScheme(IdScheme.UID)
+        .withOutputDataElementIdScheme(IdScheme.UID)
+        .withOutputOrgUnitIdScheme(IdScheme.CODE)
+        .build();
+  }
+
+  private static List<String> textValues(JsonNode array) {
+    List<String> res = new ArrayList<>();
+    array.forEach(e -> res.add(e.asText()));
+    return res;
+  }
+
+  private Grid emptyGrid() {
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader(DATA_X_DIM_ID, "Data", ValueType.TEXT, false, true));
+    grid.addHeader(new GridHeader(PERIOD_DIM_ID, "Period", ValueType.TEXT, false, true));
+    grid.addHeader(new GridHeader(ORGUNIT_DIM_ID, "OrgUnit", ValueType.TEXT, false, true));
+    grid.addHeader(new GridHeader(CATEGORYOPTIONCOMBO_DIM_ID, "COC", ValueType.TEXT, false, true));
+    grid.addHeader(new GridHeader(ATTRIBUTEOPTIONCOMBO_DIM_ID, "AOC", ValueType.TEXT, false, true));
+    grid.addHeader(new GridHeader("value", "Value", ValueType.NUMBER, false, true));
+    return grid;
   }
 }
