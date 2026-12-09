@@ -358,6 +358,82 @@ class UserAuthorizationLookupTest {
   }
 
   /**
+   * A stored user without data capture units is bounded by its data view and search units instead:
+   * as on delete, they must lie within the admin's capture, also when the update adds nothing.
+   */
+  @Test
+  void updateOfUserWithoutCaptureChecksStoredViewAndSearchAgainstAdminCapture() {
+    givenAdminCapture(Set.of(BO));
+    User stored = user(Set.of(), Set.of(KENEMA), Set.of(KENEMA));
+    User updated = user(Set.of(), Set.of(KENEMA), Set.of(KENEMA));
+
+    assertEquals(
+        List.of("dataViewOrganisationUnits:OrgUnitKene", "teiSearchOrganisationUnits:OrgUnitKene"),
+        errors(validateUpdate(updated, stored), ErrorCode.E7617));
+  }
+
+  @Test
+  void updateOfUserWithoutCaptureWithViewAndSearchInsideAdminCaptureIsAccepted() {
+    givenAdminCapture(Set.of(BO));
+    User stored = user(Set.of(), Set.of(BADJIA), Set.of(BO));
+    User updated = user(Set.of(), Set.of(BADJIA), Set.of(BO));
+
+    assertEquals(List.of(), errors(validateUpdate(updated, stored), ErrorCode.E7617));
+  }
+
+  /** A user with capture units inside keeps stored view and search units outside the capture. */
+  @Test
+  void updateOfUserWithCaptureInsideKeepsStoredViewAndSearchOutsideAdminCapture() {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(ROOT));
+    User stored = user(Set.of(BADJIA), Set.of(KENEMA), Set.of(KENEMA));
+    User updated = user(Set.of(BADJIA), Set.of(KENEMA), Set.of(KENEMA));
+
+    assertEquals(List.of(), errors(validateUpdate(updated, stored), ErrorCode.E7617));
+  }
+
+  /** As on delete, a stored user without any organisation unit has nothing to check. */
+  @Test
+  void updateOfUserWithoutAnyOrgUnitIsAccepted() {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    User stored = user(Set.of(), Set.of(), Set.of());
+    User updated = user(Set.of(), Set.of(), Set.of());
+
+    List<ErrorReport> errors = validateUpdate(updated, stored);
+
+    assertEquals(List.of(), errors(errors, ErrorCode.E7617));
+    assertEquals(List.of(), errors(errors, ErrorCode.E4000));
+    verifyNoInteractions(organisationUnitService);
+  }
+
+  /** The account changes check a user without capture units as an update does. */
+  @Test
+  void storedUserWithoutCaptureIsCheckedByViewAndSearchForAccountChanges() {
+    when(currentUser.getUserOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
+    when(organisationUnitService.getOrganisationUnitsByUid(any()))
+        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
+
+    for (User outside :
+        List.of(
+            user(Set.of(), Set.of(KENEMA), Set.of()),
+            user(Set.of(), Set.of(), Set.of(KENEMA)),
+            user(Set.of(), Set.of(BADJIA), Set.of(KENEMA)))) {
+      ForbiddenException ex =
+          assertThrows(
+              ForbiddenException.class,
+              () -> userService.checkUserInCaptureScope(outside, currentUser));
+      assertEquals(ErrorCode.E7617, ex.getCode());
+    }
+    assertDoesNotThrow(
+        () ->
+            userService.checkUserInCaptureScope(
+                user(Set.of(), Set.of(BADJIA), Set.of(BO)), currentUser));
+    assertDoesNotThrow(
+        () ->
+            userService.checkUserInCaptureScope(
+                user(Set.of(BADJIA), Set.of(KENEMA), Set.of(KENEMA)), currentUser));
+  }
+
+  /**
    * The last data capture unit cannot be removed; a user without one does not need one, unless the
    * update removes its last data view unit.
    */

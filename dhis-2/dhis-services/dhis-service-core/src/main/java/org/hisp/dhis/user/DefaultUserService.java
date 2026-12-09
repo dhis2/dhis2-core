@@ -763,19 +763,24 @@ public class DefaultUserService implements UserService {
       return;
     }
     List<ErrorReport> errors = new ArrayList<>();
-    checkOrgUnitsInScopes(
-        Map.of(ORG_UNITS, nonNull(user.getOrganisationUnits())),
-        false,
-        scope -> getOrgUnitScope(currentUser, scope),
-        currentUser,
-        errors);
+    Set<OrganisationUnit> capture = nonNull(user.getOrganisationUnits());
+    if (capture.isEmpty()) {
+      checkAllOrgUnitsInCaptureScope(user, currentUser, errors);
+    } else {
+      checkOrgUnitsInScopes(
+          Map.of(ORG_UNITS, capture),
+          false,
+          scope -> getOrgUnitScope(currentUser, scope),
+          currentUser,
+          errors);
+    }
     throwIfAny(errors);
   }
 
   /**
    * As before the per-scope rules, all organisation units of the user, in every scope, must lie
-   * within the data capture scope of the current user. Only a delete checks this; the save rules do
-   * not apply to it.
+   * within the data capture scope of the current user. A delete checks this, and so does a change
+   * of a stored user without data capture organisation units.
    */
   private void checkAllOrgUnitsInCaptureScope(
       User user, UserDetails currentUser, List<ErrorReport> errors) {
@@ -829,11 +834,13 @@ public class DefaultUserService implements UserService {
    * search within search. Units the stored user already has in a scope pass, and removals are not
    * checked; a created user has all its units added. The data capture units of the stored user must
    * still lie within the data capture scope of the current user, as before the per-scope rules, so
-   * a user outside it cannot be changed at all. The data view scope of the current user falls back
-   * to its data capture scope when empty. The search scope of the current user is its data capture
-   * plus its search organisation units. A user without data view organisation units views data for
-   * its data capture organisation units, so the added ones are then checked against the data view
-   * scope of the current user, and all of them when the save empties the data view.
+   * a user outside it cannot be changed at all. A stored user without data capture units must have
+   * its data view and search units within that scope instead, as on delete. The data view scope of
+   * the current user falls back to its data capture scope when empty. The search scope of the
+   * current user is its data capture plus its search organisation units. A user without data view
+   * organisation units views data for its data capture organisation units, so the added ones are
+   * then checked against the data view scope of the current user, and all of them when the save
+   * empties the data view.
    */
   private void checkIsInOrgUnitScopes(
       User user, @CheckForNull User storedUser, UserDetails currentUser, List<ErrorReport> errors) {
@@ -852,8 +859,9 @@ public class DefaultUserService implements UserService {
       checkedDataView = capture;
     }
 
+    Set<OrganisationUnit> storedCapture = stored(storedUser, User::getOrganisationUnits);
     Set<OrganisationUnit> checkedCapture = new HashSet<>(addedCapture);
-    checkedCapture.addAll(stored(storedUser, User::getOrganisationUnits));
+    checkedCapture.addAll(storedCapture);
 
     Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope =
         new EnumMap<>(UserOrgUnitProperty.class);
@@ -872,6 +880,10 @@ public class DefaultUserService implements UserService {
         scope -> getOrgUnitScope(currentUser, scope),
         currentUser,
         errors);
+
+    if (storedUser != null && storedCapture.isEmpty()) {
+      checkAllOrgUnitsInCaptureScope(storedUser, currentUser, errors);
+    }
   }
 
   /** The organisation units of the given scope of the stored user; none when it is created. */

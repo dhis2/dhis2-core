@@ -447,8 +447,8 @@ public interface UserService {
 
   /**
    * Validate that the current user is allowed to update the given user. Unless the current user has
-   * the ALL authority, the data capture organisation units of the stored user must lie within the
-   * data capture scope of the current user (see {@link #checkUserInCaptureScope}). Beyond that the
+   * the ALL authority, the organisation units of the stored user must lie within the data capture
+   * scope of the current user, as {@link #checkUserInCaptureScope} checks them. Beyond that the
    * update is checked as {@link #validateUserCreateAccess} does for a new user, but only for what
    * it adds: per scope, only the organisation units the stored user does not have yet are checked,
    * and removals are not checked. The last data capture organisation unit cannot be removed, but a
@@ -480,12 +480,13 @@ public interface UserService {
   /**
    * Checks that the current user may change the given stored user by organisation unit: unless the
    * current user has the ALL authority, the data capture organisation units of the user must lie
-   * within the data capture scope of the current user. A user without data capture organisation
-   * units passes.
+   * within the data capture scope of the current user. For a user without data capture organisation
+   * units, its data view and search organisation units must lie within that scope instead, as on
+   * delete. A user without any organisation unit passes.
    *
    * @param user the User as stored.
    * @param currentUser the current User.
-   * @throws ForbiddenException with E7617 for the first data capture organisation unit outside
+   * @throws ForbiddenException with E7617 for the first organisation unit outside
    */
   void checkUserInCaptureScope(User user, UserDetails currentUser) throws ForbiddenException;
 

@@ -428,6 +428,107 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
         () -> response.contentUnchecked().toString());
   }
 
+  /**
+   * A user without data capture units is bounded by its data view and search units instead: as on
+   * delete, they must lie within the manager's data capture scope, also when the update adds
+   * nothing.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"put-unchanged", "put-password", "patch-password", "patch-rename"})
+  void updateOfUserWithoutCaptureWithViewAndSearchOutsideManagerCaptureIsRefused(String edit) {
+    User target = existingUser("target", Set.of(), Set.of(kenema), Set.of(kenema));
+    String password = target.getPassword();
+    String firstName = target.getFirstName();
+    switchToManager(Set.of(bo), Set.of(), Set.of());
+
+    assertEquals(
+        List.of(
+            "dataViewOrganisationUnits:" + kenema.getUid(),
+            "teiSearchOrganisationUnits:" + kenema.getUid()),
+        errors(
+            update(edit, target, userJson("target", List.of(), List.of(kenema), List.of(kenema))),
+            HttpStatus.CONFLICT,
+            ErrorCode.E7617));
+    switchToAdminUser();
+    User stored = userService.getUser(target.getUid());
+    assertEquals(password, stored.getPassword());
+    assertEquals(firstName, stored.getFirstName());
+  }
+
+  /**
+   * A user without capture units inside the manager's capture, a user with capture units inside and
+   * view and search outside, and a user without any organisation unit can be updated.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "put-unchanged, view-inside",
+    "patch-rename, view-inside",
+    "put-unchanged, capture-inside-view-outside",
+    "patch-rename, capture-inside-view-outside",
+    "put-unchanged, none",
+    "patch-rename, none"
+  })
+  void updateOfUserWithoutCaptureInsideManagerCaptureIsAccepted(String edit, String target) {
+    User user = viewTarget(target);
+    String json =
+        userJson(
+            "target",
+            List.copyOf(user.getOrganisationUnits()),
+            List.copyOf(user.getDataViewOrganisationUnits()),
+            List.copyOf(user.getTeiSearchOrganisationUnits()));
+    switchToManager(Set.of(bo), Set.of(), Set.of());
+
+    assertStatus(HttpStatus.OK, update(edit, user, json));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {ENABLED, DISABLED, EXPIRED, UNEXPIRED, RESET, TWO_FA_DISABLED})
+  void accountEndpointOnUserWithoutCaptureWithViewAndSearchOutsideManagerCaptureIsRefused(
+      String endpoint) {
+    User target = accountTarget(Set.of(), Set.of(kenema), Set.of(kenema));
+    switchToManager(Set.of(bo), Set.of(), Set.of());
+
+    HttpResponse response = POST("/users/" + target.getUid() + "/" + endpoint);
+
+    assertEquals(
+        HttpStatus.FORBIDDEN, response.status(), () -> response.contentUnchecked().toString());
+    assertEquals(ErrorCode.E7617, response.error(HttpStatus.FORBIDDEN).getErrorCode());
+    switchToAdminUser();
+    User stored = userService.getUser(target.getUid());
+    assertFalse(stored.isDisabled());
+    assertNull(stored.getAccountExpiry());
+    assertNotNull(stored.getSecret());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    ENABLED + ", view-inside",
+    DISABLED + ", view-inside",
+    EXPIRED + ", view-inside",
+    UNEXPIRED + ", view-inside",
+    RESET + ", view-inside",
+    TWO_FA_DISABLED + ", view-inside",
+    ENABLED + ", capture-inside-view-outside",
+    DISABLED + ", capture-inside-view-outside",
+    EXPIRED + ", capture-inside-view-outside",
+    UNEXPIRED + ", capture-inside-view-outside",
+    RESET + ", capture-inside-view-outside",
+    TWO_FA_DISABLED + ", capture-inside-view-outside"
+  })
+  void accountEndpointOnUserWithoutCaptureInsideManagerCaptureIsAccepted(
+      String endpoint, String target) {
+    User user = viewTarget(target);
+    accountTarget(user);
+    switchToManager(Set.of(bo), Set.of(), Set.of());
+
+    HttpResponse response = POST("/users/" + user.getUid() + "/" + endpoint);
+
+    assertEquals(
+        HttpStatus.Series.SUCCESSFUL,
+        response.series(),
+        () -> response.contentUnchecked().toString());
+  }
+
   /** Without data view units, the capture units a save adds are checked against the view. */
   @Test
   void captureAddedToUserWithoutViewMustBeInsideManagerView() {
@@ -1051,8 +1152,12 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
    * Applies the given edit as the current user to the user "target" with the given capture unit.
    */
   private HttpResponse update(String edit, User target, OrganisationUnit capture) {
+    return update(edit, target, userJson("target", List.of(capture), List.of(), List.of()));
+  }
+
+  /** Applies the given edit as the current user to the user "target"; PUTs send the given JSON. */
+  private HttpResponse update(String edit, User target, String json) {
     String url = "/users/" + target.getUid();
-    String json = userJson("target", List.of(capture), List.of(), List.of());
     return switch (edit) {
       case "put-unchanged" -> PUT(url, json.replace("'password':'" + PASSWORD + "',", ""));
       case "put-password" -> PUT(url, json.replace(PASSWORD, PASSWORD + "x"));
@@ -1066,11 +1171,33 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
 
   /** A stored user with an email and a 2FA secret, so every account endpoint can act on it. */
   private User accountTarget(Set<OrganisationUnit> capture) {
-    User user = existingUser("target", capture, Set.of(), Set.of());
+    return accountTarget(capture, Set.of(), Set.of());
+  }
+
+  private User accountTarget(
+      Set<OrganisationUnit> capture, Set<OrganisationUnit> dataView, Set<OrganisationUnit> search) {
+    return accountTarget(existingUser("target", capture, dataView, search));
+  }
+
+  private User accountTarget(User user) {
     user.setEmail("target@example.org");
     user.setSecret("JBSWY3DPEHPK3PXP");
     userService.updateUser(user);
     return user;
+  }
+
+  /**
+   * A stored user for the manager with capture bo: without capture units and view and search
+   * inside, with capture inside and view and search outside, or without any organisation unit.
+   */
+  private User viewTarget(String target) {
+    return switch (target) {
+      case "view-inside" -> existingUser("target", Set.of(), Set.of(badjia), Set.of(bo));
+      case "capture-inside-view-outside" ->
+          existingUser("target", Set.of(badjia), Set.of(kenema), Set.of(kenema));
+      case "none" -> existingUser("target", Set.of(), Set.of(), Set.of());
+      default -> throw new IllegalArgumentException(target);
+    };
   }
 
   /** A stored user with capture badjia and the given unit in the given scope. */
