@@ -648,10 +648,17 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     assertNull(userService.getUser(user.getUid()));
   }
 
-  /** A delete does not check the organisation units of the user against the manager's scopes. */
+  /**
+   * As before the per-scope rules, a delete checks all organisation units of the user against the
+   * manager's data capture scope.
+   */
   @ParameterizedTest
-  @ValueSource(strings = {"capture-outside", "view-outside-capture", "search-outside-capture"})
-  void deleteOfUserWithUnitOutsideManagerCaptureIsAccepted(String target) {
+  @CsvSource({
+    "capture-outside, organisationUnits",
+    "view-outside-capture, dataViewOrganisationUnits",
+    "search-outside-capture, teiSearchOrganisationUnits"
+  })
+  void deleteOfUserWithUnitOutsideManagerCaptureIsRefused(String target, String scope) {
     User user =
         switch (target) {
           case "capture-outside" -> existingUser("target", Set.of(kenema), Set.of(), Set.of());
@@ -659,7 +666,25 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
               existingUser("target", Set.of(badjia), Set.of(country), Set.of());
           default -> existingUser("target", Set.of(badjia), Set.of(), Set.of(country));
         };
+    OrganisationUnit outside = "capture-outside".equals(target) ? kenema : country;
     switchToManager(Set.of(bo), Set.of(), Set.of(), "F_USER_DELETE");
+
+    assertEquals(
+        List.of(scope + ":" + outside.getUid()),
+        errors(DELETE("/users/" + user.getUid()), HttpStatus.CONFLICT, ErrorCode.E7617));
+    switchToAdminUser();
+    assertNotNull(userService.getUser(user.getUid()));
+  }
+
+  /**
+   * The save rules do not apply on delete: a user within the manager's data capture scope is
+   * deleted, also when its data view comes from capture units outside the manager's data view and
+   * it has no data view max level.
+   */
+  @Test
+  void deleteOfUserBreakingOnlyTheSaveRulesIsAccepted() {
+    User user = existingUser("target", Set.of(kenema), Set.of(), Set.of());
+    switchToManager(Set.of(country), Set.of(bo), Set.of(), 2, "F_USER_DELETE");
 
     assertStatus(HttpStatus.OK, DELETE("/users/" + user.getUid()));
     switchToAdminUser();
@@ -867,6 +892,8 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     manager.getTeiSearchOrganisationUnits().addAll(search);
     manager.setDataViewMaxOrganisationUnitLevel(maxLevel);
     userService.updateUser(manager);
+    // A delete reloads the current user with SQL, which only sees flushed organisation units.
+    dbmsManager.flushSession();
     switchContextToUser(manager);
     return manager;
   }

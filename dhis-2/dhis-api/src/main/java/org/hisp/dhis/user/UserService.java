@@ -464,8 +464,9 @@ public interface UserService {
 
   /**
    * Validate that the current user is allowed to delete the given user. Unless the current user has
-   * the ALL authority, the user may not have the ALL authority, and the current user must be
-   * allowed to give its roles and groups. The organisation units of the user are not checked.
+   * the ALL authority, the user may not have the ALL authority, the current user must be allowed to
+   * give its roles and groups, and all organisation units of the user, in every scope, must lie
+   * within the data capture scope of the current user. The other rules of a save do not apply.
    *
    * @param user the User.
    * @param currentUser the current User.

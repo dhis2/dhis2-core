@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -442,17 +443,48 @@ class UserAuthorizationLookupTest {
         report.getMessage().endsWith("[1 to 2], but number given was null"), report.getMessage());
   }
 
-  /** A delete checks no organisation unit of the user, so none is loaded. */
+  /**
+   * As before the per-scope rules, a delete checks all organisation units of the user against the
+   * admin's capture, without the save rules.
+   */
   @Test
-  void deleteDoesNotCheckTheOrgUnitsOfTheUser() {
-    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
-    User outside = user(Set.of(KENEMA), Set.of(ROOT), Set.of(KENEMA));
+  void deleteChecksAllOrgUnitsAgainstAdminCapture() {
+    givenAdminCapture(Set.of(BO));
+    User outside = user(Set.of(KENEMA), Set.of(ROOT), Set.of(BADJIA, ROOT));
 
     List<ErrorReport> errors = userService.validateUserDeleteAccess(outside, currentUser);
 
-    assertEquals(List.of(), errors(errors, ErrorCode.E7617));
-    assertEquals(List.of(), errors(errors, ErrorCode.E4000));
-    verifyNoInteractions(organisationUnitService);
+    assertEquals(
+        List.of(
+            "organisationUnits:OrgUnitKene",
+            "dataViewOrganisationUnits:OrgUnitRoot",
+            "teiSearchOrganisationUnits:OrgUnitRoot"),
+        errors(errors, ErrorCode.E7617));
+  }
+
+  /** A delete does not apply the save rules: no data capture unit and no level are needed. */
+  @Test
+  void deleteDoesNotApplyTheSaveRules() {
+    givenAdminCapture(Set.of(ROOT));
+    // Data view and level of the admin must not matter for a delete.
+    lenient().when(currentUser.getUserDataOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
+    lenient().when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(2);
+    User withoutCapture = user(Set.of(), Set.of(), Set.of());
+    User viewFromCaptureOutsideAdminView = user(Set.of(KENEMA), Set.of(), Set.of());
+
+    for (User user : List.of(withoutCapture, viewFromCaptureOutsideAdminView)) {
+      List<ErrorReport> errors = userService.validateUserDeleteAccess(user, currentUser);
+      assertEquals(List.of(), errors(errors, ErrorCode.E7617));
+      assertEquals(List.of(), errors(errors, ErrorCode.E4000));
+      assertEquals(List.of(), errors(errors, ErrorCode.E4008));
+    }
+  }
+
+  private void givenAdminCapture(Set<OrganisationUnit> capture) {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    when(currentUser.getUserOrgUnitIds()).thenReturn(uids(capture));
+    when(organisationUnitService.getOrganisationUnitsByUid(any()))
+        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
   }
 
   /** A delete still checks the ALL authority of the user, its roles and its groups. */
@@ -464,7 +496,7 @@ class UserAuthorizationLookupTest {
     storedSuperuser.setUserRoles(Set.of(superRole));
     UserRole role = new UserRole();
     role.setUid("RoleOther01");
-    User user = user(Set.of(KENEMA), Set.of(), Set.of());
+    User user = user(Set.of(), Set.of(), Set.of());
     user.setId(7L);
     user.setUserRoles(Set.of(role));
     when(settingsProvider.getCurrentSettings()).thenReturn(settings);

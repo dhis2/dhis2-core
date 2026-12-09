@@ -750,8 +750,25 @@ public class DefaultUserService implements UserService {
     }
 
     checkSuperuserRolesAndGroups(user, currentUser, errors);
+    checkAllOrgUnitsInCaptureScope(user, currentUser, errors);
 
     return errors;
+  }
+
+  /**
+   * As before the per-scope rules, all organisation units of the user, in every scope, must lie
+   * within the data capture scope of the current user. Only a delete checks this; the save rules do
+   * not apply to it.
+   */
+  private void checkAllOrgUnitsInCaptureScope(
+      User user, UserDetails currentUser, List<ErrorReport> errors) {
+    Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope =
+        new EnumMap<>(UserOrgUnitProperty.class);
+    unitsByScope.put(ORG_UNITS, nonNull(user.getOrganisationUnits()));
+    unitsByScope.put(DATA_VIEW_ORG_UNITS, nonNull(user.getDataViewOrganisationUnits()));
+    unitsByScope.put(TEI_SEARCH_ORG_UNITS, nonNull(user.getTeiSearchOrganisationUnits()));
+    checkOrgUnitsInScopes(
+        unitsByScope, false, scope -> currentUser.getUserOrgUnitIds(), currentUser, errors);
   }
 
   /**
@@ -821,7 +838,12 @@ public class DefaultUserService implements UserService {
             storedUser,
             User::getTeiSearchOrganisationUnits));
 
-    checkOrgUnitsInScopes(unitsByScope, dataViewFromCapture, currentUser, errors);
+    checkOrgUnitsInScopes(
+        unitsByScope,
+        dataViewFromCapture,
+        scope -> getOrgUnitScope(currentUser, scope),
+        currentUser,
+        errors);
   }
 
   /** The organisation units of the given scope of the stored user; none when it is created. */
@@ -872,15 +894,17 @@ public class DefaultUserService implements UserService {
   }
 
   /**
-   * Checks the organisation units of each scope of the user against the same scope of the current
-   * user. The organisation units are loaded in one query, as the payload objects lack the path.
+   * Checks the organisation units of each scope of the user against the bound of that scope. The
+   * organisation units are loaded in one query, as the payload objects lack the path.
    *
    * @param dataViewFromCapture the data view entry holds data capture organisation units, so
    *     unknown ones are reported only for the data capture scope
+   * @param boundOf the organisation unit UIDs of the current user that bound the given scope
    */
   private void checkOrgUnitsInScopes(
       Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope,
       boolean dataViewFromCapture,
+      Function<UserOrgUnitProperty, Set<String>> boundOf,
       UserDetails currentUser,
       List<ErrorReport> errors) {
     Set<String> uids = new HashSet<>();
@@ -905,8 +929,7 @@ public class DefaultUserService implements UserService {
           errors.add(orgUnitNotInScope(orgUnit, scope, currentUser));
         }
       }
-      checkLoadedOrgUnitsInScope(
-          loaded, scope, getOrgUnitScope(currentUser, scope), currentUser, errors);
+      checkLoadedOrgUnitsInScope(loaded, scope, boundOf.apply(scope), currentUser, errors);
     }
   }
 
