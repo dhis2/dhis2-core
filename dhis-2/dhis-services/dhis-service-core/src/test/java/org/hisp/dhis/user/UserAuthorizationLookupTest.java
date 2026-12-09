@@ -437,27 +437,34 @@ class UserAuthorizationLookupTest {
     assertEquals(expected, errors(validate(withoutView), ErrorCode.E4008));
   }
 
-  /** An update that changes the level must leave it set and not deeper than the admin's. */
+  /**
+   * An update that changes the level, or adds data view units, must leave it set and not deeper
+   * than the admin's.
+   */
   @ParameterizedTest
   @CsvSource(
       nullValues = "none",
       value = {
-        "none, 3, true",
-        "none, 2, false",
-        "2, none, true",
-        "2, 5, true",
-        "5, 4, true",
-        "5, 2, false",
-        "none, none, false",
-        "5, 5, false"
+        "none, 3, false, true",
+        "none, 2, false, false",
+        "2, none, false, true",
+        "2, 5, false, true",
+        "5, 4, false, true",
+        "5, 2, false, false",
+        "none, none, false, false",
+        "5, 5, false, false",
+        "none, none, true, true",
+        "5, 5, true, true",
+        "2, 2, true, false"
       })
-  void updateIsCheckedOnlyWhenItChangesTheLevel(
-      Integer storedLevel, Integer newLevel, boolean rejected) {
+  void updateIsCheckedWhenItChangesTheLevelOrAddsDataView(
+      Integer storedLevel, Integer newLevel, boolean addsDataView, boolean rejected) {
     when(settingsProvider.getCurrentSettings()).thenReturn(settings);
     when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(2);
-    User stored = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+    User stored = user(Set.of(BADJIA), Set.of(BADJIA), Set.of());
     stored.setDataViewMaxOrganisationUnitLevel(storedLevel);
-    User updated = user(Set.of(BADJIA), Set.of(ROOT), Set.of());
+    User updated =
+        user(Set.of(BADJIA), addsDataView ? Set.of(BADJIA, ROOT) : Set.of(BADJIA), Set.of());
     updated.setDataViewMaxOrganisationUnitLevel(newLevel);
 
     assertEquals(

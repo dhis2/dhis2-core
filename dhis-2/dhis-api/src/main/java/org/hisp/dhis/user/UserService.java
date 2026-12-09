@@ -455,7 +455,8 @@ public interface UserService {
    * user that has none does not need to get one. A user left without data view organisation units
    * has its added data capture organisation units checked against the data view scope of the
    * current user, or all of them when the update removes the data view organisation units. The data
-   * view max organisation unit level is only checked when the update changes it.
+   * view max organisation unit level is checked when the update changes it or adds data view
+   * organisation units.
    *
    * @param user the User with the values of the update.
    * @param storedUser the User as stored before the update.

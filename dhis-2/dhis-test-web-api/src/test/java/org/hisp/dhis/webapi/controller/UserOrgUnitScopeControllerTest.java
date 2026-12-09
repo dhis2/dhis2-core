@@ -709,11 +709,12 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   }
 
   /**
-   * Widening the data view of a user without a level does not touch the level, by PUT and PATCH.
+   * Widening the data view of a user without a level needs a level, also when the update does not
+   * change it, by PUT and PATCH.
    */
   @ParameterizedTest
   @ValueSource(strings = {"put", "patch"})
-  void updateWideningViewWithoutTouchingLevelIsAccepted(String method) {
+  void updateWideningViewWithoutLevelIsRejected(String method) {
     User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
     switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
     String url = "/users/" + target.getUid();
@@ -726,7 +727,32 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
                 "[{'op':'add','path':'/dataViewOrganisationUnits','value':[{'id':'%s'}]}]"
                     .formatted(country.getUid()));
 
-    assertEquals(HttpStatus.OK, response.status(), () -> response.contentUnchecked().toString());
+    assertEquals(
+        List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+        errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
+  }
+
+  /** An update that adds data view units checks the stored level, which it does not change. */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {"none, CONFLICT", "5, CONFLICT", "2, OK"})
+  void updateAddingViewChecksTheUnchangedLevel(Integer storedLevel, HttpStatus expected) {
+    User target = existingUser("target", Set.of(badjia), Set.of(badjia), Set.of(), storedLevel);
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+
+    HttpResponse response =
+        PATCH(
+            "/users/" + target.getUid(),
+            "[{'op':'add','path':'/dataViewOrganisationUnits','value':[{'id':'%s'},{'id':'%s'}]}]"
+                .formatted(badjia.getUid(), country.getUid()));
+
+    assertEquals(expected, response.status(), () -> response.contentUnchecked().toString());
+    if (expected == HttpStatus.CONFLICT) {
+      assertEquals(
+          List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+          errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
+    }
   }
 
   @Test

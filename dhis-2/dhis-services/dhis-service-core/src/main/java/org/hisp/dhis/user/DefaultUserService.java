@@ -892,8 +892,8 @@ public class DefaultUserService implements UserService {
   /**
    * A current user limited to a data view max organisation unit level gives a user a level that is
    * set and not deeper than its own: without one, or with a deeper one, the user could run
-   * analytics deeper than the current user can. Like the organisation unit scopes, an update is
-   * only checked when it changes the level.
+   * analytics deeper than the current user can. An update is checked when it changes the level or
+   * adds data view organisation units.
    */
   private static void checkDataViewMaxOrgUnitLevel(
       User user, @CheckForNull User storedUser, UserDetails currentUser, List<ErrorReport> errors) {
@@ -903,7 +903,12 @@ public class DefaultUserService implements UserService {
     }
     Integer level = user.getDataViewMaxOrganisationUnitLevel();
     if (storedUser != null
-        && Objects.equals(level, storedUser.getDataViewMaxOrganisationUnitLevel())) {
+        && Objects.equals(level, storedUser.getDataViewMaxOrganisationUnitLevel())
+        && added(
+                nonNull(user.getDataViewOrganisationUnits()),
+                storedUser,
+                User::getDataViewOrganisationUnits)
+            .isEmpty()) {
       return;
     }
     if (level == null || level > maxLevel) {
