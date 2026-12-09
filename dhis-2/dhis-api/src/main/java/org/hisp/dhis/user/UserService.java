@@ -452,11 +452,11 @@ public interface UserService {
    * update is checked as {@link #validateUserCreateAccess} does for a new user, but only for what
    * it adds: per scope, only the organisation units the stored user does not have yet are checked,
    * and removals are not checked. The last data capture organisation unit cannot be removed, but a
-   * user that has none does not need to get one. A user left without data view organisation units
-   * has its added data capture organisation units checked against the data view scope of the
-   * current user, or all of them when the update removes the data view organisation units. The data
-   * view max organisation unit level is checked when the update changes it or adds data view
-   * organisation units.
+   * user that has none does not need to get one, unless the update removes its last data view
+   * organisation unit. A user left without data view organisation units has its added data capture
+   * organisation units checked against the data view scope of the current user, or all of them when
+   * the update removes the data view organisation units. The data view max organisation unit level
+   * is checked when the update changes it or adds data view organisation units.
    *
    * @param user the User with the values of the update.
    * @param storedUser the User as stored before the update.

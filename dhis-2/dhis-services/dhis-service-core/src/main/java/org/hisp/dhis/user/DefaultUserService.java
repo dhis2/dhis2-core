@@ -805,11 +805,17 @@ public class DefaultUserService implements UserService {
 
   /**
    * A user created by a user without ALL gets at least one data capture organisation unit, and an
-   * update may not remove the last one. An update of a user that has none does not need to add one.
+   * update may not remove the last one. An update of a user that has none does not need to add one,
+   * unless it removes the last data view organisation unit: the user would then have neither and so
+   * no organisation unit limit.
    */
   private static void checkHasDataCaptureOrgUnit(
       User user, @CheckForNull User storedUser, List<ErrorReport> errors) {
-    boolean required = storedUser == null || !nonNull(storedUser.getOrganisationUnits()).isEmpty();
+    boolean required =
+        storedUser == null
+            || !nonNull(storedUser.getOrganisationUnits()).isEmpty()
+            || (!nonNull(storedUser.getDataViewOrganisationUnits()).isEmpty()
+                && nonNull(user.getDataViewOrganisationUnits()).isEmpty());
     if (required && nonNull(user.getOrganisationUnits()).isEmpty()) {
       errors.add(
           new ErrorReport(User.class, ErrorCode.E4000, ORG_UNITS.getValue())

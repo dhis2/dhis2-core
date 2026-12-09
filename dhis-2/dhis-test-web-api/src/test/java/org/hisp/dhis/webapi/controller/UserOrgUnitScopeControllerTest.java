@@ -560,6 +560,35 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
             ErrorCode.E4000));
   }
 
+  /**
+   * A user without data capture units views data only for its data view units, so the last one
+   * cannot be removed: without either the user would have no organisation unit limit.
+   */
+  @Test
+  void removingLastViewUnitOfUserWithoutCaptureUnitIsRejected() {
+    User target = existingUser("target", Set.of(), Set.of(badjia), Set.of());
+    switchToManager(Set.of(country), Set.of(), Set.of());
+
+    assertEquals(
+        List.of("organisationUnits:organisationUnits"),
+        errors(
+            PATCH(
+                "/users/" + target.getUid(),
+                "[{'op':'replace','path':'/dataViewOrganisationUnits','value':[]}]"),
+            HttpStatus.CONFLICT,
+            ErrorCode.E4000));
+  }
+
+  @Test
+  void removingLastViewUnitOfUserWithoutCaptureUnitIsAcceptedWhenOneIsAdded() {
+    User target = existingUser("target", Set.of(), Set.of(badjia), Set.of());
+    switchToManager(Set.of(country), Set.of(), Set.of());
+
+    assertStatus(
+        HttpStatus.OK,
+        PUT("/users/" + target.getUid(), userJson("target", List.of(bo), List.of(), List.of())));
+  }
+
   /** Saves that do not go through the user import are not affected. */
   @Test
   void userWithoutCaptureUnitCanStillEditOwnProfile() {

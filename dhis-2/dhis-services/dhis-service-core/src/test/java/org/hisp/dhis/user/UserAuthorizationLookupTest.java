@@ -357,13 +357,20 @@ class UserAuthorizationLookupTest {
         () -> userService.checkUserInCaptureScope(user(Set.of(), Set.of(), Set.of()), currentUser));
   }
 
-  /** The last data capture unit cannot be removed; a user without one does not need one. */
+  /**
+   * The last data capture unit cannot be removed; a user without one does not need one, unless the
+   * update removes its last data view unit.
+   */
   @ParameterizedTest
-  @CsvSource({"true, true", "false, false"})
+  @CsvSource({"true, false, true", "false, false, false", "false, true, true"})
   void updateLeavingNoCaptureUnitIsRejectedOnlyWhenItRemovesTheLast(
-      boolean storedHasCapture, boolean rejected) {
+      boolean storedHasCapture, boolean storedHasDataView, boolean rejected) {
     when(settingsProvider.getCurrentSettings()).thenReturn(settings);
-    User stored = user(storedHasCapture ? Set.of(BADJIA) : Set.of(), Set.of(), Set.of());
+    User stored =
+        user(
+            storedHasCapture ? Set.of(BADJIA) : Set.of(),
+            storedHasDataView ? Set.of(BADJIA) : Set.of(),
+            Set.of());
     User updated = user(Set.of(), Set.of(), Set.of());
 
     assertEquals(
