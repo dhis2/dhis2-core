@@ -241,6 +241,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       String cocUID = null;
       boolean cocHasValue = cocVal != null && !cocVal.isEmpty();
       if (!cocHasValue && co != null) {
+        cocHasValue = true;
         if (categoriesByDe == null) {
           if (ds == null) throw new BadRequestException(ErrorCode.E8101, i, co);
           IdProperty dataElements = ids == null ? IdProperty.UID : ids.dataElements();
@@ -276,6 +277,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       }
       String aCc = dv.attributeCombo();
       if (!aocHasValue && aCc != null) {
+        aocHasValue = true;
         if (aocOptionsByCc == null)
           aocOptionsByCc =
               store.getCategoryComboAocIdMapping(
