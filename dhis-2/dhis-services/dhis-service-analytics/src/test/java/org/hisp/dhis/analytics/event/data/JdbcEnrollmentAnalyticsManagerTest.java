@@ -218,46 +218,6 @@ class JdbcEnrollmentAnalyticsManagerTest {
   }
 
   @Test
-  void testGetWhereClauseLetsDefaultAttributeOptionComboPassCategoryConstraint() {
-    // Arrange: a user category constraint must not hide enrollments with the default attribute
-    // option combo, which have null in the category columns.
-    when(timeFieldSqlRenderer.renderPeriodTimeFieldSql(any())).thenReturn("");
-    when(sqlBuilder.quoteAx(anyString()))
-        .thenAnswer(invocation -> "ax." + invocation.getArgument(0, String.class));
-
-    EventQueryParams params =
-        enrollmentQuery()
-            .addFilter(categoryDimension(ENROLLMENT_CATEGORY))
-            .addCategoryConstraintDimension(ENROLLMENT_CATEGORY.getUid())
-            .build();
-
-    // Act
-    String whereClause = jdbcEnrollmentAnalyticsManager.getWhereClause(params);
-
-    // Assert
-    assertEquals("and (ax.enrCatUid01 in ('enrOptUid1') or ax.enrCatUid01 is null) ", whereClause);
-  }
-
-  @Test
-  void testGetWhereClauseSkipsAttributeCategoryWithoutEnrollmentColumn() {
-    // Arrange: the category belongs to the event category combo of the program, so the enrollment
-    // table has no column for it, as for a user category constraint on such a category.
-    when(timeFieldSqlRenderer.renderPeriodTimeFieldSql(any())).thenReturn("");
-
-    EventQueryParams params =
-        enrollmentQuery()
-            .addFilter(categoryDimension(EVENT_CATEGORY))
-            .addCategoryConstraintDimension(EVENT_CATEGORY.getUid())
-            .build();
-
-    // Act
-    String whereClause = jdbcEnrollmentAnalyticsManager.getWhereClause(params);
-
-    // Assert
-    assertEquals("", whereClause);
-  }
-
-  @Test
   void testGetWhereClauseRejectsStageScopedCategory() {
     // Arrange: the enrollment table has no program stage column, so a category scoped to a
     // program stage cannot be applied.

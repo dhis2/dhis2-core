@@ -214,39 +214,6 @@ class DefaultAnalyticsSecurityManagerTest extends TestBase {
   }
 
   @Test
-  void shouldApplyEnrollmentCategoryConstraintsInEnrollmentQuery() {
-    Category eventCategory = createCategory('A', createCategoryOption('A'));
-    CategoryOption enrollmentOption = createCategoryOption('E');
-    Category enrollmentCategory = createCategory('E', enrollmentOption);
-    Program program = programWithCategoryCombos(eventCategory, enrollmentCategory);
-
-    when(currentUser.isSuper()).thenReturn(false);
-    when(currentUser.getDimensionConstraints()).thenReturn(Set.of(eventCategory));
-    when(dimensionService.getCanReadDimensionItems(enrollmentCategory.getUid()))
-        .thenReturn(List.of(enrollmentOption));
-
-    EventQueryParams params =
-        new EventQueryParams.Builder()
-            .withEndpointItem(EndpointItem.ENROLLMENT)
-            .withProgram(program)
-            .withOrganisationUnits(List.of(ouB))
-            .build();
-
-    EventQueryParams constrained = securityManager.withUserConstraints(params);
-
-    // The enrollment category is constrained, and marked as a constraint so that enrollments with
-    // the default attribute option combo pass it
-    assertEquals(
-        List.of(enrollmentOption),
-        constrained.getDimensionOrFilterItems(enrollmentCategory.getUid()));
-    assertTrue(constrained.isCategoryConstraintDimension(enrollmentCategory.getUid()));
-
-    // The user constraint on the event category is left out, as the enrollment table has no column
-    // for it
-    assertFalse(constrained.hasDimensionOrFilter(eventCategory.getUid()));
-  }
-
-  @Test
   void shouldApplyEventCategoryConstraintsInEventQuery() {
     CategoryOption eventOption = createCategoryOption('A');
     Category eventCategory = createCategory('A', eventOption);

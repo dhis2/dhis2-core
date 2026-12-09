@@ -38,6 +38,7 @@ import static org.hisp.dhis.analytics.event.data.EnrollmentQueryHelper.getHeader
 import static org.hisp.dhis.analytics.event.data.OrgUnitTableJoiner.joinOrgUnitTables;
 import static org.hisp.dhis.analytics.util.AnalyticsUtils.throwIllegalQueryEx;
 import static org.hisp.dhis.analytics.util.AnalyticsUtils.withExceptionHandling;
+import static org.hisp.dhis.analytics.util.EnrollmentCategoryUtils.getEnrollmentCategoryUids;
 import static org.hisp.dhis.analytics.util.EventQueryParamsUtils.getProgramIndicators;
 import static org.hisp.dhis.analytics.util.EventQueryParamsUtils.withoutProgramStageItems;
 import static org.hisp.dhis.common.DataDimensionType.ATTRIBUTE;
@@ -476,8 +477,22 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
 
       String items = getQuotedCommaDelimitedString(getUids(dim.getItems()));
 
+      Set<String> enrollmentCategoryUids = getEnrollmentCategoryUids(params.getProgram());
+      boolean enrollmentCategory =
+          type == DimensionType.CATEGORY
+              && !piDisagDimension
+              && enrollmentCategoryUids.contains(dimName);
+
       if (isNotBlank(items)) {
-        sql += "and " + col + " in (" + items + ") ";
+        // Enrollments with the default attribute option combo have null in the category columns,
+        // and pass category constraints of the user
+        if (enrollmentCategory && params.isCategoryConstraintDimension(dimName)) {
+          sql += "and (" + col + " in (" + items + ") or " + col + " is null) ";
+        } else {
+          if (isNotBlank(items)) {
+            sql += "and " + col + " in (" + items + ") ";
+          }
+        }
       }
     }
 
