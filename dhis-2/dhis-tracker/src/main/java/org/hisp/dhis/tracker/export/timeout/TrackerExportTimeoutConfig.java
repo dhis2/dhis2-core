@@ -59,8 +59,9 @@ public class TrackerExportTimeoutConfig {
    */
   @Bean(TRACKER_EXPORT_JDBC_TEMPLATE)
   public NamedParameterJdbcTemplate trackerExportJdbcTemplate(DataSource dataSource) {
+    // No fetch size: in a transaction it makes pgjdbc fetch through a cursor, and Postgres never
+    // runs a query in parallel that it may have to suspend. The stores collect all rows anyway.
     JdbcTemplate jdbcTemplate = new DeadlineAwareJdbcTemplate(dataSource);
-    jdbcTemplate.setFetchSize(1000);
     return new NamedParameterJdbcTemplate(jdbcTemplate);
   }
 
