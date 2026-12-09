@@ -97,8 +97,9 @@ public class TrackerIdentifierCollector {
 
   /**
    * Removes the UIDs the server generated for the payload's tracked entities, enrollments, events
-   * and relationships. They cannot exist in the database yet, so looking them up only costs a query
-   * that finds nothing.
+   * and relationships. A generated UID means the object is new, so the preheat doesn't look it up.
+   * Should one collide with an existing row, its insert fails on the unique uid instead of updating
+   * that row.
    */
   private void removeGeneratedUids(Map<Class<?>, Set<String>> identifiers, Set<UID> generatedUids) {
     if (generatedUids.isEmpty()) {

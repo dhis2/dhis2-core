@@ -80,7 +80,7 @@ import org.hisp.dhis.webapi.controller.tracker.view.TrackedEntity;
  *
  * <p>This converter also assigns UIDs to Tracked Entities, Enrollment and Events if the payload
  * does not contain UIDs. It returns the UIDs it generated in {@link Body#getGeneratedUids()}: they
- * cannot exist in the database yet, so the importer does not look them up.
+ * mark new objects, so the importer doesn't look them up.
  *
  * <p>The converter keeps no state: the generated UIDs are passed through the calls.
  *

@@ -61,8 +61,8 @@ public class TrackerObjects implements Serializable {
   @JsonProperty @Builder.Default private final List<Relationship> relationships = new ArrayList<>();
 
   /**
-   * UIDs the server generated for objects sent without one. They cannot exist in the database yet,
-   * so the preheat does not look them up. Serialized so an async import job keeps them.
+   * UIDs the server generated for objects sent without one. They mark new objects, so the preheat
+   * doesn't look them up. Serialized so an async import job keeps them.
    */
   @JsonProperty @Builder.Default private final Set<UID> generatedUids = new HashSet<>();
 
