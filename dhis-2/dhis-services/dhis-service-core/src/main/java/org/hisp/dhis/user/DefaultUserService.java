@@ -750,7 +750,6 @@ public class DefaultUserService implements UserService {
     }
 
     checkSuperuserRolesAndGroups(user, currentUser, errors);
-    checkIsInOrgUnitHierarchy(user, currentUser, errors);
 
     return errors;
   }
@@ -822,12 +821,7 @@ public class DefaultUserService implements UserService {
             storedUser,
             User::getTeiSearchOrganisationUnits));
 
-    checkOrgUnitsInScopes(
-        unitsByScope,
-        dataViewFromCapture,
-        scope -> getOrgUnitScope(currentUser, scope),
-        currentUser,
-        errors);
+    checkOrgUnitsInScopes(unitsByScope, dataViewFromCapture, currentUser, errors);
   }
 
   /** The organisation units of the given scope of the stored user; none when it is created. */
@@ -878,24 +872,7 @@ public class DefaultUserService implements UserService {
   }
 
   /**
-   * Checks that all organisation units of the user are within the data capture scope of the current
-   * user. A delete keeps this check, which applied to every save before each scope was compared
-   * with the same scope.
-   */
-  private void checkIsInOrgUnitHierarchy(
-      User user, UserDetails currentUser, List<ErrorReport> errors) {
-    Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope =
-        new EnumMap<>(UserOrgUnitProperty.class);
-    unitsByScope.put(ORG_UNITS, nonNull(user.getOrganisationUnits()));
-    unitsByScope.put(DATA_VIEW_ORG_UNITS, nonNull(user.getDataViewOrganisationUnits()));
-    unitsByScope.put(TEI_SEARCH_ORG_UNITS, nonNull(user.getTeiSearchOrganisationUnits()));
-
-    Set<String> captureScope = currentUser.getUserOrgUnitIds();
-    checkOrgUnitsInScopes(unitsByScope, false, scope -> captureScope, currentUser, errors);
-  }
-
-  /**
-   * Checks the organisation units of each scope of the user against the given bound of the current
+   * Checks the organisation units of each scope of the user against the same scope of the current
    * user. The organisation units are loaded in one query, as the payload objects lack the path.
    *
    * @param dataViewFromCapture the data view entry holds data capture organisation units, so
@@ -904,7 +881,6 @@ public class DefaultUserService implements UserService {
   private void checkOrgUnitsInScopes(
       Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope,
       boolean dataViewFromCapture,
-      Function<UserOrgUnitProperty, Set<String>> scopeBound,
       UserDetails currentUser,
       List<ErrorReport> errors) {
     Set<String> uids = new HashSet<>();
@@ -929,7 +905,8 @@ public class DefaultUserService implements UserService {
           errors.add(orgUnitNotInScope(orgUnit, scope, currentUser));
         }
       }
-      checkLoadedOrgUnitsInScope(loaded, scope, scopeBound.apply(scope), currentUser, errors);
+      checkLoadedOrgUnitsInScope(
+          loaded, scope, getOrgUnitScope(currentUser, scope), currentUser, errors);
     }
   }
 

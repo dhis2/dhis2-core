@@ -442,25 +442,42 @@ class UserAuthorizationLookupTest {
         report.getMessage().endsWith("[1 to 2], but number given was null"), report.getMessage());
   }
 
-  /**
-   * A delete is not held to the data capture unit rule, and checks all organisation units of the
-   * user against the data capture scope of the admin.
-   */
+  /** A delete checks no organisation unit of the user, so none is loaded. */
   @Test
-  void deleteChecksAllOrgUnitsAgainstAdminCaptureOnly() {
+  void deleteDoesNotCheckTheOrgUnitsOfTheUser() {
     when(settingsProvider.getCurrentSettings()).thenReturn(settings);
-    when(currentUser.getUserOrgUnitIds()).thenReturn(uids(Set.of(BO)));
-    when(organisationUnitService.getOrganisationUnitsByUid(any()))
-        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
-    User inside = user(Set.of(), Set.of(BADJIA), Set.of(BO));
-    User outside = user(Set.of(BADJIA), Set.of(ROOT), Set.of(KENEMA));
+    User outside = user(Set.of(KENEMA), Set.of(ROOT), Set.of(KENEMA));
 
-    List<ErrorReport> insideErrors = userService.validateUserDeleteAccess(inside, currentUser);
-    assertEquals(List.of(), errors(insideErrors, ErrorCode.E7617));
-    assertEquals(List.of(), errors(insideErrors, ErrorCode.E4000));
-    assertEquals(
-        List.of("dataViewOrganisationUnits:OrgUnitRoot", "teiSearchOrganisationUnits:OrgUnitKene"),
-        errors(userService.validateUserDeleteAccess(outside, currentUser), ErrorCode.E7617));
+    List<ErrorReport> errors = userService.validateUserDeleteAccess(outside, currentUser);
+
+    assertEquals(List.of(), errors(errors, ErrorCode.E7617));
+    assertEquals(List.of(), errors(errors, ErrorCode.E4000));
+    verifyNoInteractions(organisationUnitService);
+  }
+
+  /** A delete still checks the ALL authority of the user, its roles and its groups. */
+  @Test
+  void deleteStillChecksAllAuthorityRolesAndGroups() {
+    UserRole superRole = new UserRole();
+    superRole.setAuthorities(Set.of("ALL"));
+    User storedSuperuser = new User();
+    storedSuperuser.setUserRoles(Set.of(superRole));
+    UserRole role = new UserRole();
+    role.setUid("RoleOther01");
+    User user = user(Set.of(KENEMA), Set.of(), Set.of());
+    user.setId(7L);
+    user.setUserRoles(Set.of(role));
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    when(userStore.get(7L)).thenReturn(storedSuperuser);
+    when(userRoleStore.getByUidNoAcl(List.of("RoleOther01"))).thenReturn(List.of(role));
+
+    List<ErrorCode> codes =
+        userService.validateUserDeleteAccess(user, currentUser).stream()
+            .map(ErrorReport::getErrorCode)
+            .toList();
+
+    assertEquals(List.of(ErrorCode.E3041, ErrorCode.E3003, ErrorCode.E3004), codes);
+    verifyNoInteractions(organisationUnitService);
   }
 
   private void givenAdmin(

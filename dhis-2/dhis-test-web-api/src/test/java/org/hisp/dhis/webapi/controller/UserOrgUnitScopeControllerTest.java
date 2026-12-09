@@ -648,13 +648,10 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     assertNull(userService.getUser(user.getUid()));
   }
 
-  /**
-   * A delete checks every organisation unit of the user against the data capture scope of the
-   * manager, as before the per-scope rules.
-   */
+  /** A delete does not check the organisation units of the user against the manager's scopes. */
   @ParameterizedTest
   @ValueSource(strings = {"capture-outside", "view-outside-capture", "search-outside-capture"})
-  void deleteOfUserWithUnitOutsideManagerCaptureIsRejected(String target) {
+  void deleteOfUserWithUnitOutsideManagerCaptureIsAccepted(String target) {
     User user =
         switch (target) {
           case "capture-outside" -> existingUser("target", Set.of(kenema), Set.of(), Set.of());
@@ -662,13 +659,43 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
               existingUser("target", Set.of(badjia), Set.of(country), Set.of());
           default -> existingUser("target", Set.of(badjia), Set.of(), Set.of(country));
         };
-    switchToManager(Set.of(bo), Set.of(country), Set.of(country), "F_USER_DELETE");
+    switchToManager(Set.of(bo), Set.of(), Set.of(), "F_USER_DELETE");
+
+    assertStatus(HttpStatus.OK, DELETE("/users/" + user.getUid()));
+    switchToAdminUser();
+    assertNull(userService.getUser(user.getUid()));
+  }
+
+  /** The role check still applies on delete: the manager may not give its own role. */
+  @Test
+  void deleteOfUserWithRoleManagerCannotGiveIsRefused() {
+    User manager = switchToManager(Set.of(bo), Set.of(), Set.of(), "F_USER_DELETE");
+    switchToAdminUser();
+    User user = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+    user.getUserRoles().addAll(manager.getUserRoles());
+    userService.updateUser(user);
+    switchContextToUser(manager);
 
     HttpResponse response = DELETE("/users/" + user.getUid());
 
     assertEquals(
         HttpStatus.CONFLICT, response.status(), () -> response.contentUnchecked().toString());
-    assertNotNull(errorReport(response, ErrorCode.E7617));
+    assertNotNull(errorReport(response, ErrorCode.E3003));
+    switchToAdminUser();
+    assertNotNull(userService.getUser(user.getUid()));
+  }
+
+  @Test
+  void deleteOfUserWithAllAuthorityIsRefused() {
+    User user = createUserWithAuth("target", "ALL");
+    user.getOrganisationUnits().add(badjia);
+    userService.updateUser(user);
+    switchToManager(Set.of(bo), Set.of(), Set.of(), "F_USER_DELETE");
+
+    HttpResponse response = DELETE("/users/" + user.getUid());
+
+    assertEquals(
+        HttpStatus.CONFLICT, response.status(), () -> response.contentUnchecked().toString());
     switchToAdminUser();
     assertNotNull(userService.getUser(user.getUid()));
   }
@@ -817,15 +844,15 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     };
   }
 
-  private void switchToManager(
+  private User switchToManager(
       Set<OrganisationUnit> capture,
       Set<OrganisationUnit> dataView,
       Set<OrganisationUnit> search,
       String... extraAuthorities) {
-    switchToManager(capture, dataView, search, null, extraAuthorities);
+    return switchToManager(capture, dataView, search, null, extraAuthorities);
   }
 
-  private void switchToManager(
+  private User switchToManager(
       Set<OrganisationUnit> capture,
       Set<OrganisationUnit> dataView,
       Set<OrganisationUnit> search,
@@ -841,6 +868,7 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     manager.setDataViewMaxOrganisationUnitLevel(maxLevel);
     userService.updateUser(manager);
     switchContextToUser(manager);
+    return manager;
   }
 
   private static String withLevel(String userJson, Integer level) {
