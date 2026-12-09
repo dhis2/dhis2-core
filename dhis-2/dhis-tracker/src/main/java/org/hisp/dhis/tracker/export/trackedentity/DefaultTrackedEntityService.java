@@ -43,7 +43,6 @@ import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.common.BaseIdentifiableObject;
-import org.hisp.dhis.common.IndirectTransactional;
 import org.hisp.dhis.common.NonTransactional;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.feedback.BadRequestException;
@@ -93,7 +92,7 @@ class DefaultTrackedEntityService implements TrackedEntityService {
   private final TrackedEntityAttributeService trackedEntityAttributeService;
 
   @Override
-  @IndirectTransactional
+  @Transactional(readOnly = true)
   public FileResourceStream getFileResource(
       @Nonnull UID trackedEntity, @Nonnull UID attribute, @CheckForNull UID program)
       throws NotFoundException, ForbiddenException {
@@ -102,7 +101,7 @@ class DefaultTrackedEntityService implements TrackedEntityService {
   }
 
   @Override
-  @IndirectTransactional
+  @Transactional(readOnly = true)
   public FileResourceStream getFileResourceImage(
       @Nonnull UID trackedEntity,
       @Nonnull UID attribute,
@@ -159,7 +158,7 @@ class DefaultTrackedEntityService implements TrackedEntityService {
 
   @Nonnull
   @Override
-  @IndirectTransactional
+  @Transactional(readOnly = true)
   public TrackedEntity getTrackedEntity(@Nonnull UID uid)
       throws NotFoundException, ForbiddenException {
     return getTrackedEntity(uid, (Program) null, TrackedEntityFields.none());
@@ -167,7 +166,7 @@ class DefaultTrackedEntityService implements TrackedEntityService {
 
   @Nonnull
   @Override
-  @IndirectTransactional
+  @Transactional(readOnly = true)
   public Optional<TrackedEntity> findTrackedEntity(@Nonnull UID uid) {
     try {
       return Optional.of(getTrackedEntity(uid, (Program) null, TrackedEntityFields.none()));
@@ -178,7 +177,7 @@ class DefaultTrackedEntityService implements TrackedEntityService {
 
   @Nonnull
   @Override
-  @IndirectTransactional
+  @Transactional(readOnly = true)
   public TrackedEntity getTrackedEntity(
       @Nonnull UID trackedEntityUid,
       @CheckForNull UID programIdentifier,
@@ -223,7 +222,7 @@ class DefaultTrackedEntityService implements TrackedEntityService {
 
   @Nonnull
   @Override
-  @IndirectTransactional
+  @Transactional(readOnly = true)
   public List<TrackedEntity> findTrackedEntities(
       @Nonnull TrackedEntityOperationParams operationParams)
       throws ForbiddenException, BadRequestException {
@@ -236,7 +235,7 @@ class DefaultTrackedEntityService implements TrackedEntityService {
 
   @Nonnull
   @Override
-  @IndirectTransactional
+  @Transactional(readOnly = true)
   public Page<TrackedEntity> findTrackedEntities(
       @Nonnull TrackedEntityOperationParams operationParams, @Nonnull PageParams pageParams)
       throws BadRequestException, ForbiddenException {
@@ -329,7 +328,7 @@ class DefaultTrackedEntityService implements TrackedEntityService {
   }
 
   @Override
-  @IndirectTransactional
+  @Transactional(readOnly = true)
   public long getTrackedEntityCount(@Nonnull TrackedEntityOperationParams operationParams)
       throws ForbiddenException, BadRequestException {
     UserDetails user = getCurrentUserDetails();

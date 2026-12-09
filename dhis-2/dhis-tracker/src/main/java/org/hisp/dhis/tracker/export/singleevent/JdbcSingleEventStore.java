@@ -87,6 +87,7 @@ import org.hisp.dhis.tracker.export.Order;
 import org.hisp.dhis.tracker.export.OrderJdbcClause;
 import org.hisp.dhis.tracker.export.OrgUnitQueryBuilder;
 import org.hisp.dhis.tracker.export.UserInfoSnapshots;
+import org.hisp.dhis.tracker.export.timeout.CustomPlans;
 import org.hisp.dhis.tracker.export.timeout.TrackerExportTimeoutConfig;
 import org.hisp.dhis.tracker.model.SingleEvent;
 import org.hisp.dhis.user.CurrentUserUtil;
@@ -184,6 +185,7 @@ class JdbcSingleEventStore {
     TrackerIdSchemeParam dataElementIdScheme =
         queryParams.getIdSchemeParams().getDataElementIdScheme();
 
+    CustomPlans.force(jdbcTemplate);
     return jdbcTemplate.query(
         sql,
         sqlParameters,
@@ -426,6 +428,7 @@ class JdbcSingleEventStore {
       return 0L;
     }
     String sql = getCountQuery(params, sqlParams);
+    CustomPlans.force(jdbcTemplate);
     Long count = jdbcTemplate.queryForObject(sql, sqlParams, Long.class);
     return count != null ? count : 0L;
   }

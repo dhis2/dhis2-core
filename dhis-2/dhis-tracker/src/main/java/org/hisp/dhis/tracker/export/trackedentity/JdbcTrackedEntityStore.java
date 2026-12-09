@@ -67,6 +67,7 @@ import org.hisp.dhis.tracker.export.Geometries;
 import org.hisp.dhis.tracker.export.Order;
 import org.hisp.dhis.tracker.export.OrderJdbcClause;
 import org.hisp.dhis.tracker.export.UserInfoSnapshots;
+import org.hisp.dhis.tracker.export.timeout.CustomPlans;
 import org.hisp.dhis.tracker.export.timeout.TrackerExportTimeoutConfig;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.util.DateUtils;
@@ -192,6 +193,7 @@ class JdbcTrackedEntityStore {
    */
   private List<TrackedEntity> query(String sql, MapSqlParameterSource sqlParameters) {
     List<TrackedEntity> trackedEntities = new ArrayList<>();
+    CustomPlans.force(namedParameterJdbcTemplate);
     namedParameterJdbcTemplate.query(
         sql,
         sqlParameters,
@@ -281,6 +283,7 @@ class JdbcTrackedEntityStore {
 
     final MapSqlParameterSource sqlParameters = new MapSqlParameterSource();
     String sql = getCountQuery(params, sqlParameters);
+    CustomPlans.force(namedParameterJdbcTemplate);
     return namedParameterJdbcTemplate.queryForObject(sql, sqlParameters, Long.class);
   }
 
@@ -294,6 +297,7 @@ class JdbcTrackedEntityStore {
 
     MapSqlParameterSource sqlParameters = new MapSqlParameterSource();
     String sql = getCountQueryWithMaxTrackedEntityLimit(params, sqlParameters);
+    CustomPlans.force(namedParameterJdbcTemplate);
     Integer count = namedParameterJdbcTemplate.queryForObject(sql, sqlParameters, Integer.class);
     return count != null ? count : 0;
   }

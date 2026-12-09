@@ -78,6 +78,7 @@ import org.hisp.dhis.tracker.export.JdbcNotes;
 import org.hisp.dhis.tracker.export.Order;
 import org.hisp.dhis.tracker.export.OrderJdbcClause;
 import org.hisp.dhis.tracker.export.UserInfoSnapshots;
+import org.hisp.dhis.tracker.export.timeout.CustomPlans;
 import org.hisp.dhis.tracker.export.timeout.TrackerExportTimeoutConfig;
 import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.TrackedEntity;
@@ -125,6 +126,7 @@ class JdbcEnrollmentStore {
       return List.of();
     }
     String sql = getQuery(enrollmentParams, sqlParams);
+    CustomPlans.force(jdbcTemplate);
     return jdbcTemplate.query(
         sql,
         sqlParams,
@@ -478,6 +480,7 @@ class JdbcEnrollmentStore {
     sql +=
         String.format(" LIMIT %d OFFSET %d", pageParams.getPageSize() + 1, pageParams.getOffset());
 
+    CustomPlans.force(jdbcTemplate);
     List<Enrollment> enrollments =
         jdbcTemplate.query(
             sql,
@@ -495,6 +498,7 @@ class JdbcEnrollmentStore {
       return 0L;
     }
     String sql = getCountQuery(params, sqlParams);
+    CustomPlans.force(jdbcTemplate);
     Long count = jdbcTemplate.queryForObject(sql, sqlParams, Long.class);
     return count != null ? count : 0L;
   }
