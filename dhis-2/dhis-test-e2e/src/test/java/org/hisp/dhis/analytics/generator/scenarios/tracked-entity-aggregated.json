@@ -475,6 +475,27 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "aggregateCreatedCountsEveryRequestedPeriodSorted",
+      "query": "/api/analytics/trackedEntities/aggregate/nEenWmSyUEp.json?program=IpHINAT79UW&dimension=CREATED:2017;2015&asc=CREATED&paging=false",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "aggregateLastUpdatedByMonthlyPeriod",
+      "query": "/api/analytics/trackedEntities/aggregate/Zy2SEgA61ys.json?dimension=LAST_UPDATED:201908&pageSize=50&totalPages=false",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "aggregateByOrgUnitFilteredByCreatedPeriod",
+      "query": "/api/analytics/trackedEntities/aggregate/Zy2SEgA61ys.json?dimension=ou&filter=CREATED:2019&pageSize=50&totalPages=false",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }
