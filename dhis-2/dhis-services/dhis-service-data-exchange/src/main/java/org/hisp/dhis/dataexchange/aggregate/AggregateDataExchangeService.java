@@ -41,6 +41,7 @@ import static org.hisp.dhis.config.HibernateEncryptionConfig.AES_128_STRING_ENCR
 import static org.hisp.dhis.scheduling.RecordingJobProgress.transitory;
 
 import java.io.ByteArrayOutputStream;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -311,6 +312,36 @@ public class AggregateDataExchangeService {
       SourceRequest source,
       DataQueryParams params,
       Grid dataValues) {
+    ExternalRequest request = toExternalRequest(exchange, source, params, dataValues);
+    return getDhis2Client(exchange)
+        .executeJsonPostRequest(request.uri(), request.body(), InternalImportSummaryResponse.class)
+        .getBody()
+        .getImportSummary();
+  }
+
+  /**
+   * The HTTP POST request sent to the target instance of an external data exchange.
+   *
+   * @param uri the URI of the target {@code dataValueSets} API, with the import parameters.
+   * @param body the data value set as JSON.
+   */
+  record ExternalRequest(@Nonnull URI uri, @Nonnull String body) {}
+
+  /**
+   * Creates the request to send to the target instance of an external data exchange. Kept apart
+   * from sending the request, so that the exact URI and body can be inspected.
+   *
+   * @param exchange the {@link AggregateDataExchange} with an external target.
+   * @param source the {@link SourceRequest}.
+   * @param params the {@link DataQueryParams} of the source request.
+   * @param dataValues the aggregated data values from analytics.
+   * @return the {@link ExternalRequest}.
+   */
+  ExternalRequest toExternalRequest(
+      AggregateDataExchange exchange,
+      SourceRequest source,
+      DataQueryParams params,
+      Grid dataValues) {
     DataExportGroup.Output group = toDataExportGroup(dataValues, source.getDataSet());
     TargetRequest request = exchange.getTarget().getRequest();
     DataExportGroup.Ids ids = request.getExportIds();
@@ -322,9 +353,8 @@ public class AggregateDataExchangeService {
                 params.getPeriodsIds(),
                 createScopeElements(params, DataExportGroup.Scope.Element::new)));
 
-    Dhis2Client client = getDhis2Client(exchange);
-
-    UriComponentsBuilder uri = client.getResolvedUriBuilder("dataValueSets");
+    UriComponentsBuilder uri =
+        Dhis2Client.getResolvedUriBuilder(exchange.getTarget().getApi().getUrl(), "dataValueSets");
     if (ids.dataElements().isNotUID()) uri.queryParam("dataElementIdScheme", ids.dataElements());
     if (ids.orgUnits().isNotUID()) uri.queryParam("orgUnitIdScheme", ids.orgUnits());
     if (ids.categoryOptionCombos().isNotUID())
@@ -338,11 +368,7 @@ public class AggregateDataExchangeService {
 
     ByteArrayOutputStream json = new ByteArrayOutputStream();
     dataExportPipeline.exportAsJson(group, json);
-    return client
-        .executeJsonPostRequest(
-            uri.build().toUri(), json.toString(), InternalImportSummaryResponse.class)
-        .getBody()
-        .getImportSummary();
+    return new ExternalRequest(uri.build().toUri(), json.toString());
   }
 
   /**
@@ -612,10 +638,10 @@ public class AggregateDataExchangeService {
 
                   return new DataExportValue.Output(
                       String.valueOf(row.get(dxInx)),
+                      String.valueOf(row.get(peInx)),
                       String.valueOf(row.get(ouInx)),
                       coc != null ? String.valueOf(coc) : null,
                       aoc != null ? String.valueOf(aoc) : null,
-                      String.valueOf(row.get(peInx)),
                       // unknown, but JSON serialisation does not care so anything is fine
                       ValueType.INTEGER,
                       String.valueOf(row.get(vlInx)),
