@@ -46,6 +46,7 @@ import jakarta.servlet.http.Part;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -93,6 +94,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.client.MockMvcHttpConnector;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -856,21 +858,25 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
     route.put("url", "https://stub?fields=code%2Ccreated");
 
     HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
-    MvcResult mvcResult =
-        webRequestWithAsyncMvcResult(
-            buildMockRequest(
-                HttpMethod.GET,
-                "/routes/"
-                    + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
-                    + "/run?clientQuery=[code%2Ccreated]",
-                new ArrayList<>(),
-                "application/json",
-                null));
+
+    MockHttpServletRequestBuilder mockHttpServletRequestBuilder =
+        MockMvcRequestBuilders.get(
+            URI.create(
+                makeApiUrl(
+                    "routes/"
+                        + postHttpResponse
+                            .content()
+                            .get("response.uid")
+                            .as(JsonString.class)
+                            .string()
+                        + "/run?datetime=2024-01-01T00:00:00%2B01:00&filter=a%3D1%26b%3D2&q=x%23y")));
+    mockHttpServletRequestBuilder.contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+    MvcResult mvcResult = webRequestWithAsyncMvcResult(mockHttpServletRequestBuilder);
 
     assertEquals(200, mvcResult.getResponse().getStatus());
     JsonObject responseBody = JsonValue.of(mvcResult.getResponse().getContentAsString()).asObject();
     assertEquals(
-        "fields=code%2Ccreated&clientQuery=[code%2Ccreated]",
+        "fields=code%2Ccreated&datetime=2024-01-01T00:00:00%2B01:00&filter=a%3D1%26b%3D2&q=x%23y",
         responseBody.get("queryString").as(JsonString.class).string());
   }
 
@@ -886,7 +892,7 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
         MockMvcRequestBuilders.multipart(
                 org.springframework.http.HttpMethod.POST,
                 makeApiUrl(
-                    "/routes/"
+                    "routes/"
                         + postHttpResponse
                             .content()
                             .get("response.uid")
@@ -894,6 +900,9 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
                             .string()
                         + "/run"))
             .part(new MockPart("domain", "DOCUMENT".getBytes()))
+            .part(
+                new MockPart(
+                    "file", "foo", "bar".getBytes(), org.springframework.http.MediaType.TEXT_PLAIN))
             .file(new MockMultipartFile("file", "foo", "text/plain", "bar".getBytes()));
     MvcResult mvcResult = webRequestWithAsyncMvcResult(multipartHttpServletRequestBuilder);
 
