@@ -32,7 +32,6 @@ package org.hisp.dhis.dataset;
 import static java.util.Objects.requireNonNull;
 
 import java.util.Date;
-import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.period.Period;
@@ -52,13 +51,14 @@ public record DataSetCompletion(
     @Nonnull UID dataSet,
     @Nonnull Period period,
     @Nonnull UID orgUnit,
-    @CheckForNull UID attributeOptionCombo,
+    @Nonnull UID attributeOptionCombo,
     @Nonnull Date completed) {
 
   public DataSetCompletion {
     requireNonNull(dataSet);
     requireNonNull(period);
     requireNonNull(orgUnit);
+    requireNonNull(attributeOptionCombo);
     requireNonNull(completed);
   }
 }
