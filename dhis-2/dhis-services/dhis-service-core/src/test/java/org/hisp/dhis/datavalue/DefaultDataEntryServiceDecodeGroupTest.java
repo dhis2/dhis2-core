@@ -103,6 +103,12 @@ class DefaultDataEntryServiceDecodeGroupTest {
         .thenReturn(Map.of(cocCode, cocUid.getValue(), aocCode, aocUid.getValue()));
   }
 
+  private void givenCocCodeMapIsEmpty() {
+    // Match StatelessIdCoder: with all-null input it returns Map.of(), whose .get(null) throws NPE
+    when(idCoder.mapDecodedIds(eq(IdCoder.ObjectType.COC), eq(IdProperty.CODE), any()))
+        .thenReturn(Map.of());
+  }
+
   private void givenDeCocCategories(String deId, List<String> categories) {
     when(store.getDataElementCocCategories(eq(dsUid), any(), any(), any()))
         .thenReturn(Map.of(deId, categories));
@@ -563,6 +569,8 @@ class DefaultDataEntryServiceDecodeGroupTest {
 
   @Test
   void decodeGroup_missingGroupAocInNonUidSchemeFallsBackToDefault() throws BadRequestException {
+    givenCocCodeMapIsEmpty();
+
     DataEntryGroup.Input input =
         new DataEntryGroup.Input(
             aocCodeOnlyIds(),
@@ -597,10 +605,7 @@ class DefaultDataEntryServiceDecodeGroupTest {
 
   @Test
   void decodeGroup_unknownGroupAocCodeThrowsE8110() {
-    String unknownCode = "unknownCode";
-
-    when(idCoder.mapDecodedIds(eq(IdCoder.ObjectType.COC), eq(IdProperty.CODE), any()))
-        .thenReturn(Map.of()); // nothing resolves → aocOf returns null
+    givenCocCodeMapIsEmpty();
 
     DataEntryGroup.Input input =
         new DataEntryGroup.Input(
@@ -610,7 +615,7 @@ class DefaultDataEntryServiceDecodeGroupTest {
             null,
             null,
             null,
-            unknownCode, // group AOC provided but unknown
+            "unknownCode", // group AOC provided but unknown
             null,
             null,
             List.of(
