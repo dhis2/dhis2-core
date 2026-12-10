@@ -29,12 +29,8 @@
  */
 package org.hisp.dhis.webapi.security.config;
 
-import jakarta.servlet.http.HttpServletRequest;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Set;
-import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.hisp.dhis.configuration.ConfigurationService;
 import org.hisp.dhis.external.conf.ConfigurationKey;
@@ -61,6 +57,7 @@ import org.hisp.dhis.webapi.filter.SessionTimeoutHeaderFilter;
 import org.hisp.dhis.webapi.security.AntPathRequestMatcher;
 import org.hisp.dhis.webapi.security.FormLoginBasicAuthenticationEntryPoint;
 import org.hisp.dhis.webapi.security.Http401LoginUrlAuthenticationEntryPoint;
+import org.hisp.dhis.webapi.security.SavedRequestMatcher;
 import org.hisp.dhis.webapi.security.apikey.ApiTokenAuthManager;
 import org.hisp.dhis.webapi.security.apikey.Dhis2ApiTokenFilter;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -146,27 +143,10 @@ public class DhisWebApiWebSecurityConfig {
 
   @Autowired private UserService userService;
 
-  private static class CustomRequestMatcher implements RequestMatcher {
-    private static final Pattern p1 = Pattern.compile("^/api/apps/.+", Pattern.CASE_INSENSITIVE);
-    private static final Pattern p2 = Pattern.compile("^/apps/.+", Pattern.CASE_INSENSITIVE);
-    private static final Pattern p3 = Pattern.compile("^/dhis-web-.+", Pattern.CASE_INSENSITIVE);
-    private static final Pattern p4 =
-        Pattern.compile("^/api/auth/enrollDevice", Pattern.CASE_INSENSITIVE);
-    private static final Pattern p5 =
-        Pattern.compile("^/oauth2/authorize", Pattern.CASE_INSENSITIVE);
-    private final List<Pattern> includePatterns = new ArrayList<>(List.of(p1, p2, p3, p4, p5));
-
-    @Override
-    public boolean matches(HttpServletRequest request) {
-      String requestURI = request.getRequestURI().substring(request.getContextPath().length());
-      return includePatterns.stream().anyMatch(pattern -> pattern.matcher(requestURI).matches());
-    }
-  }
-
   @Bean
   public RequestCache requestCache() {
     HttpSessionRequestCache httpSessionRequestCache = new HttpSessionRequestCache();
-    httpSessionRequestCache.setRequestMatcher(new CustomRequestMatcher());
+    httpSessionRequestCache.setRequestMatcher(new SavedRequestMatcher());
     return httpSessionRequestCache;
   }
 
