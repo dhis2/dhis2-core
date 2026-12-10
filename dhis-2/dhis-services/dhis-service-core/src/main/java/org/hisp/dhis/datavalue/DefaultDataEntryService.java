@@ -902,8 +902,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     // - require: DS not already approved (data approval)
     Set<String> aocInApproval = Set.copyOf(store.getDataSetAocInApproval(ds));
     if (!aocInApproval.isEmpty()) {
-      Iterator<UID> iterAoc =
-          source.attributeOptionCombos().filter(Objects::nonNull).distinct().iterator();
+      Iterator<UID> iterAoc = source.attributeOptionCombos().distinct().iterator();
       while (iterAoc.hasNext()) {
         UID aoc = iterAoc.next();
         if (!aocInApproval.contains(aoc.getValue())) continue;
@@ -1016,8 +1015,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     Stream<UID> orgUnits();
 
     /**
-     * @return all attribute- and category option combos in the source (nulls allowed; not
-     *     necessarily distinct yet)
+     * @return all attribute- and category option combos in the source (no null allowed; default
+     *     COC/AOC must be resolved to their IDs; not necessarily distinct yet)
      */
     Stream<UID> optionCombos();
 
@@ -1105,7 +1104,6 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     @Override
     public Stream<Map.Entry<UID, Period>> attributeOptionComboPeriodPairs() {
       return values.stream()
-          .filter(dv -> dv.attributeOptionCombo() != null)
           .map(dv -> Map.entry(dv.attributeOptionCombo(), dv.period()))
           .distinct();
     }
@@ -1192,11 +1190,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     @Override
     public Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocOuRestricted) {
       return scope.elements().stream()
-          .filter(
-              e -> {
-                UID aoc = e.attributeOptionCombo();
-                return aoc != null && aocOuRestricted.contains(aoc.getValue());
-              })
+          .filter(e -> aocOuRestricted.contains(e.attributeOptionCombo().getValue()))
           .flatMap(
               e ->
                   scope.orgUnits().stream()
