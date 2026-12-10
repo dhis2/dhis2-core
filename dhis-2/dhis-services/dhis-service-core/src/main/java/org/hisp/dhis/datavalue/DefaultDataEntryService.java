@@ -128,6 +128,12 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
 
   private DataEntryGroup decodeGroup(DataEntryGroup.Input group, boolean partial)
       throws BadRequestException {
+    return decodeGroup(group, partial, idCoder, store);
+  }
+
+  static DataEntryGroup decodeGroup(
+      DataEntryGroup.Input group, boolean partial, IdCoder idCoder, DataEntryStore store)
+      throws BadRequestException {
     Function<String, Period> peOf = DefaultDataEntryService::decodeIso;
     UnaryOperator<String> dsOf = UnaryOperator.identity();
     UnaryOperator<String> deOf = UnaryOperator.identity();
@@ -138,7 +144,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     DataEntryGroup.Ids ids = group.ids();
     DataEntryGroup.Input.Scope deletion = group.deletion();
     Period peGroup = decodeIso(group.period());
-    if (peGroup != null) peOf = iso -> iso != null ? decodeIso(iso) : peGroup;
+    if (peGroup != null) peOf = iso -> hasValue(iso) ? decodeIso(iso) : peGroup;
     List<DataEntryValue.Input> values = group.values();
     String dataSet = group.dataSet();
     String deGroup = group.dataElement();
@@ -221,8 +227,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
 
       // DE
       String deVal = dv.dataElement();
-      if (deVal == null) deVal = deGroup;
-      if (deVal == null) throw new BadRequestException(ErrorCode.E8102, i, dv);
+      if (!hasValue(deVal)) deVal = deGroup;
+      if (!hasValue(deVal)) throw new BadRequestException(ErrorCode.E8102, i, dv);
       String deUID = deOf.apply(deVal);
       if (deUID == null) throw new BadRequestException(ErrorCode.E8103, i, deVal);
       UID de = decodeUID(deUID);
@@ -230,8 +236,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
 
       // OU
       String ouVal = dv.orgUnit();
-      if (ouVal == null) ouVal = ouGroup;
-      if (ouVal == null) throw new BadRequestException(ErrorCode.E8105, i, dv);
+      if (!hasValue(ouVal)) ouVal = ouGroup;
+      if (!hasValue(ouVal)) throw new BadRequestException(ErrorCode.E8105, i, dv);
       String ouUID = ouOf.apply(ouVal);
       if (ouUID == null) throw new BadRequestException(ErrorCode.E8107, i, ouVal);
       UID ou = decodeUID(ouUID);
@@ -287,7 +293,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
         if (aocUID == null)
           throw new BadRequestException(ErrorCode.E8127, i, aCc, dv.attributeOptions());
       } else {
-        aocUID = aocGroup;
+        aocUID = aocOf.apply(aocGroup);
       }
       UID aoc = !hasValue(aocUID) ? defaultCoc : decodeUID(aocUID);
       if (aoc == null) throw new BadRequestException(ErrorCode.E8111, i, aocUID);
@@ -311,14 +317,20 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       // add the value
       decoded.add(new DataEntryValue(i++, de, ou, coc, aoc, pe, value, comment, followUp, deleted));
     }
+
+    // completion
     DataSetCompletion completion;
     if (completionDate == null) {
       completion = null;
     } else {
+      if (dataSet == null || !hasValue(ouGroup) || peGroup == null)
+        throw new BadRequestException(ErrorCode.E8009);
+      // aoc may be null to indicate "default" so we cannot validate it
       UID aocComp = !hasValue(aocGroup) ? defaultCoc : UID.of(aocOf.apply(aocGroup));
       completion =
           new DataSetCompletion(ds, peGroup, UID.of(ouOf.apply(ouGroup)), aocComp, completionDate);
     }
+
     // decode deletion scope
     DataEntryGroup.Scope del = null;
     if (deletion != null) {
@@ -332,8 +344,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
         elements.add(
             new DataEntryGroup.Scope.Element(
                 decodeID(e.dataElement(), deOf),
-                eCoc == null || eCoc.isEmpty() ? defaultCoc : decodeID(eCoc, cocOf),
-                eAoc == null || eAoc.isEmpty() ? defaultCoc : decodeID(eAoc, aocOf)));
+                !hasValue(eCoc) ? defaultCoc : decodeID(eCoc, cocOf),
+                !hasValue(eAoc) ? defaultCoc : decodeID(eAoc, aocOf)));
       }
       del = new DataEntryGroup.Scope(ouScope, peScope, elements);
     }
