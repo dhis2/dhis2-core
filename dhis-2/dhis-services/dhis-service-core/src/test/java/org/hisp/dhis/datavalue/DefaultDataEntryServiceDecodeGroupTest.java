@@ -733,6 +733,7 @@ class DefaultDataEntryServiceDecodeGroupTest {
     DataEntryGroup result = DefaultDataEntryService.decodeGroup(input, false, idCoder, store);
 
     assertNotNull(result.completion());
+    assertEquals(defaultCoc, result.completion().attributeOptionCombo());
     assertEquals(dsUid, result.dataSet());
   }
 
@@ -754,6 +755,7 @@ class DefaultDataEntryServiceDecodeGroupTest {
     DataEntryGroup result = DefaultDataEntryService.decodeGroup(input, false, idCoder, store);
 
     assertNotNull(result.completion());
+    assertEquals(defaultCoc, result.completion().attributeOptionCombo());
     assertEquals(dsUid, result.dataSet());
   }
 
