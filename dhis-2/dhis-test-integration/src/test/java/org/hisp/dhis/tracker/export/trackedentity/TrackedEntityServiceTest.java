@@ -80,6 +80,7 @@ import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.AccessLevel;
 import org.hisp.dhis.common.AssignedUserQueryParam;
+import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.QueryFilter;
@@ -2615,6 +2616,28 @@ class TrackedEntityServiceTest extends PostgresIntegrationTestBase {
   }
 
   @Test
+  void shouldReturnTrackedEntityAndProgramOwnerOfDefaultAocEnrollmentWhenDefaultOptionRestricted()
+      throws ForbiddenException, BadRequestException, NotFoundException {
+    // sharing on the default category option is ignored, as in the enrollment and event exports
+    jdbcTemplate.update(
+        "update categoryoption set sharing = jsonb_build_object('public', ?) where name = 'default'",
+        AccessStringHelper.DEFAULT);
+    TrackedEntityOperationParams operationParams =
+        TrackedEntityOperationParams.builder()
+            .organisationUnits(orgUnitA)
+            .program(programA)
+            .build();
+
+    assertContainsOnly(
+        List.of(trackedEntityA), trackedEntityService.findTrackedEntities(operationParams));
+    TrackedEntity trackedEntity =
+        trackedEntityService.getTrackedEntity(
+            UID.of(trackedEntityA), null, TrackedEntityFields.all());
+    assertContainsOnly(
+        Set.of(programA.getUid(), programB.getUid()), programOwnerProgramUids(trackedEntity));
+  }
+
+  @Test
   void shouldReturnProgramOwnerWhenEnrollmentAttributeOptionComboAccessible()
       throws ForbiddenException, NotFoundException {
     addAttributeOptionComboToEnrollment(enrollmentA, AccessStringHelper.READ_ONLY);
@@ -2871,6 +2894,7 @@ class TrackedEntityServiceTest extends PostgresIntegrationTestBase {
 
     CategoryCombo categoryCombo = createCategoryCombo('A');
     categoryCombo.setCategories(List.of(category));
+    categoryCombo.setDataDimensionType(DataDimensionType.ATTRIBUTE);
     manager.save(categoryCombo, false);
 
     CategoryOptionCombo attributeOptionCombo = createCategoryOptionCombo('A');
