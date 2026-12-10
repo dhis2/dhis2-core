@@ -220,7 +220,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       aocGroupUID = aocByKey.get(aocKey);
     }
     if (completionDate != null && (dataSet == null || !hasValue(ouGroup) || peGroup == null))
-      // aoc may be null to indicate "default" so we cannot validate it
+      // Note: null/empty aoc for completion does not need validation as it falls-back to "default"
+      // COC
       throw new BadRequestException(ErrorCode.E8009);
     Map<String, List<String>> categoriesByDe = null;
     Map<String, Map<Set<String>, String>> cocByOptionsByDe = null;

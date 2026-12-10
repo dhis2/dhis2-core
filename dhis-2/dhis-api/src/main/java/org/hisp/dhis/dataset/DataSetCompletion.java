@@ -43,7 +43,7 @@ import org.hisp.dhis.period.Period;
  *     specified
  * @param period completed PE scope
  * @param orgUnit completed OU scope
- * @param attributeOptionCombo completed AOC scope, null for default AOC
+ * @param attributeOptionCombo completed AOC scope
  * @param completed date at which the slice of data is considered as becoming complete
  * @author Jan Bernitt
  */
