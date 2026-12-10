@@ -479,12 +479,47 @@ public class JdbcAnalyticsManager implements AnalyticsManager {
       DataQueryParams params, SqlHelper sqlHelper, StringBuilder sql) {
     for (DimensionalObject dim : params.getDimensions()) {
       if (dim.hasItems() && !dim.isFixed()) {
-        String col = quoteAlias(dim.getDimensionName());
-        String items = sqlBuilder.singleQuotedCommaDelimited(getUids(dim.getItems()));
-
-        sql.append(sqlHelper.whereAnd() + " " + col + " in (" + items + ") ");
+        sql.append(sqlHelper.whereAnd() + " " + getItemsCondition(params, dim) + " ");
       }
     }
+  }
+
+  /**
+   * Returns the condition which selects the items of the given dimension or filter. For an org unit
+   * dimension which holds all org units at a level below the boundaries of the {@link
+   * OrgUnitLevelSelection}, returns a condition on the boundaries instead of a list of uids, for
+   * example {@code ((ax."uidlevel2" in ('S1')) and ax."uidlevel5" is not null)}.
+   *
+   * @param params the {@link DataQueryParams}.
+   * @param dim the dimension or filter.
+   */
+  private String getItemsCondition(DataQueryParams params, DimensionalObject dim) {
+    String col = quoteAlias(dim.getDimensionName());
+
+    if (params.isCompleteOrgUnitLevel(dim)) {
+      int level = DataQueryParams.getOrgUnitLevel(dim);
+      Map<Integer, List<String>> boundaries =
+          params.getOrgUnitLevelSelection().getBoundaryUidsByLevel(level);
+      String levelCondition = col + " is not null";
+
+      if (boundaries.isEmpty()) {
+        return levelCondition;
+      }
+
+      String boundaryCondition =
+          boundaries.entrySet().stream()
+              .map(
+                  entry ->
+                      quoteAlias(LEVEL_PREFIX + entry.getKey())
+                          + " in ("
+                          + sqlBuilder.singleQuotedCommaDelimited(entry.getValue())
+                          + ")")
+              .collect(Collectors.joining(" or "));
+
+      return "((" + boundaryCondition + ") and " + levelCondition + ")";
+    }
+
+    return col + " in (" + sqlBuilder.singleQuotedCommaDelimited(getUids(dim.getItems())) + ")";
   }
 
   /** Add where clause filters. */
@@ -501,14 +536,7 @@ public class JdbcAnalyticsManager implements AnalyticsManager {
         sql.append(
             filters.stream()
                 .filter(DimensionalObject::hasItems)
-                .map(
-                    filter -> {
-                      String col = quoteAlias(filter.getDimensionName());
-                      String items =
-                          sqlBuilder.singleQuotedCommaDelimited(getUids(filter.getItems()));
-
-                      return col + " in (" + items + ") ";
-                    })
+                .map(filter -> getItemsCondition(params, filter) + " ")
                 .collect(Collectors.joining("or ")));
 
         sql.append(") ");

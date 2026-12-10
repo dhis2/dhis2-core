@@ -222,7 +222,10 @@ public class DefaultQueryPlanner implements QueryPlanner {
 
       List<DimensionalItemObject> values;
 
-      if (dim == null || (values = dim.getItems()) == null || values.isEmpty()) {
+      if (dim == null
+          || (values = dim.getItems()) == null
+          || values.isEmpty()
+          || query.isCompleteOrgUnitLevel(dim)) {
         subQueries.add(DataQueryParams.newBuilder(query).build());
         continue;
       }

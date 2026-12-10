@@ -79,12 +79,18 @@ import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
 
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import javax.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey;
 import org.hisp.dhis.analytics.AnalyticsWeeklyStartKey;
+import org.hisp.dhis.analytics.OrgUnitLevelSelection;
 import org.hisp.dhis.calendar.Calendar;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.BaseNameableObject;
@@ -395,6 +401,39 @@ public class DimensionalObjectProvider {
       List<OrganisationUnit> userOrgUnits,
       IdScheme inputIdScheme,
       boolean geometryOnly) {
+    return resolveOrgUnitDimension(
+            items, displayProperty, userOrgUnits, inputIdScheme, geometryOnly)
+        .dimension();
+  }
+
+  /**
+   * An org unit dimension and, if its items were selected by level, the {@link
+   * OrgUnitLevelSelection}.
+   *
+   * @param dimension the org unit dimension.
+   * @param levelSelection the level selection, or null.
+   */
+  public record OrgUnitDimension(
+      DimensionalObject dimension, @Nullable OrgUnitLevelSelection levelSelection) {}
+
+  /**
+   * Same as {@link #getOrgUnitDimension(List, DisplayProperty, List, IdScheme)}, but also returns
+   * the {@link OrgUnitLevelSelection} if the items select org units by level.
+   */
+  public OrgUnitDimension getOrgUnitDimensionWithLevelSelection(
+      List<String> items,
+      DisplayProperty displayProperty,
+      List<OrganisationUnit> userOrgUnits,
+      IdScheme inputIdScheme) {
+    return resolveOrgUnitDimension(items, displayProperty, userOrgUnits, inputIdScheme, false);
+  }
+
+  private OrgUnitDimension resolveOrgUnitDimension(
+      List<String> items,
+      DisplayProperty displayProperty,
+      List<OrganisationUnit> userOrgUnits,
+      IdScheme inputIdScheme,
+      boolean geometryOnly) {
     List<Integer> levels = new ArrayList<>();
     List<OrganisationUnitGroup> groups = new ArrayList<>();
     List<DimensionalItemObject> ous =
@@ -402,6 +441,7 @@ public class DimensionalObjectProvider {
     List<DimensionalItemObject> orgUnitAtLevels = new ArrayList<>();
     List<OrganisationUnit> ousList = asTypedList(ous);
     DimensionItemKeywords dimensionalKeywords = new DimensionItemKeywords();
+    OrgUnitLevelSelection levelSelection = null;
 
     if (!levels.isEmpty()) {
       List<OrganisationUnit> atLevels =
@@ -409,6 +449,10 @@ public class DimensionalObjectProvider {
               ? organisationUnitService.getOrganisationUnitsAtLevels(levels, ousList, true)
               : organisationUnitService.getOrganisationUnitsAtLevels(levels, ousList);
       orgUnitAtLevels.addAll(sort(atLevels));
+
+      if (!geometryOnly) {
+        levelSelection = getLevelSelection(ousList, atLevels);
+      }
 
       dimensionalKeywords.addKeywords(
           levels.stream()
@@ -455,13 +499,33 @@ public class DimensionalObjectProvider {
 
     orgUnitAtLevels = orgUnitAtLevels.stream().distinct().collect(toList());
 
-    return new BaseDimensionalObject(
-        ORGUNIT_DIM_ID,
-        ORGANISATION_UNIT,
-        null,
-        DISPLAY_NAME_ORGUNIT,
-        orgUnitAtLevels,
-        dimensionalKeywords);
+    return new OrgUnitDimension(
+        new BaseDimensionalObject(
+            ORGUNIT_DIM_ID,
+            ORGANISATION_UNIT,
+            null,
+            DISPLAY_NAME_ORGUNIT,
+            orgUnitAtLevels,
+            dimensionalKeywords),
+        levelSelection);
+  }
+
+  /**
+   * Returns the {@link OrgUnitLevelSelection} for the given boundaries and the org units at the
+   * selected levels below them.
+   *
+   * @param boundaries the boundary org units.
+   * @param atLevels all org units at the selected levels below the boundaries.
+   */
+  private static OrgUnitLevelSelection getLevelSelection(
+      List<OrganisationUnit> boundaries, List<OrganisationUnit> atLevels) {
+    Map<Integer, Set<String>> levelUids = new HashMap<>();
+
+    for (OrganisationUnit orgUnit : atLevels) {
+      levelUids.computeIfAbsent(orgUnit.getLevel(), k -> new HashSet<>()).add(orgUnit.getUid());
+    }
+
+    return new OrgUnitLevelSelection(boundaries, levelUids);
   }
 
   /**
