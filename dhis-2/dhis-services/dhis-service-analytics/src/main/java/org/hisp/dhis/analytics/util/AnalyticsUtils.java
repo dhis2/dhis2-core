@@ -691,14 +691,13 @@ public final class AnalyticsUtils {
   }
 
   /**
-   * Handles conversion of double values to integer. A value is converted to integer if it is a
-   * double, and if either the dimensional item object is associated with a data element of value
-   * type integer, or associated with an indicator with zero decimals in aggregated output.
+   * Returns the value as a whole number (a {@link Long}) if the item holds integer values: a data
+   * element or data element operand of an integer value type, or an indicator or program indicator
+   * with zero decimals. Decimals are cut off, not rounded. Returns other values unchanged.
    *
    * @param value the value.
    * @param item the dimensional item object.
-   * @return a double or long depending on the given arguments. A long, not an int, because an
-   *     aggregated value can be outside the int range.
+   * @return a {@link Long} for a double value of an integer item, else the given value.
    */
   public static Object getIntegerOrValue(Object value, DimensionalItemObject item) {
     if (value instanceof Double d && item != null && isIntegerItem(item)) {
