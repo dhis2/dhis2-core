@@ -76,7 +76,7 @@ class CspAppPolicyServiceTest {
     when(config.isEnabled(any()))
         .thenAnswer(i -> i.getArgument(0) != ConfigurationKey.SERVER_HTTPS || https);
     ConfigurationService configuration = mock(ConfigurationService.class);
-    when(configuration.getCorsWhitelist()).thenReturn(Set.of("https://embed.example.org"));
+    when(configuration.getCorsAllowlistOrigins()).thenReturn(List.of("https://embed.example.org"));
     Cache<Object> cache = mock(Cache.class);
     when(cache.get(anyString(), any()))
         .thenAnswer(i -> ((Function<String, Object>) i.getArgument(1)).apply(i.getArgument(0)));

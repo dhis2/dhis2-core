@@ -27,7 +27,22 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-          cache: maven
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
+      # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            /home/runner/.m2/repository
+          key: maven-${{ steps.cache-month.outputs.month }}-image-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ steps.cache-month.outputs.month }}-image-
+            maven-${{ steps.cache-month.outputs.month }}-
       - name: Build this checkout and run real eSignet E2E
         run: ./dhis-2/dhis-test-e2e/run-esignet-tests.sh
       - name: Upload test evidence

@@ -33,6 +33,7 @@ import static org.apache.commons.lang3.StringUtils.countMatches;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
+import static org.hamcrest.CoreMatchers.startsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hisp.dhis.analytics.DataType.NUMERIC;
@@ -75,13 +76,13 @@ import org.hisp.dhis.analytics.event.data.ou.TrackerOrgUnitDimension;
 import org.hisp.dhis.analytics.event.data.programindicator.DefaultProgramIndicatorSubqueryBuilder;
 import org.hisp.dhis.analytics.event.data.programindicator.disag.PiDisagInfoInitializer;
 import org.hisp.dhis.analytics.event.data.programindicator.disag.PiDisagQueryGenerator;
+import org.hisp.dhis.analytics.event.data.queryitem.DateFilterHandler;
 import org.hisp.dhis.analytics.event.data.stage.DefaultStageDatePeriodBucketSqlRenderer;
 import org.hisp.dhis.analytics.event.data.stage.DefaultStageOrgUnitSqlService;
 import org.hisp.dhis.analytics.event.data.stage.DefaultStageQueryItemClassifier;
 import org.hisp.dhis.analytics.event.data.stage.DefaultStageQuerySqlFacade;
 import org.hisp.dhis.analytics.event.data.stage.StageQuerySqlFacade;
 import org.hisp.dhis.analytics.table.EventAnalyticsColumnName;
-import org.hisp.dhis.analytics.table.util.ColumnMapper;
 import org.hisp.dhis.common.BaseDimensionalItemObject;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.DimensionType;
@@ -577,6 +578,32 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
   }
 
   @Test
+  void verifyGetEventsSqlWithOrgUnitsAtDifferentLevelsKeepsLevelConditionsTogether() {
+    mockEmptyRowSet();
+
+    OrganisationUnit district = createOrganisationUnit('A');
+    district.setPath("/" + district.getUid());
+    OrganisationUnit facility = createOrganisationUnit('B', district);
+    facility.setPath(district.getPath() + "/" + facility.getUid());
+
+    EventQueryParams params =
+        new EventQueryParams.Builder(createRequestParams(programStage))
+            .withOrganisationUnits(List.of(district, facility))
+            .build();
+
+    subject.getEvents(params, createGrid(), 100);
+
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+
+    String expected =
+        " as ax where (ax.\"quarterly\" in ('2000Q1') ) and (ax.\"uidlevel1\" in ('ouabcdefghA') or ax.\"uidlevel2\" in ('ouabcdefghB') ) and ax.\"ps\" = '"
+            + programStage.getUid()
+            + "' limit 101";
+
+    assertThat(sql.getValue(), containsString(expected));
+  }
+
+  @Test
   void verifyGetEventsWithProgramStageAndNumericDataElement() {
     mockEmptyRowSet();
 
@@ -868,6 +895,25 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
   }
 
   @Test
+  void verifyGetAggregatedEventQueryWithOrgUnitFilterPerLevelKeepsEveryLevel() {
+    mockEmptyRowSet();
+    when(piDisagInfoInitializer.getParamsWithDisaggregationInfo(any(EventQueryParams.class)))
+        .thenAnswer(i -> i.getArguments()[0]);
+
+    subject.getAggregatedEventData(
+        createRequestParamsWithOrgUnitFilterPerLevel(programStage), createGrid(), 200000);
+
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+
+    assertThat(
+        sql.getValue(),
+        containsString(
+            "and (ax.\"uidlevel1\" in ('ouabcdefghA')  or ax.\"uidlevel2\" in ('ouabcdefghB') ) and ax.\"ps\" = '"
+                + programStage.getUid()
+                + "'"));
+  }
+
+  @Test
   void verifyExperimentalAggregatedEventQueryIncludesStageDateFilters() {
     mockEmptyRowSet();
     when(piDisagInfoInitializer.getParamsWithDisaggregationInfo(any(EventQueryParams.class)))
@@ -901,6 +947,33 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
     assertThat(sql.getValue(), containsString("ax.\"occurreddate\" >= '2021-03-01'"));
     assertThat(sql.getValue(), containsString("ax.\"occurreddate\" <= '2021-05-31'"));
     assertThat(sql.getValue(), containsString("ax.\"ps\" = '" + programStage.getUid() + "'"));
+  }
+
+  @Test
+  void aggregateStageScheduledDateUsesOnlyRequestedQuarters() {
+    mockEmptyRowSet();
+    when(piDisagInfoInitializer.getParamsWithDisaggregationInfo(any(EventQueryParams.class)))
+        .thenAnswer(i -> i.getArguments()[0]);
+    QueryItem date =
+        stageScopedItem(EventAnalyticsColumnName.SCHEDULED_DATE_COLUMN_NAME, ValueType.DATE);
+    new DateFilterHandler().applyPeriods(date, List.of("2022Q3", "2022Q1"));
+    EventQueryParams params =
+        createRequestParamsBuilder()
+            .withEndpointItem(EndpointItem.EVENT)
+            .withEndpointAction(AGGREGATE)
+            .addItem(date)
+            .build();
+
+    subject.getAggregatedEventData(params, createGrid(), 200000);
+
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+    String where = sql.getValue();
+    assertThat(
+        where,
+        containsString(
+            "(ax.\"scheduleddate\" >= '2022-01-01' and ax.\"scheduleddate\" < '2022-04-01'"
+                + " or ax.\"scheduleddate\" >= '2022-07-01' and ax.\"scheduleddate\" < '2022-10-01')"));
+    assertThat(where, containsString("ax.\"ps\" = '" + programStage.getUid() + "'"));
   }
 
   @Test
@@ -966,6 +1039,89 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
             .build();
 
     subject.getEvents(params, createGrid(), 100);
+
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+
+    assertEquals(1, countMatches(sql.getValue(), "ax.\"ps\" = '" + programStage.getUid() + "'"));
+  }
+
+  @Test
+  void verifyAggregatedEventQueryRestrictsStageForStageDataElementWithoutItems() {
+    mockEmptyRowSet();
+    when(piDisagInfoInitializer.getParamsWithDisaggregationInfo(any(EventQueryParams.class)))
+        .thenAnswer(i -> i.getArguments()[0]);
+
+    EventQueryParams params =
+        createRequestParamsBuilder()
+            .withEndpointItem(EndpointItem.EVENT)
+            .withEndpointAction(AGGREGATE)
+            .withOutputType(EventOutputType.EVENT)
+            .withAggregateData(true)
+            .addItem(stageScopedDataElementItem())
+            .build();
+
+    subject.getAggregatedEventData(params, createGrid(), 200000);
+
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+
+    assertEquals(1, countMatches(sql.getValue(), "ax.\"ps\" = '" + programStage.getUid() + "'"));
+  }
+
+  @Test
+  void verifyEventQueryRestrictsStageForStageDataElementWithoutItems() {
+    mockEmptyRowSet();
+
+    EventQueryParams params =
+        createRequestParamsBuilder()
+            .withEndpointItem(EndpointItem.EVENT)
+            .withEndpointAction(QUERY)
+            .withOutputType(EventOutputType.EVENT)
+            .addItem(stageScopedDataElementItem())
+            .build();
+
+    subject.getEvents(params, createGrid(), 100);
+
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+
+    assertEquals(1, countMatches(sql.getValue(), "ax.\"ps\" = '" + programStage.getUid() + "'"));
+  }
+
+  @Test
+  void verifyEventCountRestrictsStageForStageDataElementWithoutItems() {
+    EventQueryParams params =
+        createRequestParamsBuilder()
+            .withEndpointItem(EndpointItem.EVENT)
+            .withEndpointAction(QUERY)
+            .withOutputType(EventOutputType.EVENT)
+            .addItem(stageScopedDataElementItem())
+            .build();
+
+    subject.getEventCount(params);
+
+    verify(jdbcTemplate).queryForObject(sql.capture(), eq(Long.class));
+
+    assertEquals(1, countMatches(sql.getValue(), "ax.\"ps\" = '" + programStage.getUid() + "'"));
+  }
+
+  @Test
+  void verifyAggregatedEventQueryRestrictsStageOnceForFilteredStageDataElement() {
+    mockEmptyRowSet();
+    when(piDisagInfoInitializer.getParamsWithDisaggregationInfo(any(EventQueryParams.class)))
+        .thenAnswer(i -> i.getArguments()[0]);
+
+    QueryItem stageDataElementItem = stageScopedDataElementItem();
+    stageDataElementItem.addFilter(new QueryFilter(QueryOperator.GT, "5"));
+
+    EventQueryParams params =
+        createRequestParamsBuilder()
+            .withEndpointItem(EndpointItem.EVENT)
+            .withEndpointAction(AGGREGATE)
+            .withOutputType(EventOutputType.EVENT)
+            .withAggregateData(true)
+            .addItem(stageDataElementItem)
+            .build();
+
+    subject.getAggregatedEventData(params, createGrid(), 200000);
 
     verify(jdbcTemplate).queryForRowSet(sql.capture());
 
@@ -1602,14 +1758,7 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
   void verifyEventProgramIndicatorFilterOnlyCountUsesEventKeyedCte() {
     when(sqlBuilder.supportsCorrelatedSubquery()).thenReturn(false);
     mockEmptyRowSet();
-    ProgramIndicator programIndicator =
-        createEventProgramIndicator("piEventFilter", AggregationType.COUNT, "ou");
-    stubProgramIndicatorExpression(programIndicator, "ou", "ou");
-
-    QueryItem filterItem = createProgramIndicatorQueryItem(programIndicator);
-    filterItem.addFilter(new QueryFilter(QueryOperator.GE, "0"));
-    EventQueryParams params =
-        new EventQueryParams.Builder(createRequestParams()).addItemFilter(filterItem).build();
+    EventQueryParams params = createEventProgramIndicatorFilterParams();
 
     subject.getEvents(params, createGrid(), 100);
 
@@ -1637,6 +1786,76 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
     verify(jdbcTemplate).queryForRowSet(sql.capture());
 
     assertThat(sql.getValue().toLowerCase(), not(containsString("event_pi_candidates")));
+  }
+
+  @Test
+  void verifyEventCountAppliesEnrollmentProgramIndicatorConditionThroughCte() {
+    when(sqlBuilder.supportsCorrelatedSubquery()).thenReturn(true);
+    ProgramIndicator programIndicator =
+        createEventProgramIndicator("piEnrollCount", AggregationType.SUM, "complex");
+    programIndicator.setAnalyticsType(AnalyticsType.ENROLLMENT);
+    String psdePlaceholder = psdePlaceholder("piEnrollCount");
+    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
+            anyString(), eq(NUMERIC), eq(programIndicator), any(), any(), eq("subax")))
+        .thenReturn(psdePlaceholder);
+    when(programIndicatorService.getAnalyticsSql(
+            anyString(), eq(NUMERIC), eq(programIndicator), any(), any()))
+        .thenReturn(psdePlaceholder);
+    QueryItem queryItem = createProgramIndicatorQueryItem(programIndicator);
+    queryItem.addFilter(new QueryFilter(QueryOperator.GT, "5"));
+    EventQueryParams params =
+        new EventQueryParams.Builder(createRequestParams()).addItem(queryItem).build();
+
+    subject.getEventCount(params);
+
+    verify(jdbcTemplate).queryForObject(sql.capture(), eq(Long.class));
+
+    String generatedSql = sql.getValue().toLowerCase();
+    assertThat(generatedSql, startsWith("with "));
+    assertThat(generatedSql, containsString("pienrollcount as ("));
+    assertThat(generatedSql, containsString("select count(1) "));
+    assertTrue(
+        generatedSql.matches("(?s).*[a-z]{5}\\.value > 5.*"),
+        "The count must apply the condition to the joined PI CTE value: " + sql.getValue());
+    assertThat(generatedSql, not(containsString("func_cte_var(")));
+    assertThat(generatedSql, not(containsString("__psde_cte_placeholder__")));
+    assertThat(generatedSql, not(containsString("__d2func__(")));
+  }
+
+  @Test
+  void verifyEventCountDeclaresProgramIndicatorCandidatesCte() {
+    when(sqlBuilder.supportsCorrelatedSubquery()).thenReturn(false);
+    EventQueryParams params = createEventProgramIndicatorFilterParams();
+
+    subject.getEventCount(params);
+
+    verify(jdbcTemplate).queryForObject(sql.capture(), eq(Long.class));
+
+    String generatedSql = sql.getValue().toLowerCase();
+    assertThat(generatedSql, containsString("with event_pi_candidates as"));
+    assertThat(generatedSql, containsString("from event_pi_candidates as subax"));
+    assertThat(generatedSql, containsString("select count(1) "));
+    assertThat(generatedSql, containsString(" left join pieventfilter "));
+    assertTrue(
+        generatedSql.matches("(?s).*coalesce\\([a-z]{5}\\.value, 0\\) >= 0.*"),
+        "The count must apply the condition to the joined PI CTE value: " + sql.getValue());
+  }
+
+  /** Placeholder the expression parser leaves for a stage data element of a program indicator. */
+  private static String psdePlaceholder(String programIndicatorUid) {
+    return "__PSDE_CTE_PLACEHOLDER__(psUid='PgmStgUid1', deUid='DataElmUid1', offset='0', boundaryHash='noboundaries', piUid='"
+        + programIndicatorUid
+        + "', replaceNulls='true')";
+  }
+
+  /** Event query filtered by an EVENT program indicator with the condition {@code >= 0}. */
+  private EventQueryParams createEventProgramIndicatorFilterParams() {
+    ProgramIndicator programIndicator =
+        createEventProgramIndicator("piEventFilter", AggregationType.COUNT, "ou");
+    stubProgramIndicatorExpression(programIndicator, "ou", "ou");
+    QueryItem filterItem = createProgramIndicatorQueryItem(programIndicator);
+    filterItem.addFilter(new QueryFilter(QueryOperator.GE, "0"));
+    return new EventQueryParams.Builder(createRequestParams()).addItemFilter(filterItem).build();
   }
 
   @Test
@@ -1688,8 +1907,7 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
 
     String variablePlaceholder =
         "FUNC_CTE_VAR( type='vCreationDate', column='created', piUid='piEnrollComplex', psUid='null', offset='0')";
-    String psdePlaceholder =
-        "__PSDE_CTE_PLACEHOLDER__(psUid='PgmStgUid1', deUid='DataElmUid1', offset='0', boundaryHash='noboundaries', piUid='piEnrollComplex', replaceNulls='true')";
+    String psdePlaceholder = psdePlaceholder("piEnrollComplex");
     String d2Placeholder =
         "__D2FUNC__(func='countIfValue', ps='PgmStgUid1', de='DataElmUid2', argType='val64', arg64='NQ==', hash='noboundaries', pi='piEnrollComplex')__";
 
@@ -1942,7 +2160,6 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
         new DefaultProgramIndicatorSubqueryBuilder(
             programIndicatorService, systemSettingsService, builder, dataElementService);
     programIndicatorSubqueryBuilder.init();
-    ColumnMapper columnMapper = new ColumnMapper(builder, systemSettingsService);
     filterBuilder = new QueryItemFilterBuilder(organisationUnitResolver, builder);
     StageQuerySqlFacade stageQuerySqlFacade =
         new DefaultStageQuerySqlFacade(
@@ -1963,7 +2180,6 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
         config,
         builder,
         organisationUnitResolver,
-        columnMapper,
         filterBuilder,
         stageQuerySqlFacade,
         new DateFieldPeriodBucketColumnResolver(builder),
@@ -2210,6 +2426,17 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
             valueType,
             AggregationType.NONE,
             null);
+    item.setProgramStage(programStage);
+    return item;
+  }
+
+  /**
+   * Mirrors the item {@code DefaultQueryItemLocator} produces for {@code <stage>.<dataElement>}.
+   */
+  private QueryItem stageScopedDataElementItem() {
+    QueryItem item =
+        new QueryItem(
+            createDataElement('a'), programA, null, ValueType.INTEGER, AggregationType.SUM, null);
     item.setProgramStage(programStage);
     return item;
   }

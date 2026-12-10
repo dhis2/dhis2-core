@@ -41,7 +41,7 @@ import static org.hisp.dhis.security.utils.CspConstants.HTML_REPORT_CSP_POLICY;
 import static org.hisp.dhis.security.utils.CspConstants.OPENAPI_DOCS_CSP_POLICY;
 import static org.hisp.dhis.security.utils.CspConstants.USER_UPLOADED_CONTENT_CSP_POLICY;
 
-import java.util.Set;
+import java.util.List;
 import java.util.stream.Collectors;
 import javax.annotation.CheckForNull;
 import lombok.RequiredArgsConstructor;
@@ -219,12 +219,16 @@ public class CspPolicyService {
     return builder.toString();
   }
 
+  /**
+   * Lists only the valid CORS allowlist origins: invalid stored entries, such as {@code *}, never
+   * reach {@code frame-ancestors}. The origins are sorted so the header is deterministic.
+   */
   private String getFrameAncestorsCspDirective() {
-    Set<String> corsWhitelist = configurationService.getCorsWhitelist();
-    if (corsWhitelist == null || corsWhitelist.isEmpty()) {
+    List<String> trustedOrigins = configurationService.getCorsAllowlistOrigins();
+    if (trustedOrigins.isEmpty()) {
       return FRAME_ANCESTORS_DEFAULT_CSP + ";";
     }
-    String sortedOrigins = corsWhitelist.stream().sorted().collect(Collectors.joining(" "));
+    String sortedOrigins = trustedOrigins.stream().sorted().collect(Collectors.joining(" "));
     return FRAME_ANCESTORS_DEFAULT_CSP + " " + sortedOrigins + ";";
   }
 }

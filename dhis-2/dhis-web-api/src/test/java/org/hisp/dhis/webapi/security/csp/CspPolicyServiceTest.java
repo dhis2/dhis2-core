@@ -76,13 +76,14 @@ class CspPolicyServiceTest {
 
   private CspPolicyService cspPolicyService;
 
-  private Set<String> corsWhitelist;
+  private List<String> corsAllowlistOrigins;
 
   @BeforeEach
   void setUp() {
     when(dhisConfig.isEnabled(any())).thenReturn(true);
-    corsWhitelist = Set.of();
-    when(configurationService.getCorsWhitelist()).thenAnswer(invocation -> corsWhitelist);
+    corsAllowlistOrigins = List.of();
+    when(configurationService.getCorsAllowlistOrigins())
+        .thenAnswer(invocation -> corsAllowlistOrigins);
 
     cspPolicyService = new CspPolicyService(dhisConfig, configurationService);
   }
@@ -266,11 +267,8 @@ class CspPolicyServiceTest {
 
   @Test
   void corsWhitelist_isSortedDeterministically() {
-    Set<String> whitelist = new LinkedHashSet<>();
-    whitelist.add("https://zeta.example.com");
-    whitelist.add("https://alpha.example.com");
-    whitelist.add("https://mid.example.com");
-    corsWhitelist = whitelist;
+    corsAllowlistOrigins =
+        List.of("https://zeta.example.com", "https://alpha.example.com", "https://mid.example.com");
 
     String result = cspPolicyService.constructDefaultCspPolicy();
 

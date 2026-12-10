@@ -29,12 +29,15 @@
  */
 package org.hisp.dhis.tracker.imports.domain;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import javax.annotation.Nonnull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -57,6 +60,15 @@ public class TrackerObjects implements Serializable {
   @JsonProperty @Builder.Default private final List<Enrollment> enrollments = new ArrayList<>();
   @JsonProperty @Builder.Default private final List<TrackerEvent> events = new ArrayList<>();
   @JsonProperty @Builder.Default private final List<Relationship> relationships = new ArrayList<>();
+
+  /**
+   * UIDs the server generated for objects sent without one. They mark new objects, so the preheat
+   * doesn't look them up. Serialized so an async import job keeps them, omitted when empty.
+   */
+  @JsonProperty
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  @Builder.Default
+  private final Set<UID> generatedUids = new HashSet<>();
 
   public Optional<TrackedEntity> findTrackedEntity(@Nonnull UID uid) {
     return find(this.trackedEntities, uid);

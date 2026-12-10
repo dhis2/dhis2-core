@@ -40,7 +40,6 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import java.util.List;
-import java.util.Set;
 import org.hisp.dhis.configuration.ConfigurationService;
 import org.hisp.dhis.external.conf.ConfigurationKey;
 import org.hisp.dhis.external.conf.DhisConfigurationProvider;
@@ -128,7 +127,7 @@ class CspInterceptorTest {
             });
     when(config.isEnabled(any())).thenCallRealMethod();
     ConfigurationService configuration = mock(ConfigurationService.class);
-    when(configuration.getCorsWhitelist()).thenReturn(Set.of("https://embed.example"));
+    when(configuration.getCorsAllowlistOrigins()).thenReturn(List.of("https://embed.example"));
     CspPolicyService policies = new CspPolicyService(config, configuration);
     return MockMvcBuilders.standaloneSetup(new Plain(), new App(), new Upload())
         .addFilters(new CspBaselineFilter(policies))

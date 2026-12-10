@@ -29,11 +29,15 @@
  */
 package org.hisp.dhis.tracker.imports.bundle.persister;
 
+import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.bigintArray;
+import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.forEachChunk;
+import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.textArray;
+import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.truncate;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -51,38 +55,33 @@ import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.model.TrackerEvent;
 
 /**
- * Collects changelog entries during the persist phase and inserts them via multi-row INSERT at the
- * end. This avoids Hibernate's per-entity sequence round-trips and groups all changelog INSERTs
- * separately from entity INSERTs/UPDATEs. Multi-row INSERT is processed by PostgreSQL as a single
- * statement (one parse, one plan, one WAL entry batch) instead of individual per-row executes.
+ * Collects changelog entries during the persist phase and inserts them at the end, after the entity
+ * writes they reference. Each table is written with one constant {@code INSERT ... SELECT FROM
+ * unnest(...)} statement per {@link JdbcBatchSupport#BATCH_SIZE} rows, binding one array per
+ * column, like the entity writers. A constant SQL text lets pgjdbc and PostgreSQL reuse the
+ * prepared statement and its plan whatever the number of rows.
  */
 class ChangeLogAccumulator {
 
-  /**
-   * Maximum rows per multi-row INSERT statement. pgjdbc found that performance does not improve
-   * much beyond 128 rows per multi-valued INSERT. The hard upper limit is {@link Short#MAX_VALUE}
-   * (32,767) bind parameters per statement, which gives ~4,000 rows with 8 columns. 128 rows is
-   * well within that.
-   *
-   * @see <a
-   *     href="https://github.com/pgjdbc/pgjdbc/blob/c44a2a99/pgjdbc/src/main/java/org/postgresql/jdbc/PgPreparedStatement.java#L1815-L1821">PgPreparedStatement.java#L1815-L1821</a>
-   */
-  private static final int MAX_ROWS_PER_INSERT = 128;
-
-  private static final String TE_CHANGELOG_TUPLE = "(?,?,?,?,?,?,?)";
-  private static final String TE_CHANGELOG_VALUES =
-      multiRowValues(TE_CHANGELOG_TUPLE, MAX_ROWS_PER_INSERT);
   private static final String INSERT_TE_CHANGELOG =
       "insert into trackedentitychangelog"
           + " (trackedentityid, trackedentityattributeid, previousvalue, currentvalue,"
-          + " changelogtype, created, createdby) values ";
+          + " changelogtype, created, createdby)"
+          + " select trackedentityid, trackedentityattributeid, previousvalue, currentvalue,"
+          + " changelogtype, ?::timestamp, createdby"
+          + " from unnest(?::bigint[], ?::bigint[], ?::text[], ?::text[], ?::text[], ?::text[])"
+          + " as t(trackedentityid, trackedentityattributeid, previousvalue, currentvalue,"
+          + " changelogtype, createdby)";
 
-  private static final String EVENT_CHANGELOG_TUPLE = "(?,?,?,?,?,?,?,?)";
-  private static final String EVENT_CHANGELOG_VALUES =
-      multiRowValues(EVENT_CHANGELOG_TUPLE, MAX_ROWS_PER_INSERT);
   private static final String EVENT_CHANGELOG_COLUMNS =
-      " (eventid, dataelementid, eventfield, previousvalue, currentvalue,"
-          + " changelogtype, created, createdby) values ";
+      " (eventid, dataelementid, eventfield, previousvalue, currentvalue, changelogtype, created,"
+          + " createdby)"
+          + " select eventid, dataelementid, eventfield, previousvalue, currentvalue,"
+          + " changelogtype, ?::timestamp, createdby"
+          + " from unnest(?::bigint[], ?::bigint[], ?::text[], ?::text[], ?::text[], ?::text[],"
+          + " ?::text[])"
+          + " as t(eventid, dataelementid, eventfield, previousvalue, currentvalue, changelogtype,"
+          + " createdby)";
   private static final String INSERT_TRACKER_EVENT_CHANGELOG =
       "insert into trackereventchangelog" + EVENT_CHANGELOG_COLUMNS;
   private static final String INSERT_SINGLE_EVENT_CHANGELOG =
@@ -201,104 +200,87 @@ class ChangeLogAccumulator {
     Timestamp timestamp = new Timestamp(created.getTime());
     insertTeChangeLogs(connection, timestamp);
     insertEventChangeLogs(
-        connection, INSERT_TRACKER_EVENT_CHANGELOG, trackerEventChangeLogs, timestamp);
+        connection,
+        INSERT_TRACKER_EVENT_CHANGELOG,
+        trackerEventChangeLogs.stream().map(EventChangeLogRow::of).toList(),
+        timestamp);
     insertEventChangeLogs(
-        connection, INSERT_SINGLE_EVENT_CHANGELOG, singleEventChangeLogs, timestamp);
+        connection,
+        INSERT_SINGLE_EVENT_CHANGELOG,
+        singleEventChangeLogs.stream().map(EventChangeLogRow::of).toList(),
+        timestamp);
   }
 
-  private void insertTeChangeLogs(Connection connection, Timestamp timestamp) throws SQLException {
-    for (int offset = 0; offset < teChangeLogs.size(); offset += MAX_ROWS_PER_INSERT) {
-      int end = Math.min(offset + MAX_ROWS_PER_INSERT, teChangeLogs.size());
-      int batchSize = end - offset;
-      String values =
-          batchSize == MAX_ROWS_PER_INSERT
-              ? TE_CHANGELOG_VALUES
-              : multiRowValues(TE_CHANGELOG_TUPLE, batchSize);
-      String sql = INSERT_TE_CHANGELOG + values;
-
-      try (PreparedStatement ps = connection.prepareStatement(sql)) {
-        int idx = 1;
-        for (int i = offset; i < end; i++) {
-          TrackedEntityChangeLog cl = teChangeLogs.get(i);
-          ps.setLong(idx++, cl.getTrackedEntity().getId());
-          ps.setLong(idx++, cl.getTrackedEntityAttribute().getId());
-          ps.setString(idx++, cl.getPreviousValue());
-          ps.setString(idx++, cl.getCurrentValue());
-          ps.setString(idx++, cl.getChangeLogType().name());
-          ps.setTimestamp(idx++, timestamp);
-          ps.setString(idx++, cl.getCreatedByUsername());
-        }
-        ps.executeUpdate();
-      }
-    }
+  private void insertTeChangeLogs(Connection conn, Timestamp timestamp) throws SQLException {
+    forEachChunk(
+        teChangeLogs,
+        chunk -> {
+          try (PreparedStatement ps = conn.prepareStatement(INSERT_TE_CHANGELOG)) {
+            int p = 1;
+            ps.setTimestamp(p++, timestamp);
+            ps.setArray(p++, bigintArray(conn, chunk, cl -> cl.getTrackedEntity().getId()));
+            ps.setArray(
+                p++, bigintArray(conn, chunk, cl -> cl.getTrackedEntityAttribute().getId()));
+            ps.setArray(p++, textArray(conn, chunk, TrackedEntityChangeLog::getPreviousValue));
+            ps.setArray(p++, textArray(conn, chunk, TrackedEntityChangeLog::getCurrentValue));
+            ps.setArray(p++, textArray(conn, chunk, cl -> cl.getChangeLogType().name()));
+            ps.setArray(p++, textArray(conn, chunk, TrackedEntityChangeLog::getCreatedByUsername));
+            ps.executeUpdate();
+          }
+        });
   }
 
-  private <T> void insertEventChangeLogs(
-      Connection connection, String insertSql, List<T> changeLogs, Timestamp timestamp)
+  private static void insertEventChangeLogs(
+      Connection conn, String insertSql, List<EventChangeLogRow> changeLogs, Timestamp timestamp)
       throws SQLException {
-    if (changeLogs.isEmpty()) {
-      return;
-    }
-
-    for (int offset = 0; offset < changeLogs.size(); offset += MAX_ROWS_PER_INSERT) {
-      int end = Math.min(offset + MAX_ROWS_PER_INSERT, changeLogs.size());
-      int batchSize = end - offset;
-      String values =
-          batchSize == MAX_ROWS_PER_INSERT
-              ? EVENT_CHANGELOG_VALUES
-              : multiRowValues(EVENT_CHANGELOG_TUPLE, batchSize);
-      String sql = insertSql + values;
-
-      try (PreparedStatement ps = connection.prepareStatement(sql)) {
-        int idx = 1;
-        for (int i = offset; i < end; i++) {
-          idx = setEventChangeLogParams(ps, idx, changeLogs.get(i), timestamp);
-        }
-        ps.executeUpdate();
-      }
-    }
+    forEachChunk(
+        changeLogs,
+        chunk -> {
+          try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
+            int p = 1;
+            ps.setTimestamp(p++, timestamp);
+            ps.setArray(p++, bigintArray(conn, chunk, EventChangeLogRow::eventId));
+            ps.setArray(p++, bigintArray(conn, chunk, EventChangeLogRow::dataElementId));
+            ps.setArray(p++, textArray(conn, chunk, EventChangeLogRow::eventField));
+            ps.setArray(p++, textArray(conn, chunk, EventChangeLogRow::previousValue));
+            ps.setArray(p++, textArray(conn, chunk, EventChangeLogRow::currentValue));
+            ps.setArray(p++, textArray(conn, chunk, EventChangeLogRow::changeLogType));
+            ps.setArray(p++, textArray(conn, chunk, EventChangeLogRow::createdBy));
+            ps.executeUpdate();
+          }
+        });
   }
 
-  private static int setEventChangeLogParams(
-      PreparedStatement ps, int idx, Object cl, Timestamp timestamp) throws SQLException {
-    if (cl instanceof TrackerEventChangeLog e) {
-      ps.setLong(idx++, e.getEvent().getId());
-      setNullableLong(ps, idx++, e.getDataElement());
-      ps.setString(idx++, e.getEventField());
-      ps.setString(idx++, e.getPreviousValue());
-      ps.setString(idx++, e.getCurrentValue());
-      ps.setString(idx++, e.getChangeLogType().name());
-      ps.setTimestamp(idx++, timestamp);
-      ps.setString(idx++, e.getCreatedBy());
-    } else if (cl instanceof SingleEventChangeLog e) {
-      ps.setLong(idx++, e.getEvent().getId());
-      setNullableLong(ps, idx++, e.getDataElement());
-      ps.setString(idx++, e.getEventField());
-      ps.setString(idx++, e.getPreviousValue());
-      ps.setString(idx++, e.getCurrentValue());
-      ps.setString(idx++, e.getChangeLogType().name());
-      ps.setTimestamp(idx++, timestamp);
-      ps.setString(idx++, e.getCreatedBy());
+  /** The columns of a tracker or single event change log row, as bound into the arrays. */
+  private record EventChangeLogRow(
+      long eventId,
+      @CheckForNull Long dataElementId,
+      @CheckForNull String eventField,
+      @CheckForNull String previousValue,
+      @CheckForNull String currentValue,
+      String changeLogType,
+      String createdBy) {
+
+    static EventChangeLogRow of(TrackerEventChangeLog cl) {
+      return new EventChangeLogRow(
+          cl.getEvent().getId(),
+          cl.getDataElement() != null ? cl.getDataElement().getId() : null,
+          cl.getEventField(),
+          cl.getPreviousValue(),
+          cl.getCurrentValue(),
+          cl.getChangeLogType().name(),
+          cl.getCreatedBy());
     }
-    return idx;
-  }
 
-  private static String multiRowValues(String tuple, int count) {
-    return (tuple + ",").repeat(count - 1) + tuple;
-  }
-
-  private static void setNullableLong(PreparedStatement ps, int index, Object obj)
-      throws SQLException {
-    if (obj instanceof org.hisp.dhis.common.IdentifiableObject io) {
-      ps.setLong(index, io.getId());
-    } else {
-      ps.setNull(index, Types.BIGINT);
-    }
-  }
-
-  private static <T> void truncate(List<T> list, int size) {
-    if (list.size() > size) {
-      list.subList(size, list.size()).clear();
+    static EventChangeLogRow of(SingleEventChangeLog cl) {
+      return new EventChangeLogRow(
+          cl.getEvent().getId(),
+          cl.getDataElement() != null ? cl.getDataElement().getId() : null,
+          cl.getEventField(),
+          cl.getPreviousValue(),
+          cl.getCurrentValue(),
+          cl.getChangeLogType().name(),
+          cl.getCreatedBy());
     }
   }
 
