@@ -523,13 +523,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
       JOIN categoryoptioncombos_categoryoptions aoc_co ON aoc.categoryoptioncomboid = aoc_co.categoryoptioncomboid
       JOIN categoryoption_organisationunits co_ou ON aoc_co.categoryoptionid = co_ou.categoryoptionid
       WHERE aoc.uid IN (:aoc)""";
-    // filter nulls to ignore "default" AOC assuming they never have a hierarchy limitation
-    String[] aoc =
-        attrOptionCombos
-            .filter(Objects::nonNull)
-            .map(UID::getValue)
-            .distinct()
-            .toArray(String[]::new);
+    String[] aoc = attrOptionCombos.map(UID::getValue).distinct().toArray(String[]::new);
     return listAsStrings(sql, q -> q.setParameterList("aoc", aoc));
   }
 
@@ -703,9 +697,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
       JOIN categoryoption co ON aoc_co.categoryoptionid = co.categoryoptionid
       WHERE coc.uid IN (:coc)
       AND NOT (%s)""";
-    // ignore nulls (default COC) assuming that it does not have special user restrictions
-    String[] coc =
-        optionCombos.filter(Objects::nonNull).map(UID::getValue).distinct().toArray(String[]::new);
+    String[] coc = optionCombos.map(UID::getValue).distinct().toArray(String[]::new);
     return listAsStrings(sql.formatted(accessSql), q -> q.setParameterList("coc", coc));
   }
 
@@ -1170,13 +1162,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
 
   @Override
   public Map<String, DateRange> getEntrySpanByAoc(Stream<UID> attributeOptionCombos) {
-    // ignoring nulls (default AOC) assuming it does not have a limited entry span
-    String[] aoc =
-        attributeOptionCombos
-            .filter(Objects::nonNull)
-            .map(UID::getValue)
-            .distinct()
-            .toArray(String[]::new);
+    String[] aoc = attributeOptionCombos.map(UID::getValue).distinct().toArray(String[]::new);
     if (aoc.length == 0) return Map.of();
     String sql =
         """

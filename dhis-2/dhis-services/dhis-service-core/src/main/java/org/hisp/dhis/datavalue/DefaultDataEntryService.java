@@ -1052,7 +1052,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
 
     /**
      * @return all pairs of DE-COC found in the source (may include duplicates, must include default
-     *     COC as null)
+     *     COC as its ID - not null)
      */
     Stream<UIDConnection> dataElementCategoryOptionComboPairs();
 
@@ -1174,7 +1174,6 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     public Stream<Map.Entry<UID, Period>> attributeOptionComboPeriodPairs() {
       return scope.elements().stream()
           .map(DataEntryGroup.Scope.Element::attributeOptionCombo)
-          .filter(Objects::nonNull)
           .flatMap(aoc -> scope.periods().stream().map(pe -> Map.entry(aoc, pe)))
           .distinct();
     }
