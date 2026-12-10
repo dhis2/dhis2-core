@@ -38,7 +38,7 @@ import java.util.function.Supplier;
  * Bounds queries that go through Hibernate by the remaining budget of the request on the current
  * thread.
  *
- * <p>The tracker export JDBC stores get this from {@code DeadlineAwareJdbcTemplate}, which times
+ * <p>The tracker export JDBC stores get this from {@code TrackerExportJdbcTemplate}, which times
  * out every statement it issues. Hibernate has no equivalent single interception point per query,
  * so {@code HibernateGenericStore} passes the queries it creates through {@link #withDeadline}, and
  * a store that builds a query some other way can ask explicitly with {@link #resultList}, {@link

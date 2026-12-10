@@ -205,6 +205,75 @@ class TrackerIdentifierCollectorTest {
         Set.of(relationship.getTo().getEvent().getValue()), ids.get(SingleEvent.class));
   }
 
+  @Test
+  void collectSkipsUidsTheServerGenerated() {
+    UID trackedEntity = uid();
+    UID enrollment = uid();
+    UID event = uid();
+    UID relationship = uid();
+    UID note = uid();
+    UID existingEvent = uid();
+    TrackerObjects trackerObjects =
+        TrackerObjects.builder()
+            .trackedEntities(
+                List.of(
+                    TrackedEntity.builder()
+                        .trackedEntity(trackedEntity)
+                        .orgUnit(ofName("ward"))
+                        .build()))
+            .enrollments(
+                List.of(
+                    Enrollment.builder()
+                        .enrollment(enrollment)
+                        .trackedEntity(trackedEntity)
+                        .program(ofName("sunshine"))
+                        .notes(List.of(Note.builder().note(note).value("new").build()))
+                        .build()))
+            .events(List.of(TrackerEvent.builder().event(event).enrollment(enrollment).build()))
+            .relationships(
+                List.of(
+                    Relationship.builder()
+                        .relationship(relationship)
+                        .from(RelationshipItem.builder().enrollment(enrollment).build())
+                        .to(RelationshipItem.builder().event(existingEvent).build())
+                        .build()))
+            .generatedUids(Set.of(trackedEntity, enrollment, event, relationship, note))
+            .build();
+
+    Map<Class<?>, Set<String>> ids = collector.collect(trackerObjects);
+
+    assertNull(ids.get(TrackedEntity.class));
+    assertNull(ids.get(Enrollment.class));
+    assertNull(ids.get(Relationship.class));
+    assertNull(ids.get(org.hisp.dhis.note.Note.class));
+    assertContainsOnly(
+        Set.of(existingEvent.getValue()), ids.get(org.hisp.dhis.tracker.model.TrackerEvent.class));
+    assertContainsOnly(Set.of(existingEvent.getValue()), ids.get(SingleEvent.class));
+    assertContainsOnly(Set.of("ward"), ids.get(OrganisationUnit.class));
+    assertContainsOnly(Set.of("sunshine"), ids.get(Program.class));
+  }
+
+  @Test
+  void collectKeepsReferencesToEntitiesSentWithAUid() {
+    UID enrollment = uid();
+    UID existingTrackedEntity = uid();
+    TrackerObjects trackerObjects =
+        TrackerObjects.builder()
+            .enrollments(
+                List.of(
+                    Enrollment.builder()
+                        .enrollment(enrollment)
+                        .trackedEntity(existingTrackedEntity)
+                        .build()))
+            .generatedUids(Set.of(enrollment))
+            .build();
+
+    Map<Class<?>, Set<String>> ids = collector.collect(trackerObjects);
+
+    assertNull(ids.get(Enrollment.class));
+    assertContainsOnly(Set.of(existingTrackedEntity.getValue()), ids.get(TrackedEntity.class));
+  }
+
   private UID uid() {
     return UID.generate();
   }

@@ -56,6 +56,7 @@ import static org.springframework.util.Assert.isTrue;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.text.ParseException;
 import java.util.ArrayList;
@@ -490,7 +491,7 @@ public final class AnalyticsUtils {
       dv.setOrgUnit(String.valueOf(row.get(ouInx)));
       dv.setCategoryOptionCombo(coc != null ? String.valueOf(coc) : null);
       dv.setAttributeOptionCombo(aoc != null ? String.valueOf(aoc) : null);
-      dv.setValue(String.valueOf(row.get(vlInx)));
+      dv.setValue(toPlainString(row.get(vlInx)));
       dv.setComment(KEY_AGG_VALUE);
       dv.setCreated(created);
       dv.setLastUpdated(created);
@@ -725,6 +726,25 @@ public final class AnalyticsUtils {
       case PROGRAM_INDICATOR -> ((ProgramIndicator) item).hasZeroDecimals();
       default -> false;
     };
+  }
+
+  /**
+   * Returns the given analytics value as text for a data value. A decimal number is written in
+   * plain notation without trailing zeros, because the data value import does not accept scientific
+   * notation (for example {@code 1.23456789E7}). Other values are written with {@link
+   * String#valueOf(Object)}.
+   *
+   * @param value the value, can be null.
+   * @return the value as text.
+   */
+  public static String toPlainString(Object value) {
+    if (value instanceof Double d && Double.isFinite(d)) {
+      return BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();
+    }
+    if (value instanceof BigDecimal bd) {
+      return bd.stripTrailingZeros().toPlainString();
+    }
+    return String.valueOf(value);
   }
 
   /**
