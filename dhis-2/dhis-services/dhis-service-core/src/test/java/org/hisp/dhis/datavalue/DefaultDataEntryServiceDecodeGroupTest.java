@@ -550,6 +550,92 @@ class DefaultDataEntryServiceDecodeGroupTest {
     assertEquals(Period.of(pe), dv.period());
   }
 
+  private static DataEntryGroup.Ids aocCodeOnlyIds() {
+    return new DataEntryGroup.Ids(
+        IdProperty.UID, // dataSets
+        IdProperty.UID, // dataElements
+        IdProperty.UID, // orgUnits
+        IdProperty.UID, // categoryOptionCombos
+        IdProperty.CODE, // attributeOptionCombos — non-UID
+        IdProperty.UID, // categoryOptions
+        IdProperty.UID); // categories
+  }
+
+  @Test
+  void decodeGroup_missingGroupAocInNonUidSchemeFallsBackToDefault() throws BadRequestException {
+    DataEntryGroup.Input input =
+        new DataEntryGroup.Input(
+            aocCodeOnlyIds(),
+            dsUid.getValue(),
+            null,
+            null,
+            null,
+            null,
+            null, // no group AOC
+            null,
+            null,
+            List.of(
+                new DataEntryValue.Input(
+                    deUid.getValue(),
+                    ouUid.getValue(),
+                    cocUid.getValue(),
+                    null,
+                    null, // no value-level AOC either
+                    null,
+                    null,
+                    pe,
+                    "42",
+                    null,
+                    null,
+                    null)));
+
+    DataEntryValue dv =
+        DefaultDataEntryService.decodeGroup(input, false, idCoder, store).values().get(0);
+
+    assertEquals(defaultCoc, dv.attributeOptionCombo());
+  }
+
+  @Test
+  void decodeGroup_unknownGroupAocCodeThrowsE8110() {
+    String unknownCode = "unknownCode";
+
+    when(idCoder.mapDecodedIds(eq(IdCoder.ObjectType.COC), eq(IdProperty.CODE), any()))
+        .thenReturn(Map.of()); // nothing resolves → aocOf returns null
+
+    DataEntryGroup.Input input =
+        new DataEntryGroup.Input(
+            aocCodeOnlyIds(),
+            dsUid.getValue(),
+            null,
+            null,
+            null,
+            null,
+            unknownCode, // group AOC provided but unknown
+            null,
+            null,
+            List.of(
+                new DataEntryValue.Input(
+                    deUid.getValue(),
+                    ouUid.getValue(),
+                    cocUid.getValue(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    pe,
+                    "42",
+                    null,
+                    null,
+                    null)));
+
+    BadRequestException ex =
+        assertThrows(
+            BadRequestException.class,
+            () -> DefaultDataEntryService.decodeGroup(input, false, idCoder, store));
+
+    assertEquals(ErrorCode.E8110, ex.getCode());
+  }
+
   @Test
   void decodeGroup_groupLevelAocAsCodeInCodeMode() throws BadRequestException {
     String aocCode = "aocCode";

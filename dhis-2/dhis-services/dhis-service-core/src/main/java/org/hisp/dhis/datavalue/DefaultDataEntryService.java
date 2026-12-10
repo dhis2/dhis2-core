@@ -194,6 +194,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
         aocOf = idCoder.mapDecodedIds(COC, ids.attributeOptionCombos(), aocIds)::get;
       }
     }
+
     int i = 0;
     String dsStr = dsOf.apply(dataSet);
     if (dataSet != null && dsStr == null) throw new BadRequestException(ErrorCode.E8005, dataSet);
@@ -207,12 +208,16 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     Map<String, String> aoGroup = group.attributeOptions();
     IdProperty categories = ids == null ? IdProperty.UID : ids.categories();
     IdProperty categoryOptions = ids == null ? IdProperty.UID : ids.categoryOptions();
-    if (!hasValue(aocGroup) && hasValue(aoGroup)) {
+    String aocGroupUID = null;
+    if (hasValue(aocGroup)) {
+      aocGroupUID = aocOf.apply(aocGroup);
+      if (aocGroupUID == null) throw new BadRequestException(ErrorCode.E8110, -1, aocGroup);
+    } else if (hasValue(aoGroup)) {
       if (ds == null) throw new BadRequestException(ErrorCode.E8101, "*", aoGroup);
       List<String> aocKeyOrder = store.getDataSetAocCategories(ds, categories);
       Set<String> aocKey = aocKeyOrder.stream().map(aoGroup::get).collect(toSet());
       Map<Set<String>, String> aocByKey = store.getDataSetAocIdMapping(ds, categoryOptions);
-      aocGroup = aocByKey.get(aocKey);
+      aocGroupUID = aocByKey.get(aocKey);
     }
     if (completionDate != null && (dataSet == null || ouGroup == null || peGroup == null))
       // aoc may be null to indicate "default" so we cannot validate it
@@ -293,7 +298,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
         if (aocUID == null)
           throw new BadRequestException(ErrorCode.E8127, i, aCc, dv.attributeOptions());
       } else {
-        aocUID = aocOf.apply(aocGroup);
+        aocUID = aocGroupUID;
       }
       UID aoc = !hasValue(aocUID) ? defaultCoc : decodeUID(aocUID);
       if (aoc == null) throw new BadRequestException(ErrorCode.E8111, i, aocUID);
@@ -326,7 +331,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       if (dataSet == null || !hasValue(ouGroup) || peGroup == null)
         throw new BadRequestException(ErrorCode.E8009);
       // aoc may be null to indicate "default" so we cannot validate it
-      UID aocComp = !hasValue(aocGroup) ? defaultCoc : UID.of(aocOf.apply(aocGroup));
+      UID aocComp = !hasValue(aocGroupUID) ? defaultCoc : UID.of(aocGroupUID);
       completion =
           new DataSetCompletion(ds, peGroup, UID.of(ouOf.apply(ouGroup)), aocComp, completionDate);
     }
