@@ -51,11 +51,16 @@ import static org.mockito.Mockito.verify;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.AnalyticsTableType;
 import org.hisp.dhis.analytics.DataQueryGroups;
 import org.hisp.dhis.analytics.DataQueryParams;
+import org.hisp.dhis.analytics.OrgUnitLevelSelection;
 import org.hisp.dhis.analytics.QueryPlannerParams;
 import org.hisp.dhis.analytics.partition.PartitionManager;
 import org.hisp.dhis.analytics.table.model.Partitions;
@@ -207,6 +212,27 @@ class DefaultQueryPlannerTest extends TestBase {
         .filterNonExistingPartitions(any(Partitions.class), anyString());
 
     DataQueryGroups result = queryPlanner.planQuery(params, plannerParams);
+
+    assertThat(result.getAllQueries().size(), greaterThan(1));
+  }
+
+  @Test
+  void testPlanQuery_doesNotSplitCompleteOrgUnitLevel() {
+    List<DimensionalItemObject> level = createOrgUnitsAtLevel3(4);
+    DataQueryParams params = createOrgUnitLevelParams(level, level);
+
+    DataQueryGroups result = queryPlanner.planQuery(params, createSplitPlannerParams());
+
+    assertEquals(1, result.getAllQueries().size());
+    assertEquals(4, result.getAllQueries().get(0).getOrganisationUnits().size());
+  }
+
+  @Test
+  void testPlanQuery_splitsPartOfOrgUnitLevel() {
+    List<DimensionalItemObject> level = createOrgUnitsAtLevel3(5);
+    DataQueryParams params = createOrgUnitLevelParams(level, level.subList(0, 4));
+
+    DataQueryGroups result = queryPlanner.planQuery(params, createSplitPlannerParams());
 
     assertThat(result.getAllQueries().size(), greaterThan(1));
   }
@@ -595,6 +621,45 @@ class DefaultQueryPlannerTest extends TestBase {
                 new BaseDimensionalObject(PERIOD_DIM_ID, DimensionType.PERIOD, List.of(periodA)),
                 new BaseDimensionalObject(
                     ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, List.of(orgUnitA))))
+        .build();
+  }
+
+  private List<DimensionalItemObject> createOrgUnitsAtLevel3(int count) {
+    return IntStream.range(0, count)
+        .mapToObj(
+            i ->
+                (DimensionalItemObject)
+                    createOrganisationUnit((char) ('K' + i), "OU_" + i, "UID_L3_" + i, 3))
+        .toList();
+  }
+
+  /**
+   * Creates params with the given org units as dimension, selected by level 3 below org unit A.
+   *
+   * @param level all org units at level 3 below org unit A.
+   * @param items the org units of the query.
+   */
+  private DataQueryParams createOrgUnitLevelParams(
+      List<DimensionalItemObject> level, List<DimensionalItemObject> items) {
+    Set<String> levelUids =
+        level.stream().map(DimensionalItemObject::getUid).collect(Collectors.toSet());
+
+    return DataQueryParams.newBuilder()
+        .withDimensions(
+            List.of(
+                new BaseDimensionalObject(
+                    DATA_X_DIM_ID, DimensionType.DATA_X, List.of(dataElementA)),
+                new BaseDimensionalObject(PERIOD_DIM_ID, DimensionType.PERIOD, List.of(periodA)),
+                new BaseDimensionalObject(ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, items)))
+        .withOrgUnitLevelSelection(
+            new OrgUnitLevelSelection(List.of((OrganisationUnit) orgUnitA), Map.of(3, levelUids)))
+        .build();
+  }
+
+  private QueryPlannerParams createSplitPlannerParams() {
+    return QueryPlannerParams.newBuilder()
+        .withTableType(AnalyticsTableType.DATA_VALUE)
+        .withOptimalQueries(4)
         .build();
   }
 
