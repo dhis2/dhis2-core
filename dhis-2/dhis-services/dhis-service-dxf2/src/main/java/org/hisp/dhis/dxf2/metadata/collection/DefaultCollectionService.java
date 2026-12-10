@@ -30,6 +30,7 @@
 package org.hisp.dhis.dxf2.metadata.collection;
 
 import static java.util.stream.Collectors.toList;
+import static java.util.stream.Collectors.toUnmodifiableSet;
 import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.validateAndThrowErrors;
 
 import jakarta.persistence.EntityManager;
@@ -43,6 +44,7 @@ import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.IdentifiableObjects;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.feedback.ConflictException;
 import org.hisp.dhis.feedback.ErrorCode;
@@ -376,12 +378,9 @@ public class DefaultCollectionService implements CollectionService {
       // The users of an organisation unit are the other side of their data capture organisation
       // units
       List<String> uids = Stream.concat(additions.stream(), deletions.stream()).distinct().toList();
+      List<User> users = manager.getByUid(User.class, uids);
       userService.checkCanChangeOrgUnitUsers(
-          orgUnit,
-          manager.getByUid(User.class, uids),
-          Set.copyOf(additions),
-          Set.copyOf(deletions),
-          currentUser);
+          orgUnit, users, uidsAmong(users, additions), uidsAmong(users, deletions), currentUser);
     } else if (User.class == itemType && object instanceof UserRole) {
       validateUserRoleUsersChanges(object, additions, deletions, currentUser);
     }
@@ -444,6 +443,15 @@ public class DefaultCollectionService implements CollectionService {
         .filter(scope -> scope.getValue().equals(property.getCollectionName()))
         .findFirst()
         .orElse(null);
+  }
+
+  /** The UIDs of the given users whose UID is one of the given UIDs. */
+  private static Set<UID> uidsAmong(List<User> users, Collection<String> uids) {
+    Set<String> wanted = Set.copyOf(uids);
+    return users.stream()
+        .filter(user -> wanted.contains(user.getUid()))
+        .map(User::getUID)
+        .collect(toUnmodifiableSet());
   }
 
   private Collection<String> getItemCodes(Collection<? extends IdentifiableObject> objects) {

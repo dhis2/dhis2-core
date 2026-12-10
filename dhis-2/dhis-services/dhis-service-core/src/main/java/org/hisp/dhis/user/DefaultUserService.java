@@ -1392,8 +1392,8 @@ public class DefaultUserService implements UserService {
   public void checkCanChangeOrgUnitUsers(
       @Nonnull OrganisationUnit orgUnit,
       @Nonnull Collection<User> users,
-      @Nonnull Set<String> addedTo,
-      @Nonnull Set<String> removedFrom,
+      @Nonnull Set<UID> addedTo,
+      @Nonnull Set<UID> removedFrom,
       @Nonnull UserDetails currentUser)
       throws ForbiddenException {
     if (currentUser.isSuper()) {
@@ -1408,11 +1408,12 @@ public class DefaultUserService implements UserService {
     OrgUnitLoader orgUnits = preloadOrgUnits(users, unit);
     for (User user : users) {
       checkCanChangeUser(user, currentUser);
+      UID uid = user.getUID();
       checkOrgUnitChange(
           user,
           ORG_UNITS,
-          addedTo.contains(user.getUid()) ? unit : List.of(),
-          removedFrom.contains(user.getUid()) ? unit : List.of(),
+          addedTo.contains(uid) ? unit : List.of(),
+          removedFrom.contains(uid) ? unit : List.of(),
           currentUser,
           orgUnits);
     }

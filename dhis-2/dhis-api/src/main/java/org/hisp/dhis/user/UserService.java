@@ -598,8 +598,8 @@ public interface UserService {
   void checkCanChangeOrgUnitUsers(
       @Nonnull OrganisationUnit orgUnit,
       @Nonnull Collection<User> users,
-      @Nonnull Set<String> addedTo,
-      @Nonnull Set<String> removedFrom,
+      @Nonnull Set<UID> addedTo,
+      @Nonnull Set<UID> removedFrom,
       @Nonnull UserDetails currentUser)
       throws ForbiddenException;
 

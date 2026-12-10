@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.webapi.controller;
 
+import static org.hisp.dhis.http.HttpAssertions.assertStatus;
 import static org.hisp.dhis.test.config.QueryCountDataSourceProxy.countCapturedSqlMatching;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -145,10 +146,9 @@ class UserOrgUnitUsersQueryCountControllerTest extends H2ControllerIntegrationTe
 
     QueryCountDataSourceProxy.clearCapturedSql();
     QueryCountHolder.clear();
-    assertEquals(
+    assertStatus(
         HttpStatus.OK,
-        POST("/organisationUnits/" + bo.getUid() + "/users", "{'additions':[" + additions + "]}")
-            .status());
+        POST("/organisationUnits/" + bo.getUid() + "/users", "{'additions':[" + additions + "]}"));
     dbmsManager.flushSession();
     Counts counts =
         new Counts(
