@@ -46,6 +46,7 @@ import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.DataDimensionType;
+import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.dataelement.DataElement;
@@ -75,6 +76,7 @@ import org.hisp.dhis.user.sharing.Sharing;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -96,6 +98,7 @@ class DataExportAocAccessTest extends PostgresIntegrationTestBase {
   @Autowired private DataExportPipeline dataExportPipeline;
   @Autowired private DataExportStore dataExportStore;
   @Autowired private TransactionTemplate transactionTemplate;
+  @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private ObjectMapper jsonMapper;
 
   private CategoryOption coOpen;
@@ -200,6 +203,32 @@ class DataExportAocAccessTest extends PostgresIntegrationTestBase {
     save(coClosed);
     injectSecurityContextUser(user);
     assertEquals(Set.of("1", "2"), exportedValues(null));
+  }
+
+  // sharing as a migration or SQL may leave it: no users or userGroups map
+
+  @Test
+  void nonSuperuser_restrictedOptionWithoutUserMap_excluded() throws Exception {
+    setSharing("categoryoption", coClosed, NO_ACCESS_NO_USER_MAP);
+    injectSecurityContextUser(user);
+    assertEquals(Set.of("1"), exportedValues(null));
+  }
+
+  @Test
+  void nonSuperuser_explicitRestrictedAocWithoutUserMap_E2011() {
+    setSharing("categoryoption", coClosed, NO_ACCESS_NO_USER_MAP);
+    injectSecurityContextUser(user);
+    ConflictException ex =
+        assertThrows(ConflictException.class, () -> exportedValues(aocClosed.getUid()));
+    assertEquals(ErrorCode.E2011, ex.getCode());
+  }
+
+  @Test
+  void nonSuperuser_dataSetWithoutUserMap_E2010() {
+    setSharing("dataset", ds, NO_ACCESS_NO_USER_MAP);
+    injectSecurityContextUser(user);
+    ConflictException ex = assertThrows(ConflictException.class, () -> exportedValues(null));
+    assertEquals(ErrorCode.E2010, ex.getCode());
   }
 
   @Test
@@ -361,6 +390,17 @@ class DataExportAocAccessTest extends PostgresIntegrationTestBase {
     List<DataExportValue> values =
         transactionTemplate.execute(status -> dataExportStore.exportValues(params).toList());
     assertEquals(List.of(), values);
+  }
+
+  private static final String NO_ACCESS_NO_USER_MAP =
+      "{\"owner\": \"ownerOther1\", \"public\": \"--------\"}";
+
+  /** Stores the sharing JSON as is, as a migration or SQL may have left it. */
+  private void setSharing(String table, IdentifiableObject object, String sharing) {
+    jdbcTemplate.update(
+        "update " + table + " set sharing = cast(? as jsonb) where uid = ?",
+        sharing,
+        object.getUid());
   }
 
   private User superuser(String uniqueCharacter) {

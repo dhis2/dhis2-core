@@ -97,12 +97,12 @@
     <reactor.bom.version>2025.0.7</reactor.bom.version>
 
     <!-- DHIS2 Rule Engine -->
-    <dhis2-rule-engine.version>3.9.0</dhis2-rule-engine.version>
+    <dhis2-rule-engine.version>3.9.1</dhis2-rule-engine.version>
 
     <!-- HISP Quick and Staxwax -->
     <dhis-hisp-quick.version>1.4.6</dhis-hisp-quick.version>
     <dhis-hisp-staxwax.version>2.0.0</dhis-hisp-staxwax.version>
-    <dhis-json-tree.version>1.14.0</dhis-json-tree.version>
+    <dhis-json-tree.version>1.15.0</dhis-json-tree.version>
 
     <!-- Security -->
     <spring-security.version>7.1.1</spring-security.version>
@@ -251,6 +251,7 @@
     <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
     <maven-dependency-plugin.version>3.11.0</maven-dependency-plugin.version>
     <restrict-imports-enforcer.version>3.0.2</restrict-imports-enforcer.version>
+    <cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
     <versions-maven-plugin.version>2.23.0</versions-maven-plugin.version>
     <dependency-check-maven.version>13.0.0</dependency-check-maven.version>
     <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
@@ -1867,6 +1868,7 @@
         <plugin>
           <groupId>org.cyclonedx</groupId>
           <artifactId>cyclonedx-maven-plugin</artifactId>
+          <version>${cyclonedx-maven-plugin.version}</version>
           <configuration>
             <projectType>library</projectType>
             <schemaVersion>1.6</schemaVersion>

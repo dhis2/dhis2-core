@@ -34,7 +34,7 @@ import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toMap;
 import static org.hisp.dhis.commons.util.TextUtils.replace;
-import static org.hisp.dhis.query.JpaQueryUtils.generateSQlQueryForSharingCheck;
+import static org.hisp.dhis.query.JpaQueryUtils.generateNullSafeSQlQueryForSharingCheck;
 import static org.hisp.dhis.security.acl.AclService.LIKE_READ_DATA;
 import static org.hisp.dhis.security.acl.AclService.LIKE_WRITE_DATA;
 import static org.hisp.dhis.security.acl.HibernateAccessControlStore.createDataReadCheck;
@@ -634,7 +634,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   public boolean getDataSetCanDataWrite(UID dataSet) {
     UserDetails user = getCurrentUserDetails();
     if (user.isSuper()) return true;
-    String accessSql = generateSQlQueryForSharingCheck("ds.sharing", user, LIKE_WRITE_DATA);
+    String accessSql = generateNullSafeSQlQueryForSharingCheck("ds.sharing", user, LIKE_WRITE_DATA);
     @Language("SQL")
     String sql =
         """
@@ -710,7 +710,7 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
     String accessSql =
         read
             ? createDataReadCheck("co.sharing", user)
-            : generateSQlQueryForSharingCheck("co.sharing", user, accessPattern);
+            : generateNullSafeSQlQueryForSharingCheck("co.sharing", user, accessPattern);
     String notDefault = read ? "\n      AND coc.name <> 'default'" : "";
     @Language("SQL")
     String sql =

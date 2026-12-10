@@ -50,6 +50,10 @@ public enum ErrorCode {
   E1005("API query object not found"),
   E1006("API request not permitted for the current user"),
   E1007("Feature is disabled by configuration, requires `{0} = on` in dhis.conf"),
+  E1008(
+      "Request rejected: this endpoint changes server state and does not accept GET requests from"
+          + " cross-origin navigations or resource loads. Send the request from the same origin,"
+          + " or use POST where the endpoint supports it."),
 
   /* Basic metadata */
   E1100("Data element not found or not accessible: `{0}`"),
@@ -770,7 +774,7 @@ public enum ErrorCode {
   E8122("Value #${index:{0}} value `${value:{1}}` is no valid ${type:{2}}: ${reason:{3}}"),
   E8123(
       "Value #${index:{0}} value `${value:{1}}` is no valid option for data element `${element:{2}}`"),
-  E8124("Value #${index:{0}} comment is restricted to options and does not allow ${comment:{1}}`"),
+  E8124("Value #${index:{0}} comment is restricted to options and does not allow `${comment:{1}}`"),
   E8125("Value #${index:{0}} comment too long (max ${max:{1}} characters)`"),
   E8126("Value #${index:{0}} category combo not found: `${combo:{1}}`"),
   E8127(

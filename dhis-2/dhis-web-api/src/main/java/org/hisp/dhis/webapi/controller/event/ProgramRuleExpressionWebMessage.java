@@ -72,10 +72,9 @@ public class ProgramRuleExpressionWebMessage extends DescriptiveWebMessage {
   /**
    * @param result the rule engine validation result
    * @param i18n used to translate the message
-   * @param invalidStatus HTTP status to use when the expression is not valid
    */
   public static ProgramRuleExpressionWebMessage of(
-      @Nonnull RuleValidationResult result, @Nonnull I18n i18n, @Nonnull HttpStatus invalidStatus) {
+      @Nonnull RuleValidationResult result, @Nonnull I18n i18n) {
     if (result.getValid()) {
       ProgramRuleExpressionWebMessage message =
           new ProgramRuleExpressionWebMessage(Status.OK, HttpStatus.OK);
@@ -85,7 +84,7 @@ public class ProgramRuleExpressionWebMessage extends DescriptiveWebMessage {
     }
 
     ProgramRuleExpressionWebMessage message =
-        new ProgramRuleExpressionWebMessage(Status.ERROR, invalidStatus);
+        new ProgramRuleExpressionWebMessage(Status.ERROR, HttpStatus.OK);
     message.setDescription(result.getErrorMessage());
     message.setMessage(i18n.getString(ProgramIndicator.EXPRESSION_NOT_VALID));
     message.errors = toIssues(result.getErrors());
