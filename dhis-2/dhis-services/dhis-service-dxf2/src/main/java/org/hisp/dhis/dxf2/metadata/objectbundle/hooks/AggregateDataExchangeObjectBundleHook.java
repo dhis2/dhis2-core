@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -33,6 +33,7 @@ import static org.apache.commons.lang3.StringUtils.isEmpty;
 import static org.hisp.dhis.common.collection.CollectionUtils.isEmpty;
 import static org.hisp.dhis.config.HibernateEncryptionConfig.AES_128_STRING_ENCRYPTOR;
 
+import java.util.Objects;
 import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -68,7 +69,7 @@ public class AggregateDataExchangeObjectBundleHook
   public void validate(
       AggregateDataExchange exchange, ObjectBundle bundle, Consumer<ErrorReport> addReports) {
     validateSource(exchange, addReports);
-    validateTarget(exchange, addReports);
+    validateTarget(exchange, bundle, addReports);
   }
 
   @Override
@@ -82,6 +83,7 @@ public class AggregateDataExchangeObjectBundleHook
       AggregateDataExchange persistedExchange,
       ObjectBundle bundle) {
     encryptApiSecrets(exchange);
+    keepPersistedApiSecrets(exchange.getTarget().getApi(), getApi(persistedExchange));
   }
 
   /**
@@ -152,9 +154,11 @@ public class AggregateDataExchangeObjectBundleHook
    * Validates the data exchange target.
    *
    * @param exchange the {@link AggregateDataExchange}.
+   * @param bundle the {@link ObjectBundle}.
    * @param addReports the list of {@link ErrorReport}.
    */
-  private void validateTarget(AggregateDataExchange exchange, Consumer<ErrorReport> addReports) {
+  private void validateTarget(
+      AggregateDataExchange exchange, ObjectBundle bundle, Consumer<ErrorReport> addReports) {
     if (exchange.getTarget().getType() == null) {
       addReports.accept(
           new ErrorReport(AggregateDataExchange.class, ErrorCode.E4000, "target.type"));
@@ -172,9 +176,64 @@ public class AggregateDataExchangeObjectBundleHook
           new ErrorReport(AggregateDataExchange.class, ErrorCode.E4000, "target.api.url"));
     }
 
-    if (exchange.getId() == 0 && api != null && !(api.isAccessTokenAuth() || api.isBasicAuth())) {
+    if (api != null
+        && !hasApiSecret(api)
+        && !canKeepApiSecret(api, getApi(getPersisted(exchange, bundle)))) {
       addReports.accept(new ErrorReport(AggregateDataExchange.class, ErrorCode.E6305));
     }
+  }
+
+  /**
+   * Copies the persisted target API secrets to the given target API, if the given API has no secret
+   * and the persisted secret can be kept, see {@link #canKeepApiSecret(Api, Api)}. The API never
+   * returns the secrets, so an update from a client which read the exchange through the API does
+   * not include them. The persisted secrets are already encrypted.
+   *
+   * @param api the target {@link Api} of the update, may be null.
+   * @param persistedApi the persisted target {@link Api}, may be null.
+   */
+  private void keepPersistedApiSecrets(Api api, Api persistedApi) {
+    if (api == null || hasApiSecret(api) || !canKeepApiSecret(api, persistedApi)) {
+      return;
+    }
+
+    if (persistedApi.isAccessTokenAuth()) {
+      api.setAccessToken(persistedApi.getAccessToken());
+    } else {
+      api.setPassword(persistedApi.getPassword());
+    }
+  }
+
+  /**
+   * Indicates whether the persisted target API secret can be kept for the given target API. This is
+   * the case when the URL is unchanged, and for basic authentication, the username is also
+   * unchanged. A changed URL requires the secret again, as the secret would otherwise be sent to
+   * another server.
+   *
+   * @param api the target {@link Api} of the update.
+   * @param persistedApi the persisted target {@link Api}, may be null.
+   * @return true if the persisted secret can be kept.
+   */
+  private boolean canKeepApiSecret(Api api, Api persistedApi) {
+    if (persistedApi == null || !Objects.equals(api.getUrl(), persistedApi.getUrl())) {
+      return false;
+    }
+
+    return persistedApi.isAccessTokenAuth()
+        || (persistedApi.isBasicAuth()
+            && Objects.equals(api.getUsername(), persistedApi.getUsername()));
+  }
+
+  private boolean hasApiSecret(Api api) {
+    return api.isAccessTokenAuth() || api.isBasicAuth();
+  }
+
+  private AggregateDataExchange getPersisted(AggregateDataExchange exchange, ObjectBundle bundle) {
+    return bundle.getPreheat().get(bundle.getPreheatIdentifier(), exchange);
+  }
+
+  private Api getApi(AggregateDataExchange exchange) {
+    return exchange != null && exchange.getTarget() != null ? exchange.getTarget().getApi() : null;
   }
 
   /**
