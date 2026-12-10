@@ -22,21 +22,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # CAPTURE_SQL_STATS: per query statistics to evaluate, see
+          # dhis-2/dhis-test-performance/README.md.
           - name: tracker-smoke
             env: |
               DHIS2_IMAGE=dhis2/core-dev:latest
               SIMULATION_CLASS=org.hisp.dhis.test.tracker.TrackerTest
+              CAPTURE_SQL_STATS=on
               MVN_ARGS=-Dprofile=smoke
             slack_webhook_secret: SLACK_WEBHOOK_TRACKER_BACKEND
           - name: tracker-load
             env: |
               DHIS2_IMAGE=dhis2/core-dev:latest
               SIMULATION_CLASS=org.hisp.dhis.test.tracker.TrackerTest
+              CAPTURE_SQL_STATS=on
               MVN_ARGS=-Dprofile=load
             slack_webhook_secret: SLACK_WEBHOOK_TRACKER_BACKEND
           # ancShare is the share of the users on ANC, the others on EIR. Smoke runs one program per
-          # run: EIR (0), then ANC (1). CAPTURE_SQL_STATS: per query statistics to evaluate, see
-          # dhis-2/dhis-test-performance/README.md.
+          # run: EIR (0), then ANC (1).
           - name: perfland-mnch-smoke-eir
             env: |
               DHIS2_IMAGE=dhis2/core-dev:latest
