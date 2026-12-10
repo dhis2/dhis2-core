@@ -52,8 +52,8 @@ public record DataEntryValue(
     // names are chosen to be aligned with web API input
     @Nonnull UID dataElement,
     @Nonnull UID orgUnit,
-    @CheckForNull UID categoryOptionCombo,
-    @CheckForNull UID attributeOptionCombo,
+    @Nonnull UID categoryOptionCombo,
+    @Nonnull UID attributeOptionCombo,
     @Nonnull Period period,
     String value,
     String comment,
@@ -65,6 +65,8 @@ public record DataEntryValue(
     requireNonNull(dataElement);
     requireNonNull(orgUnit);
     requireNonNull(period);
+    requireNonNull(categoryOptionCombo);
+    requireNonNull(attributeOptionCombo);
   }
 
   public DataEntryValue toDeleted() {
