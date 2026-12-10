@@ -49,6 +49,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.hisp.dhis.attribute.AttributeService;
 import org.hisp.dhis.cache.CacheProvider;
 import org.hisp.dhis.common.UID;
@@ -67,8 +68,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.session.SessionRegistryImpl;
@@ -197,6 +200,9 @@ class UserAuthorizationLookupTest {
       orgUnit("OrgUnitBadj", "/OrgUnitRoot/OrgUnitBo01/OrgUnitBadj");
 
   private static final OrganisationUnit KENEMA = orgUnit("OrgUnitKene", "/OrgUnitRoot/OrgUnitKene");
+
+  private static final Map<String, OrganisationUnit> UNITS =
+      Map.of("OrgUnitRoot", ROOT, "OrgUnitBo01", BO, "OrgUnitBadj", BADJIA, "OrgUnitKene", KENEMA);
 
   /** A scope of the user inside the same scope of the admin but outside its capture is fine. */
   @ParameterizedTest
@@ -384,11 +390,12 @@ class UserAuthorizationLookupTest {
 
   /**
    * A stored user without data capture units is bounded by its data view and search units instead:
-   * as on delete, they must lie within the admin's capture, also when the update adds nothing.
+   * as on delete, they must lie within the admin's capture, also when the update adds nothing. The
+   * admin's data view and search are the root, so only the capture bound applies.
    */
   @Test
   void updateOfUserWithoutCaptureChecksStoredViewAndSearchAgainstAdminCapture() {
-    givenAdminCapture(Set.of(BO));
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(ROOT));
     User stored = user(Set.of(), Set.of(KENEMA), Set.of(KENEMA));
     User updated = user(Set.of(), Set.of(KENEMA), Set.of(KENEMA));
 
@@ -431,57 +438,40 @@ class UserAuthorizationLookupTest {
   }
 
   /** The account changes check a user without capture units as an update does. */
-  @Test
-  void storedUserWithoutCaptureIsCheckedByViewAndSearchForAccountChanges() {
-    when(currentUser.getUserOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
-    when(currentUser.getUserDataOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
-    when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
-    when(organisationUnitService.getOrganisationUnitsByUid(any()))
-        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "OrgUnitKene, none, true",
+        "none, OrgUnitKene, true",
+        "OrgUnitBadj, OrgUnitKene, true",
+        "OrgUnitBadj, OrgUnitBo01, false"
+      })
+  void storedUserWithoutCaptureIsCheckedByViewAndSearchForAccountChanges(
+      String view, String search, boolean refused) {
+    givenAdminScopes(Set.of(BO), Set.of(), Set.of(), null);
 
-    for (User outside :
-        List.of(
-            user(Set.of(), Set.of(KENEMA), Set.of()),
-            user(Set.of(), Set.of(), Set.of(KENEMA)),
-            user(Set.of(), Set.of(BADJIA), Set.of(KENEMA)))) {
-      ForbiddenException ex =
-          assertThrows(
-              ForbiddenException.class,
-              () -> userService.checkUserInOrgUnitScopes(outside, currentUser));
-      assertEquals(ErrorCode.E7617, ex.getCode());
-    }
-    assertDoesNotThrow(
-        () ->
-            userService.checkUserInOrgUnitScopes(
-                user(Set.of(), Set.of(BADJIA), Set.of(BO)), currentUser));
+    assertAccountChange(user(Set.of(), unitsOf(view), unitsOf(search)), refused, ErrorCode.E7617);
   }
 
   /**
    * A user with capture units inside has its stored view and search units checked against the same
    * scope of the admin for account changes.
    */
-  @Test
-  void storedUserViewAndSearchAreCheckedPerScopeForAccountChanges() {
-    when(currentUser.getUserOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
-    when(currentUser.getUserDataOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
-    when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
-    when(organisationUnitService.getOrganisationUnitsByUid(any()))
-        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "OrgUnitKene, none, true",
+        "none, OrgUnitKene, true",
+        "OrgUnitBadj, OrgUnitBo01, false"
+      })
+  void storedUserViewAndSearchAreCheckedPerScopeForAccountChanges(
+      String view, String search, boolean refused) {
+    givenAdminScopes(Set.of(BO), Set.of(), Set.of(), null);
 
-    for (User outside :
-        List.of(
-            user(Set.of(BADJIA), Set.of(KENEMA), Set.of()),
-            user(Set.of(BADJIA), Set.of(), Set.of(KENEMA)))) {
-      ForbiddenException ex =
-          assertThrows(
-              ForbiddenException.class,
-              () -> userService.checkUserInOrgUnitScopes(outside, currentUser));
-      assertEquals(ErrorCode.E7617, ex.getCode());
-    }
-    assertDoesNotThrow(
-        () ->
-            userService.checkUserInOrgUnitScopes(
-                user(Set.of(BADJIA), Set.of(BADJIA), Set.of(BO)), currentUser));
+    assertAccountChange(
+        user(Set.of(BADJIA), unitsOf(view), unitsOf(search)), refused, ErrorCode.E7617);
   }
 
   /**
@@ -692,6 +682,55 @@ class UserAuthorizationLookupTest {
             ErrorCode.E4008));
   }
 
+  /**
+   * An update that touches neither level nor view checks the stored level when the data view units
+   * it keeps reach outside the admin's capture: the level is all that bounds the user's analytics
+   * there. Admin capture bo and data view root, with or without max level 2.
+   */
+  @ParameterizedTest
+  @MethodSource("storedLevelCases")
+  void updateNotTouchingTheLevelChecksItWhenKeptViewReachesOutsideAdminCapture(
+      Integer adminLevel, String view, Integer level, boolean rejected) {
+    givenAdmin(Set.of(BO), Set.of(ROOT), Set.of(), adminLevel);
+    User stored = user(Set.of(BADJIA), unitsOf(view), Set.of());
+    stored.setDataViewMaxOrganisationUnitLevel(level);
+    User updated = user(Set.of(BADJIA), unitsOf(view), Set.of());
+    updated.setDataViewMaxOrganisationUnitLevel(level);
+
+    assertEquals(
+        rejected
+            ? List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel")
+            : List.of(),
+        errors(validateUpdate(updated, stored), ErrorCode.E4008));
+  }
+
+  /** The account changes check the stored level as an update that does not touch it does. */
+  @ParameterizedTest
+  @MethodSource("storedLevelCases")
+  void accountChangesCheckTheStoredLevelWhenViewReachesOutsideAdminCapture(
+      Integer adminLevel, String view, Integer level, boolean refused) {
+    givenAdminScopes(Set.of(BO), Set.of(ROOT), Set.of(), adminLevel);
+    User stored = user(Set.of(BADJIA), unitsOf(view), Set.of());
+    stored.setDataViewMaxOrganisationUnitLevel(level);
+
+    assertAccountChange(stored, refused, ErrorCode.E4008);
+  }
+
+  static Stream<Arguments> storedLevelCases() {
+    return Stream.of(
+        Arguments.of(2, "OrgUnitRoot", null, true),
+        Arguments.of(2, "OrgUnitRoot", 5, true),
+        Arguments.of(2, "OrgUnitRoot", 3, true),
+        Arguments.of(2, "OrgUnitRoot", 2, false),
+        Arguments.of(2, "OrgUnitRoot", 1, false),
+        Arguments.of(2, "OrgUnitKene", null, true),
+        Arguments.of(2, "OrgUnitBadj", null, false),
+        Arguments.of(2, "OrgUnitBadj", 5, false),
+        Arguments.of(2, null, null, false),
+        Arguments.of(null, "OrgUnitRoot", null, false),
+        Arguments.of(null, "OrgUnitRoot", 5, false));
+  }
+
   /** The stored user of the given change of the view through the capture units. */
   private static User levelTarget(String change) {
     return switch (change) {
@@ -815,17 +854,48 @@ class UserAuthorizationLookupTest {
       Set<OrganisationUnit> dataView,
       Set<OrganisationUnit> search,
       Integer maxLevel) {
+    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
+    givenAdminScopes(capture, dataView, search, maxLevel);
+  }
+
+  /** The scopes and level of the admin, without the settings a save reads. */
+  private void givenAdminScopes(
+      Set<OrganisationUnit> capture,
+      Set<OrganisationUnit> dataView,
+      Set<OrganisationUnit> search,
+      Integer maxLevel) {
     Set<String> searchWithFallback = uids(search.isEmpty() ? capture : search);
     Set<String> effectiveSearch = new HashSet<>(uids(capture));
     effectiveSearch.addAll(searchWithFallback);
-    when(settingsProvider.getCurrentSettings()).thenReturn(settings);
     when(currentUser.getUserOrgUnitIds()).thenReturn(uids(capture));
     when(currentUser.getUserDataOrgUnitIds())
         .thenReturn(uids(dataView.isEmpty() ? capture : dataView));
     when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(effectiveSearch);
     when(currentUser.getDataViewMaxOrganisationUnitLevel()).thenReturn(maxLevel);
     when(organisationUnitService.getOrganisationUnitsByUid(any()))
-        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
+        .thenAnswer(
+            call -> {
+              Collection<String> requested = call.getArgument(0);
+              return UNITS.values().stream().filter(u -> requested.contains(u.getUid())).toList();
+            });
+  }
+
+  /** Asserts that an account change of the stored user is refused with the code, or passes. */
+  private void assertAccountChange(User stored, boolean refused, ErrorCode code) {
+    if (refused) {
+      ForbiddenException ex =
+          assertThrows(
+              ForbiddenException.class,
+              () -> userService.checkUserInOrgUnitScopes(stored, currentUser));
+      assertEquals(code, ex.getCode());
+    } else {
+      assertDoesNotThrow(() -> userService.checkUserInOrgUnitScopes(stored, currentUser));
+    }
+  }
+
+  /** The organisation unit of the given UID, none for null. */
+  private static Set<OrganisationUnit> unitsOf(String uid) {
+    return uid == null ? Set.of() : Set.of(UNITS.get(uid));
   }
 
   private List<ErrorReport> validate(User user) {

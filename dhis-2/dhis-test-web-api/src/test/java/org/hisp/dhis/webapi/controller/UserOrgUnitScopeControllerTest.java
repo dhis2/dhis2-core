@@ -38,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -612,6 +614,41 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
             ErrorCode.E7617));
   }
 
+  /**
+   * The data capture bound alone refuses a user without capture units: its data view and search
+   * unit kenema lies inside the manager's data view and search country, but outside its capture bo.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"put-unchanged", "put-password", "patch-password", "patch-rename"})
+  void updateOfUserWithoutCaptureInsideManagerViewAndSearchButOutsideItsCaptureIsRefused(
+      String edit) {
+    User target = existingUser("target", Set.of(), Set.of(kenema), Set.of(kenema));
+    switchToManager(Set.of(bo), Set.of(country), Set.of(country));
+
+    assertEquals(
+        List.of(
+            "dataViewOrganisationUnits:" + kenema.getUid(),
+            "teiSearchOrganisationUnits:" + kenema.getUid()),
+        errors(
+            update(edit, target, userJson("target", List.of(), List.of(kenema), List.of(kenema))),
+            HttpStatus.CONFLICT,
+            ErrorCode.E7617));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {ENABLED, DISABLED, EXPIRED, UNEXPIRED, RESET, TWO_FA_DISABLED})
+  void accountEndpointOnUserWithoutCaptureInsideManagerViewAndSearchButOutsideItsCaptureIsRefused(
+      String endpoint) {
+    User target = accountTarget(Set.of(), Set.of(kenema), Set.of(kenema));
+    switchToManager(Set.of(bo), Set.of(country), Set.of(country));
+
+    HttpResponse response = POST("/users/" + target.getUid() + "/" + endpoint);
+
+    assertEquals(
+        HttpStatus.FORBIDDEN, response.status(), () -> response.contentUnchecked().toString());
+    assertEquals(ErrorCode.E7617, response.error(HttpStatus.FORBIDDEN).getErrorCode());
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {ENABLED, DISABLED, EXPIRED, UNEXPIRED, RESET, TWO_FA_DISABLED})
   void accountEndpointOnUserWithoutCaptureWithViewInsideManagerCaptureButOutsideItsViewIsRefused(
@@ -985,13 +1022,17 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
     }
   }
 
-  /** An update that does not touch the level passes, also with a deeper or no stored level. */
+  /**
+   * An update that does not touch the level of a user whose data view units lie inside the
+   * manager's capture passes, also with a deeper or no stored level: existing users are not
+   * migrated.
+   */
   @ParameterizedTest
   @CsvSource(
       nullValues = "none",
       value = {"none", "5"})
-  void updateNotTouchingLevelIsAccepted(Integer storedLevel) {
-    User target = existingUser("target", Set.of(badjia), Set.of(country), Set.of(), storedLevel);
+  void updateNotTouchingLevelIsAcceptedWhenKeptViewIsInsideManagerCapture(Integer storedLevel) {
+    User target = existingUser("target", Set.of(badjia), Set.of(badjia), Set.of(), storedLevel);
     switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
 
     assertStatus(
@@ -999,6 +1040,108 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
         PATCH(
             "/users/" + target.getUid(),
             "[{'op':'replace','path':'/firstName','value':'Renamed'}]"));
+  }
+
+  /**
+   * A manager with capture bo, data view country and a max level changes a stored user with capture
+   * badjia only when the user's level bounds what the user views outside the manager's capture:
+   * data view country needs a level that is set and not deeper than the manager's, also when the
+   * update does not touch the level, and on the account endpoints. Data view badjia, or a manager
+   * without a max level, does not check the level.
+   */
+  @ParameterizedTest(name = "{0} view={1} storedLevel={2} managerLevel={3}")
+  @MethodSource("storedLevelCases")
+  void storedLevelIsCheckedWhenKeptViewReachesOutsideManagerCapture(
+      String action, String view, Integer storedLevel, Integer managerLevel) {
+    OrganisationUnit viewUnit = "country".equals(view) ? country : badjia;
+    User target =
+        accountTarget(
+            existingUser("target", Set.of(badjia), Set.of(viewUnit), Set.of(), storedLevel));
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), managerLevel);
+    boolean refused =
+        managerLevel != null
+            && viewUnit == country
+            && (storedLevel == null || storedLevel > managerLevel);
+    boolean update = action.startsWith("put-") || action.startsWith("patch-");
+
+    HttpResponse response =
+        update
+            ? update(
+                action,
+                target,
+                withLevel(
+                    userJson("target", List.of(badjia), List.of(viewUnit), List.of()), storedLevel))
+            : POST("/users/" + target.getUid() + "/" + action);
+
+    if (!refused) {
+      assertEquals(
+          HttpStatus.Series.SUCCESSFUL,
+          response.series(),
+          () -> response.contentUnchecked().toString());
+    } else if (update) {
+      assertEquals(
+          List.of("dataViewMaxOrganisationUnitLevel:dataViewMaxOrganisationUnitLevel"),
+          errors(response, HttpStatus.CONFLICT, ErrorCode.E4008));
+    } else {
+      assertEquals(
+          HttpStatus.FORBIDDEN, response.status(), () -> response.contentUnchecked().toString());
+      assertEquals(ErrorCode.E4008, response.error(HttpStatus.FORBIDDEN).getErrorCode());
+      switchToAdminUser();
+      User stored = userService.getUser(target.getUid());
+      assertFalse(stored.isDisabled());
+      assertNull(stored.getAccountExpiry());
+      assertNotNull(stored.getSecret());
+    }
+  }
+
+  static Stream<Arguments> storedLevelCases() {
+    List<Arguments> cases = new ArrayList<>();
+    for (String action :
+        List.of(
+            "put-unchanged",
+            "put-password",
+            "patch-rename",
+            ENABLED,
+            DISABLED,
+            EXPIRED,
+            UNEXPIRED,
+            RESET,
+            TWO_FA_DISABLED)) {
+      for (String view : List.of("country", "badjia")) {
+        for (Integer storedLevel : Arrays.asList(null, 5, 2, 1)) {
+          for (Integer managerLevel : Arrays.asList(2, null)) {
+            cases.add(Arguments.of(action, view, storedLevel, managerLevel));
+          }
+        }
+      }
+    }
+    return cases.stream();
+  }
+
+  /**
+   * An update that gives a user viewing outside the manager's capture a level within the manager's,
+   * or that removes the data view units outside the manager's capture, makes the user one the
+   * manager may change, so it passes.
+   */
+  @ParameterizedTest
+  @CsvSource({"sets-level-2, OK", "sets-level-3, CONFLICT", "removes-country, OK"})
+  void updateGivingLevelOrRemovingViewOutsideManagerCapture(String change, HttpStatus expected) {
+    User target = existingUser("target", Set.of(badjia), Set.of(badjia, country), Set.of());
+    switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+    String json =
+        switch (change) {
+          case "sets-level-2" ->
+              withLevel(
+                  userJson("target", List.of(badjia), List.of(badjia, country), List.of()), 2);
+          case "sets-level-3" ->
+              withLevel(
+                  userJson("target", List.of(badjia), List.of(badjia, country), List.of()), 3);
+          default -> userJson("target", List.of(badjia), List.of(badjia), List.of());
+        };
+
+    HttpResponse response = PUT("/users/" + target.getUid(), json);
+
+    assertEquals(expected, response.status(), () -> response.contentUnchecked().toString());
   }
 
   /**

@@ -764,6 +764,7 @@ public class DefaultUserService implements UserService {
     }
     List<ErrorReport> errors = new ArrayList<>();
     checkStoredUserInOrgUnitScopes(user, orgUnitsByScope(user), currentUser, errors);
+    checkDataViewMaxOrgUnitLevel(user, user, currentUser, errors);
     throwIfAny(errors);
   }
 
@@ -947,9 +948,11 @@ public class DefaultUserService implements UserService {
    * A current user limited to a data view max organisation unit level gives a user a level that is
    * set and not deeper than its own: without one, or with a deeper one, the user could run
    * analytics deeper than the current user can. An update is checked when it changes the level or
-   * the data view of the user (see {@link #changesDataView}).
+   * the data view of the user (see {@link #changesDataView}), or when the data view organisation
+   * units it keeps reach outside the data capture scope of the current user: the level is then all
+   * that keeps the user's analytics there within the current user's.
    */
-  private static void checkDataViewMaxOrgUnitLevel(
+  private void checkDataViewMaxOrgUnitLevel(
       User user, @CheckForNull User storedUser, UserDetails currentUser, List<ErrorReport> errors) {
     Integer maxLevel = currentUser.getDataViewMaxOrganisationUnitLevel();
     if (maxLevel == null) {
@@ -958,7 +961,13 @@ public class DefaultUserService implements UserService {
     Integer level = user.getDataViewMaxOrganisationUnitLevel();
     if (storedUser != null
         && Objects.equals(level, storedUser.getDataViewMaxOrganisationUnitLevel())
-        && !changesDataView(user, storedUser)) {
+        && !changesDataView(user, storedUser)
+        && !anyOutsideCaptureScope(
+            kept(
+                nonNull(user.getDataViewOrganisationUnits()),
+                storedUser,
+                User::getDataViewOrganisationUnits),
+            currentUser)) {
       return;
     }
     if (level == null || level > maxLevel) {
@@ -968,6 +977,19 @@ public class DefaultUserService implements UserService {
                   User.class, ErrorCode.E4008, DATA_VIEW_MAX_LEVEL, minLevel, maxLevel, level)
               .setErrorProperty(DATA_VIEW_MAX_LEVEL));
     }
+  }
+
+  /**
+   * Whether one of the given organisation units lies outside the data capture scope of the current
+   * user. Unknown ones are skipped: the organisation unit scope check reports them.
+   */
+  private boolean anyOutsideCaptureScope(Set<OrganisationUnit> units, UserDetails currentUser) {
+    if (units.isEmpty()) {
+      return false;
+    }
+    Set<String> capture = currentUser.getUserOrgUnitIds();
+    return organisationUnitService.getOrganisationUnitsByUid(getUids(units)).stream()
+        .anyMatch(orgUnit -> !orgUnit.isDescendant(capture));
   }
 
   /**
@@ -1036,7 +1058,7 @@ public class DefaultUserService implements UserService {
       UserDetails currentUser,
       List<ErrorReport> errors) {
     for (OrganisationUnit orgUnit : organisationUnits) {
-      if (!bounds.stream().allMatch(bound -> orgUnit.isDescendant(bound))) {
+      if (!bounds.stream().allMatch(orgUnit::isDescendant)) {
         errors.add(orgUnitNotInScope(orgUnit, scope, currentUser));
       }
     }

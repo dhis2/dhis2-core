@@ -457,8 +457,10 @@ public interface UserService {
    * organisation units has its added data capture organisation units checked against the data view
    * scope of the current user, or all of them when the update removes the data view organisation
    * units. The data view max organisation unit level is checked when the update changes it or adds
-   * data view organisation units, and for a user left without data view organisation units when the
-   * update adds data capture organisation units or removes the data view organisation units.
+   * data view organisation units, for a user left without data view organisation units when the
+   * update adds data capture organisation units or removes the data view organisation units, and
+   * when the data view organisation units the update keeps reach outside the data capture scope of
+   * the current user.
    *
    * @param user the User with the values of the update.
    * @param storedUser the User as stored before the update.
@@ -486,11 +488,14 @@ public interface UserService {
    * current user falls back to its data capture scope when empty; its search scope is its data
    * capture plus its search organisation units. A user without data capture organisation units must
    * also have all its organisation units within the data capture scope of the current user, as on
-   * delete. A user without any organisation unit passes.
+   * delete. A user without any organisation unit passes. When the current user has a data view max
+   * organisation unit level and a data view organisation unit of the user lies outside its data
+   * capture scope, the user must have a level that is set and not deeper than the current user's.
    *
    * @param user the User as stored.
    * @param currentUser the current User.
-   * @throws ForbiddenException with E7617 for the first organisation unit outside
+   * @throws ForbiddenException with E7617 for the first organisation unit outside, or E4008 for the
+   *     level
    */
   void checkUserInOrgUnitScopes(User user, UserDetails currentUser) throws ForbiddenException;
 
