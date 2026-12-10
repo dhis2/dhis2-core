@@ -632,7 +632,7 @@ public final class AnalyticsUtils {
 
       Assert.notNull(item, "Dimensional item cannot be null");
 
-      Object value = AnalyticsUtils.getIntegerOrValue(row.get(vlInx), item);
+      Object value = AnalyticsUtils.getLongOrValue(row.get(vlInx), item);
 
       row.set(vlInx, value);
 
@@ -700,7 +700,7 @@ public final class AnalyticsUtils {
    * @param item the dimensional item object.
    * @return a {@link Long} for a double value of an integer item, else the given value.
    */
-  public static Object getIntegerOrValue(Object value, DimensionalItemObject item) {
+  public static Object getLongOrValue(Object value, DimensionalItemObject item) {
     if (value instanceof Double d && item != null && isIntegerItem(item)) {
       return d.longValue();
     }

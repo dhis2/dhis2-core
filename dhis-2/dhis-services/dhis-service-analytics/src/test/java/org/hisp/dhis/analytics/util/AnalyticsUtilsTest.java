@@ -816,7 +816,7 @@ class AnalyticsUtilsTest extends TestBase {
   }
 
   @Test
-  void testGetIntegerOrValue() {
+  void testGetLongOrValue() {
     ProgramIndicator pi = new ProgramIndicator();
     pi.setUid(CodeGenerator.generateUid());
     pi.setDimensionItemType(DimensionItemType.PROGRAM_INDICATOR);
@@ -824,9 +824,9 @@ class AnalyticsUtilsTest extends TestBase {
     DataElement de = new DataElement();
     de.setUid(CodeGenerator.generateUid());
     de.setValueType(ValueType.TEXT);
-    assertEquals(5L, AnalyticsUtils.getIntegerOrValue(5d, pi));
-    assertEquals(4000000000L, AnalyticsUtils.getIntegerOrValue(4.0E9, pi));
-    assertEquals("Male", AnalyticsUtils.getIntegerOrValue("Male", de));
+    assertEquals(5L, AnalyticsUtils.getLongOrValue(5d, pi));
+    assertEquals(4000000000L, AnalyticsUtils.getLongOrValue(4.0E9, pi));
+    assertEquals("Male", AnalyticsUtils.getLongOrValue("Male", de));
   }
 
   @Test
