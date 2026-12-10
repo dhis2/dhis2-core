@@ -1402,6 +1402,8 @@ public class DefaultUserService implements UserService {
       }
       return;
     }
+    // The rules read the data view and search units of each user: load them for all users at once
+    userStore.loadDataViewAndSearchOrgUnits(users);
     List<OrganisationUnit> unit = List.of(orgUnit);
     OrgUnitLoader orgUnits = preloadOrgUnits(users, unit);
     for (User user : users) {
