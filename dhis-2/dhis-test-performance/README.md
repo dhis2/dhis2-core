@@ -26,6 +26,50 @@ Performance tests run on a single shared [self-hosted
 runner](https://github.com/dhis2/dhis2-core/actions/runners?tab=self-hosted) with exclusive access.
 Iterate locally; use CI only to publish numbers for PRs or release notes.
 
+### Runner
+
+The GitHub runner is a dedicated server: Intel Xeon E3-1275 v6 @ 3.80GHz (4 cores, 8 threads),
+64 GB of memory, mirrored NVMe drives. DHIS2 and Postgres get 4 CPUs and 16 GB each. Gatling
+shares the cores with them.
+
+Settings that keep baseline and candidate comparable:
+
+* The CPU runs at a fixed 3.8 GHz: `performance` governor, turbo off.
+* One job at a time. Setup (image build, database copy) happens before the measured part.
+* Maintenance (RAID check, upgrades, reboots) runs from 19:00 to 00:59 UTC, outside the nightly
+  run at 01:00 UTC and the hours when compares typically run.
+
+Each run records the host's CPU governor, turbo setting and kernel in `run-simulation.env`. On
+CI, a run warns when the CPU clock is not fixed.
+
+Each run also records in `resources.env` what DHIS2, Postgres, and Maven and Gatling used and
+waited for while Gatling ran, from each part's cgroup:
+
+* Cores used by DHIS2, Postgres, Maven and Gatling, and the whole host.
+* CPU wait of DHIS2, Postgres, and Maven and Gatling: the share of the time at least one of its
+  threads was ready to run but had no CPU (PSI `some`). Other parts, a `cpus` quota or `cpuset`,
+  and the part's own threads outnumbering its CPUs all count.
+* I/O wait of Postgres: the share of the time at least one of its processes waited for I/O. This
+  includes background processes such as the checkpointer and autovacuum, not only queries.
+* Memory wait of DHIS2 and Postgres: the share of the time at least one of its threads waited for
+  memory, for example rereading page cache evicted because of the container's 16 GB limit.
+
+Maven and Gatling share the cgroup of `run-simulation.sh`, which runs `mvn gatling:test`: on the
+runner, the GitHub runner's service, which includes the runner agent streaming the job log.
+Locally, your terminal's, which may include other programs. Maven compiles the simulations in the
+first run of a job, and Gatling writes its report at the end of each run.
+
+The counters are read right before and right after `mvn gatling:test`, so nothing runs during the
+measurement. The values are averages over that time, which includes Maven starting and Gatling
+writing its report. A measured run warns, on CI as a GitHub warning, when a wait exceeds 1% of the
+time: its timings may then include waiting rather than work. A wait doesn't say what the part
+waited for, and it isn't the share of each request spent waiting. `CAPTURE_SQL_LOGS` and
+`PROF_ARGS` add work to Postgres and DHIS2 that shows up here too.
+
+The counters need Linux with cgroup v2. Docker Desktop's containers run in a VM, so there a run
+warns that the waits weren't measured. `scripts/resources.sh table <run directory>...` prints runs
+side by side.
+
 ## Results
 
 Test results are saved to `target/gatling/<simulation-class>-<timestamp>/`:
@@ -41,13 +85,23 @@ Test results are saved to `target/gatling/<simulation-class>-<timestamp>/`:
 * `postgresql.log` - SQL logs (if enabled with `CAPTURE_SQL_LOGS`)
 * `pgbadger.html` - SQL analysis report (if `CAPTURE_SQL_LOGS` enabled and `pgbadger` installed)
 * `gc.log` - JVM GC and safepoint logs (always captured)
+* `resources.env` - What DHIS2, Postgres and Gatling used and waited for during the run (see
+  [Runner](#runner))
+* `sql-stats.tsv` - Per query statistics of the run from `pg_stat_statements` (if
+  `CAPTURE_SQL_STATS` enabled), see [SQL statistics](#sql-statistics)
+* `sql-stats.env` - Entries and evictions of the run (if `CAPTURE_SQL_STATS` enabled)
+* `sql-stats-top.md` - The run's most expensive and most frequent queries (if `CAPTURE_SQL_STATS`
+  enabled and `glog` installed, as it divides by the requests in `simulation.csv`)
 
 ### Analysis
 
 * Look at Gatling's own `index.html`
 * Analyze `gc.log` with [Eclipse Jifa](https://github.com/eclipse-jifa/jifa) (`bash jifa.sh gc.log`)
 * If `index.html` doesn't provide the analysis you need, try [gatling-statistics](https://github.com/dhis2/gatling-statistics)
-* To compare two runs (e.g. baseline vs feature branch), use
+
+#### HTTP response times
+
+To compare two runs (e.g. baseline vs candidate), use
 [gstat](https://github.com/dhis2/gatling-statistics) directly:
 
 ```sh
@@ -63,6 +117,10 @@ side automatically (same behavior as `gstat --combine` for non-compare output, b
 `compare` since a row per request needs a single value per side). Pass `--exclude warmup` to drop
 warmup runs.
 
+Look at a request's sample count before its percentiles. A percentile from few samples moves a lot
+between two runs of the same image, so a large difference on such a request is not a regression on
+its own.
+
 `gstat` percentiles are computed over the full sample, not Gatling's `index.html` t-digest, so they
 may differ slightly from the numbers shown in Gatling's HTML report. If exact parity with Gatling's
 UI matters, use `index.html` as the source of truth.
@@ -71,6 +129,98 @@ Since Gatling 3.12, test results are written in binary format. The `run-simulati
 automatically converts `simulation.log` to `simulation.csv` if
 [glog](https://github.com/dhis2/gatling/releases) is installed like in CI.
 
+#### SQL statistics
+
+With `CAPTURE_SQL_STATS` set, the database loads
+[pg_stat_statements](https://www.postgresql.org/docs/16/pgstatstatements.html)
+(`docker-compose.sql-stats.yml`), and `run-simulation.sh` resets it right before every run and
+saves it right after, warmups included.
+
+pg_stat_statements aggregates: one row per distinct query (its SQL with the parameters replaced by
+`$1`, `$2`, ...), with totals over all its executions (calls) in the run: calls, rows, exec time,
+shared and temp blocks and WAL. Per HTTP request and per call they point to N+1s (calls per HTTP
+request), plan changes (blocks per call), spills (temp blocks) and new queries. Calls barely move
+between identical runs (calls per HTTP request varied 0.14% in 5 smoke runs of a tracker test), so
+they show changes that the noise of response times hides.
+
+* `sql-stats.tsv`: every query of the run, by exec time, also with its min, max and standard
+  deviation of exec time: a large spread hints at a cost that depends on the parameters
+* `sql-stats-top.md`: the queries with the most exec time and the most calls, per HTTP request
+
+Compare two runs, per HTTP request of each:
+
+```sh
+scripts/sql-stats.sh compare \
+  target/gatling/<simulation>-<timestamp>-baseline \
+  target/gatling/<simulation>-<timestamp>-candidate
+```
+
+Compare a warmup with its measured run to see what the warmup warms up. `top` and `compare` cut
+the query at 100 characters, `scripts/sql-stats.sh query <run dir> <queryid>` prints all of it.
+
+`compare` matches queries on their queryid. Postgres computes it from the parsed query, including
+the OIDs of its tables, but not from column aliases. So the same SQL on the same DB image has the
+same queryid, also across DHIS2 versions. SQL that changed gets a new queryid and shows as one query
+gone and one new. A query whose queryid isn't in the other run, as on a different DB image (another
+`DB_TYPE` or `DB_VERSION`) or a table a migration recreated, matches on its text instead, with
+parameter lists squashed.
+
+Limits:
+
+* Failed statements are not counted. A run with timeouts can look cheaper: `sql-stats-top.md` and
+  `compare` show the Gatling KOs first.
+* Totals per query only: no parameters, no plans, and not which request ran a query. Use
+  `CAPTURE_SQL_LOGS` for single executions.
+* Known noise between identical runs: blocks per call of a query can jump when Postgres picks a
+  different plan for a prepared statement (custom or generic plan, after `vacuum analyze`), and
+  queries behind a cache that expires vary in calls. Time per query is noisy under load, and tests
+  that end on a timer vary their request mix. Trust calls, rows and blocks over time.
+* The overhead is not measured yet.
+
+`CAPTURE_SQL_STATS` or `CAPTURE_SQL_LOGS`: use the stats to find out what changed, the logs to find
+out why.
+
+* `CAPTURE_SQL_STATS`: aggregated, one row per query with its totals over the run. Small, so cheap
+  to keep and to compare between runs, and it has blocks per query, which the log doesn't.
+* `CAPTURE_SQL_LOGS`: one line per execution of the measured run, with its parameters and duration,
+  into `postgresql.log` and a pgbadger report. Writing every statement costs time in the run it
+  measures. It has what the aggregate can't: parameters to `EXPLAIN` a query, single slow
+  executions, failed statements, and locks, checkpoints and temp files.
+
+When a compare flags a query, run again with `CAPTURE_SQL_LOGS` to get its parameters and plan.
+
+## Databases
+
+Performance tests only support databases hosted in S3 (see `run-simulation.sh` for details):
+
+* `sierra-leone`: the Sierra Leone demo database, managed by hand, see the
+  [operations handbook](https://github.com/dhis2/operations-handbook#database-management).
+* `hmis`: managed by hand, and rarely updated.
+* `platform-perf` (`DB_DIR=dev`): managed by hand, made with
+  [db-populator](https://github.com/david-mackessy/db-populator) by a script that wasn't recorded.
+
+### Database Images
+
+`DB_DIR`, `DB_TYPE` and `DB_VERSION` name a dump in S3,
+`https://s3.eu-west-1.amazonaws.com/databases.dhis2.org/[<dir>/]<type>/<version>/dhis2-db-<type>.sql.gz`.
+The harness restores it into an image, `localhost/dhis2-postgres:16-3.5-<type>-<version>`, once,
+and every run starts a fresh container from that image. Its labels `org.dhis2.db.url` and
+`org.dhis2.db.etag` name the dump it holds (`docker image inspect <image>`).
+
+Dumps in S3 are overwritten in place. Before each run, the harness compares the dump's ETag in S3
+with the image's label `org.dhis2.db.etag`, and rebuilds the image when they differ. On CI it then
+removes the replaced image and the build cache. If S3 can't be reached, it runs on the cached
+image with a warning.
+
+`run-simulation.env` records which dump a run used: `DB_URL`, `DB_ETAG`, `DB_S3_VERSION_ID`
+(S3 keeps overwritten versions) and `DB_IMAGE_ID`. If results look off:
+
+* Compare `DB_ETAG` of the runs: a different ETag is a different dump.
+* A dump older than `DHIS2_IMAGE`, such as Sierra Leone's `dev` behind master, is migrated by
+  DHIS2 when it starts. A new migration can change the schema or the data, and with them the
+  results, even when the code under test didn't change. See the latest migrations during a run
+  with `docker compose exec db psql --command 'select version, installed_on from
+  flyway_schema_history order by installed_rank desc limit 5'`.
 
 ## Platform Tests
 
@@ -360,28 +510,6 @@ Point to any JSON file using an absolute path:
 ```sh
 MVN_ARGS="-Dscenario=/path/to/my-scenarios.json -Dversion=42 -Dbaseline=42"
 ```
-
-## Databases
-
-Performance tests only support databases hosted in S3 (see `run-simulation.sh` for details). See the
-[operations handbook](https://github.com/dhis2/operations-handbook?tab=readme-ov-file#modifying-the-demo-dbs)
-for modifying them.
-
-### Database Image Caching on CI
-
-Database images are cached on the CI server to avoid restoring dumps on every run. The S3 dumps are
-mutable, so cached images (e.g., `localhost/dhis2-postgres:16-3.5-sierra-leone-dev`) can become
-stale when the source dump is updated.
-
-To refresh a cached image, a `#team-devops` member must run on the CI server:
-
-```sh
-# Remove the specific cached image (adjust tag as needed)
-docker rmi localhost/dhis2-postgres:16-3.5-sierra-leone-dev
-docker builder prune -a
-```
-
-Use `-a` to remove all cache layers, not just unused ones.
 
 ## Recording Traffic
 

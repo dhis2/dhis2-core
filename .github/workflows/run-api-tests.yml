@@ -1,7 +1,7 @@
 name: Run api tests
 env:
-  # This is to make sure Maven don't timeout fetching dependencies. See: https://github.com/actions/virtual-environments/issues/1499
-  MAVEN_OPTS: -Xmx1024m -Xms1024m -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.http.retryHandler.class=standard -Dmaven.wagon.http.retryHandler.count=3 -Dmaven.wagon.httpconnectionManager.ttlSeconds=125
+  # Maven 3.9 retries HTTP 429 and 503 from Maven Central with a linear backoff (10 s, 20 s, ...).
+  MAVEN_OPTS: -Xmx1024m -Xms1024m -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000
   # PR → quiet (unless ci-verbose label), push/schedule → info, workflow_dispatch → user choice
   MAVEN_ARGS: ${{ (inputs.maven_log == 'debug' && '-X') || (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci-verbose') && '-q') || (inputs.maven_log == 'quiet' && '-q') || '' }}
   # Controls log4j2 suppression of expected test errors. ci-verbose label sets to error to show them.
@@ -44,32 +44,64 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-          cache: maven
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
+      # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            /home/runner/.m2/repository
+          key: maven-${{ steps.cache-month.outputs.month }}-image-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ steps.cache-month.outputs.month }}-image-
+            maven-${{ steps.cache-month.outputs.month }}-
 
       - name: Login to Docker Hub
         if: ${{ env.DOCKERHUB_PUSH == 'true' }}
-        uses: docker/login-action@v4.7.0
+        uses: docker/login-action@v4.8.0
         with:
           username: ${{ secrets.DHIS2_BOT_DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DHIS2_BOT_DOCKER_HUB_PASSWORD }}
 
       - name: Build container image
         run: |
+          mvn clean verify --threads 2C --batch-mode --no-transfer-progress \
+            -DskipTests -Dmdep.analyze.skip --update-snapshots --file dhis-2/pom.xml \
+            --projects dhis-web-server --also-make --activate-profiles embedded
+
           if [ "$DOCKERHUB_PUSH" = "true" ]; then
             # build and publish multi-arch images using Jib. Image is used for api tests in
             # this workflow and can be pulled from Dockerhub by devs to run locally, ...
-            mvn clean verify --threads 2C --batch-mode --no-transfer-progress \
-              -DskipTests -Dpackaging.type=jar -Dmdep.analyze.skip --update-snapshots --file dhis-2/pom.xml \
-              --projects dhis-web-server --also-make --activate-profiles embedded,jibBuild \
-              -Djib.to.image=$CORE_IMAGE_NAME -Djib.container.labels=DHIS2_BUILD_REVISION=${{github.event.pull_request.head.sha}},DHIS2_BUILD_BRANCH=${{github.head_ref}}
+            DHIS2_VERSION=$(mvn help:evaluate --quiet -DforceStdout -Dexpression=project.version --file dhis-2/pom.xml)
+            mvn --batch-mode --no-transfer-progress --file docker/image/pom.xml \
+              antrun:run@prepare jib:build -Djib.from.platforms=linux/amd64,linux/arm64 \
+              -Djib.to.image=$CORE_IMAGE_NAME -Djib.container.labels=DHIS2_VERSION=$DHIS2_VERSION,DHIS2_BUILD_REVISION=${{github.event.pull_request.head.sha}},DHIS2_BUILD_BRANCH=${{github.head_ref}}
           else
             # only build image for running api tests in this workflow i.e. master, 2.39, ...
-            mvn clean verify --threads 2C --batch-mode --no-transfer-progress \
-              -DskipTests -Dpackaging.type=jar -Dmdep.analyze.skip --update-snapshots --file dhis-2/pom.xml \
-              --projects dhis-web-server --also-make --activate-profiles embedded,jibDockerBuild \
-              -Djib.to.image=$CORE_IMAGE_NAME
+            mvn --batch-mode --no-transfer-progress --file docker/image/pom.xml \
+              antrun:run@prepare jib:dockerBuild -Djib.to.image=$CORE_IMAGE_NAME
           fi
 
+      # Saves the cache of role image. Push, schedule and manual runs save, PRs do not:
+      # a PR cache is visible to that PR only and fills the 10 GB repo limit. A run saves only
+      # for a new pom hash.
+      # Our own modules change on every commit, so they stay out of the cache. The cache
+      # stores the path whole: "!" lines under it exclude nothing, so delete them first.
+      - name: Remove dhis2-core modules from Maven repository
+        if: github.event_name != 'pull_request' && steps.maven-cache.outputs.cache-hit != 'true'
+        run: rm -rf ~/.m2/repository/org/hisp/dhis/dhis ~/.m2/repository/org/hisp/dhis/dhis-*
+      - name: Save Maven repository
+        if: github.event_name != 'pull_request' && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            /home/runner/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       - name: Run tests
         run: |
           cd dhis-2/dhis-test-e2e
@@ -121,7 +153,7 @@ jobs:
   send-slack-message:
     runs-on: ubuntu-latest
     if: |
-      always() &&
+      !cancelled() &&
       contains(needs.*.result, 'failure') &&
       github.ref == 'refs/heads/master'
 

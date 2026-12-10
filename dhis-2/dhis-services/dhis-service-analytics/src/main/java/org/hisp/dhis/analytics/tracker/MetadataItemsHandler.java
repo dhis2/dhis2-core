@@ -45,6 +45,7 @@ import static org.hisp.dhis.analytics.common.ColumnHeader.PROGRAM_STATUS;
 import static org.hisp.dhis.analytics.common.ColumnHeader.REGISTRATION_OU;
 import static org.hisp.dhis.analytics.event.LabelMapper.getDateFieldLabel;
 import static org.hisp.dhis.analytics.event.data.OrganisationUnitResolver.isStageOuDimension;
+import static org.hisp.dhis.analytics.event.data.PeriodDimensionSplitter.toDateFieldKey;
 import static org.hisp.dhis.analytics.event.data.QueryItemHelper.getItemOptions;
 import static org.hisp.dhis.analytics.event.data.QueryItemHelper.getItemOptionsAsFilter;
 import static org.hisp.dhis.analytics.event.data.queryitem.EventStatusFilterHandler.STAGE_EVENT_STATUS_LABELS;
@@ -95,6 +96,7 @@ import org.hisp.dhis.common.IdentifiableObjectUtils;
 import org.hisp.dhis.common.MetadataItem;
 import org.hisp.dhis.common.QueryFilter;
 import org.hisp.dhis.common.QueryItem;
+import org.hisp.dhis.eventvisualization.Value;
 import org.hisp.dhis.i18n.I18nFormat;
 import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.option.Option;
@@ -318,7 +320,7 @@ public class MetadataItemsHandler {
       return;
     }
 
-    DimensionalItemObject value = params.getValue();
+    Value value = params.getValue();
     String key =
         isQueryRequest
             ? value.getUid()
@@ -327,9 +329,9 @@ public class MetadataItemsHandler {
     metadataItemMap.put(
         key,
         new MetadataItem(
-            value.getDisplayProperty(params.getDisplayProperty()),
+            value.getDimensionalObject().getDisplayProperty(params.getDisplayProperty()),
             includeDetails ? value.getUid() : null,
-            value.getCode()));
+            value.getDimensionalObject().getCode()));
   }
 
   /**
@@ -832,14 +834,6 @@ public class MetadataItemsHandler {
     periodsByKey.put(PERIOD_DIM_ID, params.isComingFromQuery() ? List.of() : allPeriods);
     dimensionItems.putAll(periodsByKey);
     dimensionItems.putIfAbsent(PERIOD_DIM_ID, List.of());
-  }
-
-  /**
-   * Converts a dateField name (e.g. "ENROLLMENT_DATE") to its metadata dimension key (e.g.
-   * "enrollmentdate").
-   */
-  static String toDateFieldKey(String dateField) {
-    return dateField.toLowerCase().replace("_", "");
   }
 
   /**

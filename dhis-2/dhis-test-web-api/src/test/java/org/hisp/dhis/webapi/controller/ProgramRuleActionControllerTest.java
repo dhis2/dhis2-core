@@ -112,12 +112,12 @@ class ProgramRuleActionControllerTest extends H2ControllerIntegrationTestBase {
                 "/programs/",
                 "{'name':'P1', 'shortName':'P1', 'programType':'WITHOUT_REGISTRATION'}"));
     assertWebMessage(
-        "Conflict",
-        409,
+        "OK",
+        200,
         "ERROR",
         "Expression is not valid",
         POST("/programRuleActions/data/expression/description?programId=" + pId, "1 +")
-            .content(HttpStatus.CONFLICT));
+            .content(HttpStatus.OK));
   }
 
   @Test
@@ -140,7 +140,7 @@ class ProgramRuleActionControllerTest extends H2ControllerIntegrationTestBase {
                 "/programRuleActions/data/expression/description?programId="
                     + trackerProgramA.getUid(),
                 "1 +")
-            .content(HttpStatus.CONFLICT);
+            .content(HttpStatus.OK);
 
     assertEquals("ERROR", response.getString("status").string());
     assertEquals(1, response.getArray("errors").size());
@@ -156,7 +156,7 @@ class ProgramRuleActionControllerTest extends H2ControllerIntegrationTestBase {
                 "/programRuleActions/data/expression/description?programId="
                     + trackerProgramA.getUid(),
                 "#{doesNotExist} + 1")
-            .content(HttpStatus.CONFLICT);
+            .content(HttpStatus.OK);
 
     assertFalse(response.getArray("errors").isEmpty());
   }

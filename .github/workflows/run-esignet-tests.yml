@@ -1,0 +1,56 @@
+name: Run eSignet tests
+
+# AI Assisted
+# @author Morten Svanæs <msvanaes@dhis2.org>
+# Deliberately no push or schedule trigger. Mirrors the analytics opt-in label gate.
+on:
+  pull_request:
+    types: [opened, labeled, synchronize]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  esignet-test:
+    if: contains(github.event.pull_request.labels.*.name, 'run-esignet-tests') || (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: 17
+          distribution: temurin
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
+      # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            /home/runner/.m2/repository
+          key: maven-${{ steps.cache-month.outputs.month }}-image-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ steps.cache-month.outputs.month }}-image-
+            maven-${{ steps.cache-month.outputs.month }}-
+      - name: Build this checkout and run real eSignet E2E
+        run: ./dhis-2/dhis-test-e2e/run-esignet-tests.sh
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: esignet-e2e
+          path: |
+            dhis-2/dhis-test-e2e/target/esignet/run.*/*.log
+            dhis-2/dhis-test-e2e/target/esignet/run.*/reports/
+          retention-days: 7
