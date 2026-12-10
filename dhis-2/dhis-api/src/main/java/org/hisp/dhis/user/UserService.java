@@ -582,6 +582,28 @@ public interface UserService {
       throws ForbiddenException;
 
   /**
+   * Checks that the current user may add the given organisation unit to the data capture
+   * organisation units of some of the given users and remove it from those of others, through the
+   * users of the organisation unit. Each user is checked in the given order as by {@link
+   * #checkCanChangeUserOrgUnits}; the organisation units of all the users are loaded once.
+   *
+   * @param orgUnit the organisation unit whose users are changed.
+   * @param users the users as stored.
+   * @param addedTo the UIDs of the users the organisation unit is about to be added to.
+   * @param removedFrom the UIDs of the users the organisation unit is about to be removed from.
+   * @param currentUser the current User.
+   * @throws ForbiddenException with the error code of the first rule the change of the first
+   *     refused user breaks.
+   */
+  void checkCanChangeOrgUnitUsers(
+      @Nonnull OrganisationUnit orgUnit,
+      @Nonnull Collection<User> users,
+      @Nonnull Set<String> addedTo,
+      @Nonnull Set<String> removedFrom,
+      @Nonnull UserDetails currentUser)
+      throws ForbiddenException;
+
+  /**
    * Adds the given user to the given user role. The current user needs write access to the role,
    * rights over the user (see {@link #canCurrentUserCanModify}), and must be allowed to grant the
    * role (holding every authority of the role).

@@ -371,53 +371,69 @@ public class DefaultCollectionService implements CollectionService {
         (Class<? extends IdentifiableObject>) property.getItemKlass();
 
     if (object instanceof User user) {
-      UserOrgUnitProperty scope = orgUnitScope(property);
-      if (scope != null) {
-        userService.checkCanChangeUserOrgUnits(
-            user,
-            scope,
-            manager.getByUid(OrganisationUnit.class, additions),
-            manager.getByUid(OrganisationUnit.class, deletions),
-            currentUser);
-      } else {
-        userService.checkCanChangeUserCollection(
-            List.of(user),
-            itemType,
-            manager.getByUid(itemType, additions),
-            manager.getByUid(itemType, deletions),
-            currentUser);
-      }
+      validateUserCollectionChanges(user, property, itemType, additions, deletions, currentUser);
     } else if (User.class == itemType && object instanceof OrganisationUnit orgUnit) {
       // The users of an organisation unit are the other side of their data capture organisation
       // units
-      Set<String> added = Set.copyOf(additions);
-      Set<String> removed = Set.copyOf(deletions);
       List<String> uids = Stream.concat(additions.stream(), deletions.stream()).distinct().toList();
-      for (User user : manager.getByUid(User.class, uids)) {
-        userService.checkCanChangeUserOrgUnits(
-            user,
-            UserOrgUnitProperty.ORG_UNITS,
-            added.contains(user.getUid()) ? List.of(orgUnit) : List.of(),
-            removed.contains(user.getUid()) ? List.of(orgUnit) : List.of(),
-            currentUser);
-      }
+      userService.checkCanChangeOrgUnitUsers(
+          orgUnit,
+          manager.getByUid(User.class, uids),
+          Set.copyOf(additions),
+          Set.copyOf(deletions),
+          currentUser);
     } else if (User.class == itemType && object instanceof UserRole) {
-      if (!additions.isEmpty()) {
-        userService.checkCanChangeUserCollection(
-            manager.getByUid(User.class, additions),
-            UserRole.class,
-            List.of(object),
-            List.of(),
-            currentUser);
-      }
-      if (!deletions.isEmpty()) {
-        userService.checkCanChangeUserCollection(
-            manager.getByUid(User.class, deletions),
-            UserRole.class,
-            List.of(),
-            List.of(object),
-            currentUser);
-      }
+      validateUserRoleUsersChanges(object, additions, deletions, currentUser);
+    }
+  }
+
+  private void validateUserCollectionChanges(
+      User user,
+      Property property,
+      Class<? extends IdentifiableObject> itemType,
+      Collection<String> additions,
+      Collection<String> deletions,
+      UserDetails currentUser)
+      throws ForbiddenException {
+    UserOrgUnitProperty scope = orgUnitScope(property);
+    if (scope != null) {
+      userService.checkCanChangeUserOrgUnits(
+          user,
+          scope,
+          manager.getByUid(OrganisationUnit.class, additions),
+          manager.getByUid(OrganisationUnit.class, deletions),
+          currentUser);
+    } else {
+      userService.checkCanChangeUserCollection(
+          List.of(user),
+          itemType,
+          manager.getByUid(itemType, additions),
+          manager.getByUid(itemType, deletions),
+          currentUser);
+    }
+  }
+
+  private void validateUserRoleUsersChanges(
+      IdentifiableObject role,
+      Collection<String> additions,
+      Collection<String> deletions,
+      UserDetails currentUser)
+      throws ForbiddenException {
+    if (!additions.isEmpty()) {
+      userService.checkCanChangeUserCollection(
+          manager.getByUid(User.class, additions),
+          UserRole.class,
+          List.of(role),
+          List.of(),
+          currentUser);
+    }
+    if (!deletions.isEmpty()) {
+      userService.checkCanChangeUserCollection(
+          manager.getByUid(User.class, deletions),
+          UserRole.class,
+          List.of(),
+          List.of(role),
+          currentUser);
     }
   }
 
