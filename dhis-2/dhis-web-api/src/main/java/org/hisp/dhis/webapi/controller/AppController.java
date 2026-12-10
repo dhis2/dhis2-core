@@ -69,6 +69,8 @@ import org.hisp.dhis.render.RenderService;
 import org.hisp.dhis.security.RequiresAuthority;
 import org.hisp.dhis.util.AppHtmlTemplate;
 import org.hisp.dhis.webapi.security.csp.CspAppHost;
+import org.hisp.dhis.webapi.security.csp.app.CspEntrypoints;
+import org.hisp.dhis.webapi.security.csp.app.CspViolationNotice;
 import org.hisp.dhis.webapi.service.ContextService;
 import org.hisp.dhis.webapi.staticresource.HtmlCacheBustingService;
 import org.hisp.dhis.webapi.staticresource.StaticCacheControlService;
@@ -116,6 +118,8 @@ public class AppController {
   @Autowired private HtmlCacheBustingService htmlCacheBustingService;
 
   @Autowired private StaticCacheMetrics staticCacheMetrics;
+
+  @Autowired private CspViolationNotice cspViolationNotice;
 
   @GetMapping(value = "/menu", produces = ContextUtils.CONTENT_TYPE_JSON)
   public @ResponseBody Map<String, List<WebModule>> getWebModules(HttpServletRequest request) {
@@ -220,7 +224,7 @@ public class AppController {
 
     ResourceResult resourceResult = appManager.getAppResource(application, resource, baseUrl);
     if (resourceResult instanceof ResourceFound found) {
-      serveResource(request, response, found, application, baseUrl);
+      serveResource(request, response, found, application, baseUrl, resource);
     } else if (resourceResult instanceof Redirect redirect) {
       String redirectUrl = TextUtils.cleanUrlPathOnly(application.getBaseUrl(), redirect.path());
       if (queryString != null) {
@@ -244,14 +248,15 @@ public class AppController {
    * Streams the resource content to the response. Cache headers and 304 are handled by the caller.
    * For HTML entry points, the cache-busting rewrite is applied first (cached, request-independent)
    * and then the {@link AppHtmlTemplate} is applied (per-request, injects the request-specific base
-   * URL into the HTML).
+   * URL and, while CSP is on, the CSP violation notice script into the HTML).
    */
   private void serveResource(
       HttpServletRequest request,
       HttpServletResponse response,
       ResourceFound resourceResult,
       App app,
-      String baseUrl)
+      String baseUrl,
+      String resourcePath)
       throws IOException {
     String filename = resourceResult.resource().getFilename();
     log.debug("Serving app resource, filename: {}", filename);
@@ -279,9 +284,12 @@ public class AppController {
           htmlCacheBustingService.rewriteIfNeeded(
               resourceResult.resource().getInputStream(), app, requestUri);
 
-      // Step 2: inject request-specific base URL (per-request, NOT cached)
+      // Step 2: inject request-specific base URL and notice script (per-request, NOT cached)
+      String noticeScript =
+          cspViolationNotice.scriptTag(
+              request.getContextPath(), app.getKey(), CspEntrypoints.resolve(app, resourcePath));
       ByteArrayOutputStream bout = new ByteArrayOutputStream();
-      new AppHtmlTemplate(baseUrl, app).apply(cacheBusted, bout);
+      new AppHtmlTemplate(baseUrl, app, noticeScript).apply(cacheBusted, bout);
       byte[] htmlBytes = bout.toByteArray();
       contentLength = htmlBytes.length;
       inputStream = new ByteArrayInputStream(htmlBytes);

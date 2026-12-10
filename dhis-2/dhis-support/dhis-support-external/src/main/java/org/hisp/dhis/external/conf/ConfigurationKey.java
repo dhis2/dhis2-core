@@ -779,6 +779,14 @@ public enum ConfigurationKey {
    */
   CSP_REPORT_ENABLED("csp.report.enabled", Constants.ON, false),
 
+  /**
+   * Whether app HTML pages load {@code /api/security/csp/violation-notice.js} first in their {@code
+   * <head>}. The script tells the same-origin parent frames (the global shell) when the CSP blocked
+   * something in the page, so the user can be told. Only has an effect while {@code csp.enabled} is
+   * on.
+   */
+  CSP_VIOLATION_NOTICE_ENABLED("csp.violation.notice.enabled", Constants.ON, false),
+
   /** Event hooks for system events. Enable or disable the feature. */
   EVENT_HOOKS_ENABLED("event_hooks.enabled", Constants.OFF, false),
 
