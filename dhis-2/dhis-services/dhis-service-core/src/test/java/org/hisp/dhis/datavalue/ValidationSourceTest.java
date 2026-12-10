@@ -53,7 +53,8 @@ class ValidationSourceTest {
                       UID.of("de123456789"), UID.of("coc12345678"), UID.of("aoc12345678")),
                   new DataEntryGroup.Scope.Element(
                       UID.of("de987654321"), UID.of("coc87654321"), UID.of("aoc87654321")),
-                  new DataEntryGroup.Scope.Element(UID.of("deDefault01"), null, null))));
+                  new DataEntryGroup.Scope.Element(
+                      UID.of("deDefault01"), UID.of("cocDefault1"), UID.of("aocDefault1")))));
 
   private final DefaultDataEntryService.ValidationSource valuesSource =
       DefaultDataEntryService.ValidationSource.of(
@@ -84,8 +85,8 @@ class ValidationSourceTest {
                   0,
                   UID.of("deDefault01"),
                   UID.of("ouDefault01"),
-                  null,
-                  null,
+                  UID.of("cocDefault1"),
+                  UID.of("aocDefault1"),
                   Period.of("2022"),
                   "value",
                   "comment",
@@ -98,7 +99,7 @@ class ValidationSourceTest {
         List.of(
             new UIDConnection(UID.of("de123456789"), UID.of("coc12345678")),
             new UIDConnection(UID.of("de987654321"), UID.of("coc87654321")),
-            new UIDConnection(UID.of("deDefault01"), null)),
+            new UIDConnection(UID.of("deDefault01"), UID.of("cocDefault1"))),
         scopeSource.dataElementCategoryOptionComboPairs().toList());
   }
 
@@ -127,7 +128,7 @@ class ValidationSourceTest {
         List.of(
             new UIDConnection(UID.of("de123456789"), UID.of("coc12345678")),
             new UIDConnection(UID.of("de987654321"), UID.of("coc87654321")),
-            new UIDConnection(UID.of("deDefault01"), null)),
+            new UIDConnection(UID.of("deDefault01"), UID.of("cocDefault1"))),
         valuesSource.dataElementCategoryOptionComboPairs().toList());
   }
 
