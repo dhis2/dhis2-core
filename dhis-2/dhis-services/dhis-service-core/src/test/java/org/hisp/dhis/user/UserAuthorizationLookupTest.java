@@ -293,15 +293,15 @@ class UserAuthorizationLookupTest {
   @Test
   void updateChecksOnlyTheUnitsItAddsPerScope() {
     givenAdmin(Set.of(BO), Set.of(), Set.of());
-    User stored = user(Set.of(BADJIA), Set.of(ROOT), Set.of(KENEMA));
-    User updated = user(Set.of(BADJIA), Set.of(ROOT), Set.of(KENEMA, ROOT));
+    User stored = user(Set.of(BADJIA), Set.of(BADJIA), Set.of(BO));
+    User updated = user(Set.of(BADJIA), Set.of(BADJIA), Set.of(BO, ROOT));
 
     assertEquals(
         List.of("teiSearchOrganisationUnits:OrgUnitRoot"),
         errors(validateUpdate(updated, stored), ErrorCode.E7617));
   }
 
-  /** Removals are not checked. */
+  /** Removals are not checked: an update may remove units outside the admin's scopes. */
   @Test
   void updateRemovingUnitsOutsideAdminScopesIsAccepted() {
     givenAdmin(Set.of(BO), Set.of(), Set.of());
@@ -312,13 +312,17 @@ class UserAuthorizationLookupTest {
   }
 
   /**
-   * The data capture units of the stored user must lie within the admin's capture, also when the
-   * update adds nothing or removes the unit outside.
+   * A stored unit the update keeps must lie within the admin's same scope, also when the update
+   * adds nothing; one the update removes is not checked.
    */
   @ParameterizedTest
-  @CsvSource({"OrgUnitKene, OrgUnitKene", "OrgUnitKene, OrgUnitBo01", "OrgUnitKene, none"})
-  void updateOfUserWithStoredCaptureOutsideAdminCaptureIsRejected(
-      String storedCapture, String updatedCapture) {
+  @CsvSource({
+    "OrgUnitKene, OrgUnitKene, true",
+    "OrgUnitKene, OrgUnitBo01, false",
+    "OrgUnitKene, none, false"
+  })
+  void updateOfUserWithStoredCaptureOutsideAdminCaptureIsRejectedWhileItKeepsIt(
+      String storedCapture, String updatedCapture, boolean rejected) {
     givenAdmin(Set.of(BO), Set.of(), Set.of());
     Map<String, OrganisationUnit> units = Map.of("OrgUnitKene", KENEMA, "OrgUnitBo01", BO);
     User stored = user(Set.of(BADJIA, units.get(storedCapture)), Set.of(), Set.of());
@@ -331,8 +335,28 @@ class UserAuthorizationLookupTest {
             Set.of());
 
     assertEquals(
-        List.of("organisationUnits:OrgUnitKene"),
+        rejected ? List.of("organisationUnits:OrgUnitKene") : List.of(),
         errors(validateUpdate(updated, stored), ErrorCode.E7617));
+  }
+
+  /**
+   * A stored user without capture units must pass both the admin's capture and the admin's same
+   * scope: a data view unit inside the admin's capture but outside its data view is rejected.
+   */
+  @Test
+  void userWithoutCaptureIsCheckedAgainstAdminCaptureAndSameScope() {
+    givenAdmin(Set.of(ROOT), Set.of(BO), Set.of());
+    User stored = user(Set.of(), Set.of(KENEMA), Set.of());
+    User updated = user(Set.of(), Set.of(KENEMA), Set.of());
+
+    assertEquals(
+        List.of("dataViewOrganisationUnits:OrgUnitKene"),
+        errors(validateUpdate(updated, stored), ErrorCode.E7617));
+    ForbiddenException ex =
+        assertThrows(
+            ForbiddenException.class,
+            () -> userService.checkUserInOrgUnitScopes(stored, currentUser));
+    assertEquals(ErrorCode.E7617, ex.getCode());
   }
 
   @Test
@@ -345,16 +369,17 @@ class UserAuthorizationLookupTest {
         assertThrows(
             ForbiddenException.class,
             () ->
-                userService.checkUserInCaptureScope(
+                userService.checkUserInOrgUnitScopes(
                     user(Set.of(BADJIA, KENEMA), Set.of(), Set.of()), currentUser));
 
     assertEquals(ErrorCode.E7617, ex.getCode());
     assertDoesNotThrow(
         () ->
-            userService.checkUserInCaptureScope(
+            userService.checkUserInOrgUnitScopes(
                 user(Set.of(BADJIA), Set.of(), Set.of()), currentUser));
     assertDoesNotThrow(
-        () -> userService.checkUserInCaptureScope(user(Set.of(), Set.of(), Set.of()), currentUser));
+        () ->
+            userService.checkUserInOrgUnitScopes(user(Set.of(), Set.of(), Set.of()), currentUser));
   }
 
   /**
@@ -374,7 +399,7 @@ class UserAuthorizationLookupTest {
 
   @Test
   void updateOfUserWithoutCaptureWithViewAndSearchInsideAdminCaptureIsAccepted() {
-    givenAdminCapture(Set.of(BO));
+    givenAdmin(Set.of(BO), Set.of(), Set.of());
     User stored = user(Set.of(), Set.of(BADJIA), Set.of(BO));
     User updated = user(Set.of(), Set.of(BADJIA), Set.of(BO));
 
@@ -409,6 +434,8 @@ class UserAuthorizationLookupTest {
   @Test
   void storedUserWithoutCaptureIsCheckedByViewAndSearchForAccountChanges() {
     when(currentUser.getUserOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
+    when(currentUser.getUserDataOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
+    when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
     when(organisationUnitService.getOrganisationUnitsByUid(any()))
         .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
 
@@ -420,17 +447,56 @@ class UserAuthorizationLookupTest {
       ForbiddenException ex =
           assertThrows(
               ForbiddenException.class,
-              () -> userService.checkUserInCaptureScope(outside, currentUser));
+              () -> userService.checkUserInOrgUnitScopes(outside, currentUser));
       assertEquals(ErrorCode.E7617, ex.getCode());
     }
     assertDoesNotThrow(
         () ->
-            userService.checkUserInCaptureScope(
+            userService.checkUserInOrgUnitScopes(
                 user(Set.of(), Set.of(BADJIA), Set.of(BO)), currentUser));
+  }
+
+  /**
+   * A user with capture units inside has its stored view and search units checked against the same
+   * scope of the admin for account changes.
+   */
+  @Test
+  void storedUserViewAndSearchAreCheckedPerScopeForAccountChanges() {
+    when(currentUser.getUserOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
+    when(currentUser.getUserDataOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
+    when(currentUser.getUserEffectiveSearchOrgUnitIds()).thenReturn(Set.of("OrgUnitBo01"));
+    when(organisationUnitService.getOrganisationUnitsByUid(any()))
+        .thenReturn(List.of(ROOT, BO, BADJIA, KENEMA));
+
+    for (User outside :
+        List.of(
+            user(Set.of(BADJIA), Set.of(KENEMA), Set.of()),
+            user(Set.of(BADJIA), Set.of(), Set.of(KENEMA)))) {
+      ForbiddenException ex =
+          assertThrows(
+              ForbiddenException.class,
+              () -> userService.checkUserInOrgUnitScopes(outside, currentUser));
+      assertEquals(ErrorCode.E7617, ex.getCode());
+    }
     assertDoesNotThrow(
         () ->
-            userService.checkUserInCaptureScope(
-                user(Set.of(BADJIA), Set.of(KENEMA), Set.of(KENEMA)), currentUser));
+            userService.checkUserInOrgUnitScopes(
+                user(Set.of(BADJIA), Set.of(BADJIA), Set.of(BO)), currentUser));
+  }
+
+  /**
+   * A user with capture units inside has its stored view and search units checked against the same
+   * scope of the admin, also when the update adds nothing.
+   */
+  @Test
+  void updateOfUserWithCaptureInsideChecksStoredViewAndSearchPerScope() {
+    givenAdmin(Set.of(BO), Set.of(), Set.of());
+    User stored = user(Set.of(BADJIA), Set.of(KENEMA), Set.of(KENEMA));
+    User updated = user(Set.of(BADJIA), Set.of(KENEMA), Set.of(KENEMA));
+
+    assertEquals(
+        List.of("dataViewOrganisationUnits:OrgUnitKene", "teiSearchOrganisationUnits:OrgUnitKene"),
+        errors(validateUpdate(updated, stored), ErrorCode.E7617));
   }
 
   /**

@@ -757,40 +757,61 @@ public class DefaultUserService implements UserService {
 
   @Override
   @Transactional(readOnly = true)
-  public void checkUserInCaptureScope(User user, UserDetails currentUser)
+  public void checkUserInOrgUnitScopes(User user, UserDetails currentUser)
       throws ForbiddenException {
     if (currentUser.isSuper()) {
       return;
     }
     List<ErrorReport> errors = new ArrayList<>();
-    Set<OrganisationUnit> capture = nonNull(user.getOrganisationUnits());
-    if (capture.isEmpty()) {
-      checkAllOrgUnitsInCaptureScope(user, currentUser, errors);
-    } else {
-      checkOrgUnitsInScopes(
-          Map.of(ORG_UNITS, capture),
-          false,
-          scope -> getOrgUnitScope(currentUser, scope),
-          currentUser,
-          errors);
-    }
+    checkStoredUserInOrgUnitScopes(user, orgUnitsByScope(user), currentUser, errors);
     throwIfAny(errors);
   }
 
   /**
+   * Checks the given organisation units of the stored user, by scope, against the organisation unit
+   * scopes of the current user: each must lie within the same scope of the current user (see {@link
+   * #getOrgUnitScope}). For a user without data capture organisation units each must also lie
+   * within the data capture scope of the current user, as on delete, so that such a user is never
+   * easier to change than one with data capture organisation units.
+   */
+  private void checkStoredUserInOrgUnitScopes(
+      User storedUser,
+      Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope,
+      UserDetails currentUser,
+      List<ErrorReport> errors) {
+    boolean withoutCapture = nonNull(storedUser.getOrganisationUnits()).isEmpty();
+    checkOrgUnitsInScopes(
+        unitsByScope,
+        false,
+        scope ->
+            withoutCapture
+                ? List.of(getOrgUnitScope(currentUser, scope), currentUser.getUserOrgUnitIds())
+                : List.of(getOrgUnitScope(currentUser, scope)),
+        currentUser,
+        errors);
+  }
+
+  /**
    * As before the per-scope rules, all organisation units of the user, in every scope, must lie
-   * within the data capture scope of the current user. A delete checks this, and so does a change
-   * of a stored user without data capture organisation units.
+   * within the data capture scope of the current user. A delete checks this.
    */
   private void checkAllOrgUnitsInCaptureScope(
       User user, UserDetails currentUser, List<ErrorReport> errors) {
+    checkOrgUnitsInScopes(
+        orgUnitsByScope(user),
+        false,
+        scope -> List.of(currentUser.getUserOrgUnitIds()),
+        currentUser,
+        errors);
+  }
+
+  private static Map<UserOrgUnitProperty, Set<OrganisationUnit>> orgUnitsByScope(User user) {
     Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope =
         new EnumMap<>(UserOrgUnitProperty.class);
     unitsByScope.put(ORG_UNITS, nonNull(user.getOrganisationUnits()));
     unitsByScope.put(DATA_VIEW_ORG_UNITS, nonNull(user.getDataViewOrganisationUnits()));
     unitsByScope.put(TEI_SEARCH_ORG_UNITS, nonNull(user.getTeiSearchOrganisationUnits()));
-    checkOrgUnitsInScopes(
-        unitsByScope, false, scope -> currentUser.getUserOrgUnitIds(), currentUser, errors);
+    return unitsByScope;
   }
 
   /**
@@ -831,16 +852,15 @@ public class DefaultUserService implements UserService {
   /**
    * Checks that the organisation units the save adds to each scope of the user are within the same
    * scope of the current user: data capture within data capture, data view within data view and
-   * search within search. Units the stored user already has in a scope pass, and removals are not
-   * checked; a created user has all its units added. The data capture units of the stored user must
-   * still lie within the data capture scope of the current user, as before the per-scope rules, so
-   * a user outside it cannot be changed at all. A stored user without data capture units must have
-   * its data view and search units within that scope instead, as on delete. The data view scope of
-   * the current user falls back to its data capture scope when empty. The search scope of the
-   * current user is its data capture plus its search organisation units. A user without data view
-   * organisation units views data for its data capture organisation units, so the added ones are
-   * then checked against the data view scope of the current user, and all of them when the save
-   * empties the data view.
+   * search within search. Units the stored user already has in a scope pass as additions, and
+   * removals are not checked; a created user has all its units added. The stored units the update
+   * keeps must lie within the organisation unit scopes of the current user (see {@link
+   * #checkStoredUserInOrgUnitScopes}), so a user outside them can only be changed by removing the
+   * units outside. The data view scope of the current user falls back to its data capture scope
+   * when empty. The search scope of the current user is its data capture plus its search
+   * organisation units. A user without data view organisation units views data for its data capture
+   * organisation units, so the added ones are then checked against the data view scope of the
+   * current user, and all of them when the save empties the data view.
    */
   private void checkIsInOrgUnitScopes(
       User user, @CheckForNull User storedUser, UserDetails currentUser, List<ErrorReport> errors) {
@@ -859,13 +879,9 @@ public class DefaultUserService implements UserService {
       checkedDataView = capture;
     }
 
-    Set<OrganisationUnit> storedCapture = stored(storedUser, User::getOrganisationUnits);
-    Set<OrganisationUnit> checkedCapture = new HashSet<>(addedCapture);
-    checkedCapture.addAll(storedCapture);
-
     Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope =
         new EnumMap<>(UserOrgUnitProperty.class);
-    unitsByScope.put(ORG_UNITS, checkedCapture);
+    unitsByScope.put(ORG_UNITS, addedCapture);
     unitsByScope.put(DATA_VIEW_ORG_UNITS, checkedDataView);
     unitsByScope.put(
         TEI_SEARCH_ORG_UNITS,
@@ -877,12 +893,23 @@ public class DefaultUserService implements UserService {
     checkOrgUnitsInScopes(
         unitsByScope,
         dataViewFromCapture,
-        scope -> getOrgUnitScope(currentUser, scope),
+        scope -> List.of(getOrgUnitScope(currentUser, scope)),
         currentUser,
         errors);
 
-    if (storedUser != null && storedCapture.isEmpty()) {
-      checkAllOrgUnitsInCaptureScope(storedUser, currentUser, errors);
+    if (storedUser != null) {
+      Map<UserOrgUnitProperty, Set<OrganisationUnit>> keptByScope =
+          new EnumMap<>(UserOrgUnitProperty.class);
+      keptByScope.put(ORG_UNITS, kept(capture, storedUser, User::getOrganisationUnits));
+      keptByScope.put(
+          DATA_VIEW_ORG_UNITS, kept(dataView, storedUser, User::getDataViewOrganisationUnits));
+      keptByScope.put(
+          TEI_SEARCH_ORG_UNITS,
+          kept(
+              nonNull(user.getTeiSearchOrganisationUnits()),
+              storedUser,
+              User::getTeiSearchOrganisationUnits));
+      checkStoredUserInOrgUnitScopes(storedUser, keptByScope, currentUser, errors);
     }
   }
 
@@ -904,6 +931,15 @@ public class DefaultUserService implements UserService {
     Set<String> storedUids = new HashSet<>(getUids(stored));
     return units.stream()
         .filter(orgUnit -> !storedUids.contains(orgUnit.getUid()))
+        .collect(Collectors.toSet());
+  }
+
+  /** The given organisation units that the stored user already has in the same scope. */
+  private static Set<OrganisationUnit> kept(
+      Set<OrganisationUnit> units, User storedUser, Function<User, Set<OrganisationUnit>> scope) {
+    Set<String> storedUids = new HashSet<>(getUids(stored(storedUser, scope)));
+    return units.stream()
+        .filter(orgUnit -> storedUids.contains(orgUnit.getUid()))
         .collect(Collectors.toSet());
   }
 
@@ -957,12 +993,13 @@ public class DefaultUserService implements UserService {
    *
    * @param dataViewFromCapture the data view entry holds data capture organisation units, so
    *     unknown ones are reported only for the data capture scope
-   * @param boundOf the organisation unit UIDs of the current user that bound the given scope
+   * @param boundsOf the sets of organisation unit UIDs of the current user that bound the given
+   *     scope; an organisation unit must lie within each of them
    */
   private void checkOrgUnitsInScopes(
       Map<UserOrgUnitProperty, Set<OrganisationUnit>> unitsByScope,
       boolean dataViewFromCapture,
-      Function<UserOrgUnitProperty, Set<String>> boundOf,
+      Function<UserOrgUnitProperty, List<Set<String>>> boundsOf,
       UserDetails currentUser,
       List<ErrorReport> errors) {
     Set<String> uids = new HashSet<>();
@@ -987,19 +1024,19 @@ public class DefaultUserService implements UserService {
           errors.add(orgUnitNotInScope(orgUnit, scope, currentUser));
         }
       }
-      checkLoadedOrgUnitsInScope(loaded, scope, boundOf.apply(scope), currentUser, errors);
+      checkLoadedOrgUnitsInScope(loaded, scope, boundsOf.apply(scope), currentUser, errors);
     }
   }
 
-  /** Checks organisation units loaded from the store against the given scope bound. */
+  /** Checks organisation units loaded from the store against each of the given scope bounds. */
   private static void checkLoadedOrgUnitsInScope(
       Collection<OrganisationUnit> organisationUnits,
       UserOrgUnitProperty scope,
-      Set<String> scopeIds,
+      List<Set<String>> bounds,
       UserDetails currentUser,
       List<ErrorReport> errors) {
     for (OrganisationUnit orgUnit : organisationUnits) {
-      if (!orgUnit.isDescendant(scopeIds)) {
+      if (!bounds.stream().allMatch(bound -> orgUnit.isDescendant(bound))) {
         errors.add(orgUnitNotInScope(orgUnit, scope, currentUser));
       }
     }
@@ -1252,7 +1289,7 @@ public class DefaultUserService implements UserService {
       checkLoadedOrgUnitsInScope(
           (Collection<OrganisationUnit>) additions,
           ORG_UNITS,
-          currentUser.getUserOrgUnitIds(),
+          List.of(currentUser.getUserOrgUnitIds()),
           currentUser,
           errors);
     }

@@ -447,18 +447,18 @@ public interface UserService {
 
   /**
    * Validate that the current user is allowed to update the given user. Unless the current user has
-   * the ALL authority, the organisation units of the stored user must lie within the data capture
-   * scope of the current user, as {@link #checkUserInCaptureScope} checks them. Beyond that the
-   * update is checked as {@link #validateUserCreateAccess} does for a new user, but only for what
-   * it adds: per scope, only the organisation units the stored user does not have yet are checked,
-   * and removals are not checked. The last data capture organisation unit cannot be removed, but a
-   * user that has none does not need to get one, unless the update removes its last data view
-   * organisation unit. A user left without data view organisation units has its added data capture
-   * organisation units checked against the data view scope of the current user, or all of them when
-   * the update removes the data view organisation units. The data view max organisation unit level
-   * is checked when the update changes it or adds data view organisation units, and for a user left
-   * without data view organisation units when the update adds data capture organisation units or
-   * removes the data view organisation units.
+   * the ALL authority, the organisation units the update keeps from the stored user must lie within
+   * the organisation unit scopes of the current user, as {@link #checkUserInOrgUnitScopes} checks
+   * them; the units the update removes are not checked. Beyond that the update is checked as {@link
+   * #validateUserCreateAccess} does for a new user, but only for what it adds: per scope, only the
+   * organisation units the stored user does not have yet are checked. The last data capture
+   * organisation unit cannot be removed, but a user that has none does not need to get one, unless
+   * the update removes its last data view organisation unit. A user left without data view
+   * organisation units has its added data capture organisation units checked against the data view
+   * scope of the current user, or all of them when the update removes the data view organisation
+   * units. The data view max organisation unit level is checked when the update changes it or adds
+   * data view organisation units, and for a user left without data view organisation units when the
+   * update adds data capture organisation units or removes the data view organisation units.
    *
    * @param user the User with the values of the update.
    * @param storedUser the User as stored before the update.
@@ -481,16 +481,18 @@ public interface UserService {
 
   /**
    * Checks that the current user may change the given stored user by organisation unit: unless the
-   * current user has the ALL authority, the data capture organisation units of the user must lie
-   * within the data capture scope of the current user. For a user without data capture organisation
-   * units, its data view and search organisation units must lie within that scope instead, as on
+   * current user has the ALL authority, each data capture, data view and search organisation unit
+   * of the user must lie within the same scope of the current user. The data view scope of the
+   * current user falls back to its data capture scope when empty; its search scope is its data
+   * capture plus its search organisation units. A user without data capture organisation units must
+   * also have all its organisation units within the data capture scope of the current user, as on
    * delete. A user without any organisation unit passes.
    *
    * @param user the User as stored.
    * @param currentUser the current User.
    * @throws ForbiddenException with E7617 for the first organisation unit outside
    */
-  void checkUserInCaptureScope(User user, UserDetails currentUser) throws ForbiddenException;
+  void checkUserInOrgUnitScopes(User user, UserDetails currentUser) throws ForbiddenException;
 
   /**
    * Validate that the current user is allowed to create or modify properties of the given user
