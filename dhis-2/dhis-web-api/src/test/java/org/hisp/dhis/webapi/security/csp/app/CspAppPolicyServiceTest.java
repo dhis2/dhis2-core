@@ -346,6 +346,36 @@ class CspAppPolicyServiceTest {
   }
 
   @Test
+  void entrypointWithSourcesButNoMode_inheritsAnExemptAll() {
+    CspAppOverride o =
+        override(
+            Map.of(
+                "*",
+                new EntrypointOverride(CspEnforcementMode.REPORT_ONLY_EXEMPT, null, null),
+                "app",
+                add("img-src", "https://tiles.example.org"),
+                "plugin",
+                new EntrypointOverride(
+                    CspEnforcementMode.ENFORCE,
+                    new SourceChanges(
+                        Map.of("img-src", List.of("https://plugin.example.org")), List.of()),
+                    null)));
+
+    CspAppPolicyService.Effective app = compose("my-app", "app", o);
+    CspAppPolicyService.Effective plugin = compose("my-app", "plugin", o);
+
+    assertEquals(CspEnforcementMode.REPORT_ONLY_EXEMPT, app.enforcementMode());
+    assertEquals("frame-ancestors 'self' https://embed.example.org;", app.contentSecurityPolicy());
+    assertTrue(
+        sources(app.contentSecurityPolicyReportOnly(), "img-src")
+            .contains("https://tiles.example.org"));
+    assertEquals(CspEnforcementMode.ENFORCE, plugin.enforcementMode());
+    assertTrue(
+        sources(plugin.contentSecurityPolicy(), "img-src").contains("https://plugin.example.org"));
+    assertNull(plugin.contentSecurityPolicyReportOnly());
+  }
+
+  @Test
   void draft_isReportOnly_untilTheTestWindowEnforcesItsAdditions() {
     Draft draft =
         new Draft(true, null, Map.of("img-src", List.of("https://draft.example.org")), List.of());
