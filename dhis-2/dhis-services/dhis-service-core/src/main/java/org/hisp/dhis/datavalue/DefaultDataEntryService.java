@@ -219,7 +219,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       Map<Set<String>, String> aocByKey = store.getDataSetAocIdMapping(ds, categoryOptions);
       aocGroupUID = aocByKey.get(aocKey);
     }
-    if (completionDate != null && (dataSet == null || ouGroup == null || peGroup == null))
+    if (completionDate != null && (dataSet == null || !hasValue(ouGroup) || peGroup == null))
       // aoc may be null to indicate "default" so we cannot validate it
       throw new BadRequestException(ErrorCode.E8009);
     Map<String, List<String>> categoriesByDe = null;
@@ -328,9 +328,6 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     if (completionDate == null) {
       completion = null;
     } else {
-      if (dataSet == null || !hasValue(ouGroup) || peGroup == null)
-        throw new BadRequestException(ErrorCode.E8009);
-      // aoc may be null to indicate "default" so we cannot validate it
       UID aocComp = !hasValue(aocGroupUID) ? defaultCoc : UID.of(aocGroupUID);
       completion =
           new DataSetCompletion(ds, peGroup, UID.of(ouOf.apply(ouGroup)), aocComp, completionDate);
