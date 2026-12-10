@@ -639,6 +639,7 @@ class DefaultDataEntryServiceDecodeGroupTest {
             () -> DefaultDataEntryService.decodeGroup(input, false, idCoder, store));
 
     assertEquals(ErrorCode.E8110, ex.getCode());
+    assertEquals("Value #* attribute option combo not found: `unknownCode`", ex.getMessage());
   }
 
   @Test

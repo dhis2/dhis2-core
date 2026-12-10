@@ -211,7 +211,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     String aocGroupUID = null;
     if (hasValue(aocGroup)) {
       aocGroupUID = aocOf.apply(aocGroup);
-      if (aocGroupUID == null) throw new BadRequestException(ErrorCode.E8110, -1, aocGroup);
+      if (aocGroupUID == null) throw new BadRequestException(ErrorCode.E8110, "*", aocGroup);
     } else if (hasValue(aoGroup)) {
       if (ds == null) throw new BadRequestException(ErrorCode.E8101, "*", aoGroup);
       List<String> aocKeyOrder = store.getDataSetAocCategories(ds, categories);
