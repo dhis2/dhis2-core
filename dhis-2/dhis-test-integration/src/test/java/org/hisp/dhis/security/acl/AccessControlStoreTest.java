@@ -479,6 +479,9 @@ class AccessControlStoreTest extends PostgresIntegrationTestBase {
   @CsvSource(
       delimiter = '|',
       value = {
+        // an entry for the user or one of the user's groups with data read grants it
+        "{'users': {'USER': {'id': 'USER', 'access': '--r-----'}}} | true",
+        "{'userGroups': {'GROUP': {'id': 'GROUP', 'access': '--r-----'}}} | true",
         // an entry without access string grants nothing
         "{'users': {'USER': {'id': 'USER'}}} | false",
         "{'users': {'USER': {'id': 'USER', 'access': null}}} | false",

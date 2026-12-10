@@ -125,67 +125,67 @@ class CategoryOptionOwnerDataReadTest extends PostgresIntegrationTestBase {
 
   @Test
   void shouldReturnTrackerEventWhenUserCanReadDataOfAllCategoryOptions() throws Exception {
-    setAoc("trackerevent", "eventid", TRACKER_EVENT, READABLE_AOC);
+    setAoc("trackerevent", TRACKER_EVENT, READABLE_AOC);
 
     assertContainsOnly(List.of(TRACKER_EVENT), findTrackerEvents());
   }
 
   @Test
   void shouldNotReturnTrackerEventWhenUserOnlyOwnsACategoryOption() throws Exception {
-    setAoc("trackerevent", "eventid", TRACKER_EVENT, OWNED_AOC);
+    setAoc("trackerevent", TRACKER_EVENT, OWNED_AOC);
 
     assertIsEmpty(findTrackerEvents());
   }
 
   @Test
   void shouldReturnEnrollmentWhenUserCanReadDataOfAllCategoryOptions() throws Exception {
-    setAoc("enrollment", "enrollmentid", ENROLLMENT, READABLE_AOC);
+    setAoc("enrollment", ENROLLMENT, READABLE_AOC);
 
     assertContainsOnly(List.of(ENROLLMENT), findEnrollments());
   }
 
   @Test
   void shouldNotReturnEnrollmentWhenUserOnlyOwnsACategoryOption() throws Exception {
-    setAoc("enrollment", "enrollmentid", ENROLLMENT, OWNED_AOC);
+    setAoc("enrollment", ENROLLMENT, OWNED_AOC);
 
     assertIsEmpty(findEnrollments());
   }
 
   @Test
   void shouldReturnSingleEventWhenUserCanReadDataOfAllCategoryOptions() throws Exception {
-    setAoc("singleevent", "eventid", SINGLE_EVENT, READABLE_AOC);
+    setAoc("singleevent", SINGLE_EVENT, READABLE_AOC);
 
     assertContainsOnly(List.of(SINGLE_EVENT), findSingleEvents());
   }
 
   @Test
   void shouldNotReturnSingleEventWhenUserOnlyOwnsACategoryOption() throws Exception {
-    setAoc("singleevent", "eventid", SINGLE_EVENT, OWNED_AOC);
+    setAoc("singleevent", SINGLE_EVENT, OWNED_AOC);
 
     assertIsEmpty(findSingleEvents());
   }
 
   @Test
   void shouldReturnTrackerEventChangeLogWhenUserCanReadDataOfAllCategoryOptions() {
-    setAoc("trackerevent", "eventid", TRACKER_EVENT, READABLE_AOC);
+    setAoc("trackerevent", TRACKER_EVENT, READABLE_AOC);
     assertDoesNotThrow(() -> trackerEventChangeLog(TRACKER_EVENT));
   }
 
   @Test
   void shouldNotReturnTrackerEventChangeLogWhenUserOnlyOwnsACategoryOption() {
-    setAoc("trackerevent", "eventid", TRACKER_EVENT, OWNED_AOC);
+    setAoc("trackerevent", TRACKER_EVENT, OWNED_AOC);
     assertThrows(NotFoundException.class, () -> trackerEventChangeLog(TRACKER_EVENT));
   }
 
   @Test
   void shouldReturnSingleEventChangeLogWhenUserCanReadDataOfAllCategoryOptions() {
-    setAoc("singleevent", "eventid", SINGLE_EVENT, READABLE_AOC);
+    setAoc("singleevent", SINGLE_EVENT, READABLE_AOC);
     assertDoesNotThrow(() -> singleEventChangeLog(SINGLE_EVENT));
   }
 
   @Test
   void shouldNotReturnSingleEventChangeLogWhenUserOnlyOwnsACategoryOption() {
-    setAoc("singleevent", "eventid", SINGLE_EVENT, OWNED_AOC);
+    setAoc("singleevent", SINGLE_EVENT, OWNED_AOC);
     assertThrows(NotFoundException.class, () -> singleEventChangeLog(SINGLE_EVENT));
   }
 
@@ -204,7 +204,7 @@ class CategoryOptionOwnerDataReadTest extends PostgresIntegrationTestBase {
   }
 
   /** Moves the row to the given attribute option combo, rolled back after the test. */
-  private void setAoc(String table, String idColumn, String uid, String aoc) {
+  private void setAoc(String table, String uid, String aoc) {
     entityManager.flush();
     int updated =
         entityManager
@@ -216,8 +216,7 @@ class CategoryOptionOwnerDataReadTest extends PostgresIntegrationTestBase {
             .setParameter("aoc", aoc)
             .setParameter("uid", uid)
             .executeUpdate();
-    if (updated != 1)
-      throw new IllegalStateException("no " + table + " " + uid + " (" + idColumn + ")");
+    if (updated != 1) throw new IllegalStateException("no " + table + " " + uid);
     entityManager.clear();
   }
 
