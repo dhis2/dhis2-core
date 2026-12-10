@@ -631,7 +631,7 @@ public final class AnalyticsUtils {
 
       Assert.notNull(item, "Dimensional item cannot be null");
 
-      Object value = AnalyticsUtils.getIntegerOrValue(row.get(vlInx), item);
+      Object value = AnalyticsUtils.getLongOrValue(row.get(vlInx), item);
 
       row.set(vlInx, value);
 
@@ -691,34 +691,40 @@ public final class AnalyticsUtils {
   }
 
   /**
-   * Handles conversion of double values to integer. A value is converted to integer if it is a
-   * double, and if either the dimensional item object is associated with a data element of value
-   * type integer, or associated with an indicator with zero decimals in aggregated output.
+   * Returns the value as a whole number (a {@link Long}) if the item holds integer values: a data
+   * element or data element operand of an integer value type, or an indicator or program indicator
+   * with zero decimals. Decimals are cut off, not rounded. Returns other values unchanged.
    *
    * @param value the value.
    * @param item the dimensional item object.
-   * @return an double or integer depending on the given arguments.
+   * @return a {@link Long} for a double value of an integer item, else the given value.
    */
-  public static Object getIntegerOrValue(Object value, DimensionalItemObject item) {
-    boolean doubleValue = item != null && value != null && (value instanceof Double);
-
-    if (doubleValue) {
-      if (DimensionItemType.DATA_ELEMENT == item.getDimensionItemType()
-          && ((DataElement) item).getValueType().isInteger()) {
-        value = ((Double) value).intValue();
-      } else if (DimensionItemType.DATA_ELEMENT_OPERAND == item.getDimensionItemType()
-          && ((DataElementOperand) item).getDataElement().getValueType().isInteger()) {
-        value = ((Double) value).intValue();
-      } else if (DimensionItemType.INDICATOR == item.getDimensionItemType()
-          && ((Indicator) item).hasZeroDecimals()) {
-        value = ((Double) value).intValue();
-      } else if (DimensionItemType.PROGRAM_INDICATOR == item.getDimensionItemType()
-          && ((ProgramIndicator) item).hasZeroDecimals()) {
-        value = ((Double) value).intValue();
-      }
+  public static Object getLongOrValue(Object value, DimensionalItemObject item) {
+    if (value instanceof Double d && item != null && isIntegerItem(item)) {
+      return d.longValue();
     }
 
     return value;
+  }
+
+  /**
+   * Indicates whether aggregated values of the given item are integers: a data element (or data
+   * element operand) of an integer value type, or an indicator or program indicator with zero
+   * decimals.
+   */
+  private static boolean isIntegerItem(DimensionalItemObject item) {
+    DimensionItemType type = item.getDimensionItemType();
+    if (type == null) {
+      return false;
+    }
+    return switch (type) {
+      case DATA_ELEMENT -> ((DataElement) item).getValueType().isInteger();
+      case DATA_ELEMENT_OPERAND ->
+          ((DataElementOperand) item).getDataElement().getValueType().isInteger();
+      case INDICATOR -> ((Indicator) item).hasZeroDecimals();
+      case PROGRAM_INDICATOR -> ((ProgramIndicator) item).hasZeroDecimals();
+      default -> false;
+    };
   }
 
   /**
