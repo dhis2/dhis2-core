@@ -195,7 +195,8 @@ public interface DataEntryService {
 
   /**
    * @param optionCombos IDs of the COCs/AOCs to check (must not contain null values)
-   * @return those IDs from the given set that are not readable by the current user
+   * @return category option IDs linked to the given set of COCs that are not readable by the
+   *     current user
    */
   Set<UID> getNotReadableCategoryOptions(Collection<UID> optionCombos);
 }
