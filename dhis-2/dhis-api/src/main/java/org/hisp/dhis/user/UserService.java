@@ -535,12 +535,11 @@ public interface UserService {
 
   /**
    * Checks that the current user may add and remove the given items to and from a collection of
-   * each of the given users, such as their roles, groups or organisation units. The rules are those
-   * of a user update: the current user needs rights over each user (see {@link
-   * #canCurrentUserCanModify}), may only add roles they are allowed to grant (holding every
-   * authority of the role), may only add or remove groups whose members they may change, and may
-   * only add organisation units within their own hierarchy. The items are checked once for all
-   * users.
+   * each of the given users, such as their roles or groups. The rules are those of a user update:
+   * the current user needs rights over each user (see {@link #canCurrentUserCanModify}), may only
+   * add roles they are allowed to grant (holding every authority of the role), and may only add or
+   * remove groups whose members they may change. The items are checked once for all users. A change
+   * of the organisation units of a user is checked by {@link #checkCanChangeUserOrgUnits}.
    *
    * @param users the users whose collection is changed.
    * @param itemType the type of the items of the collection.
@@ -554,6 +553,31 @@ public interface UserService {
       @Nonnull Class<?> itemType,
       @Nonnull Collection<? extends IdentifiableObject> additions,
       @Nonnull Collection<? extends IdentifiableObject> deletions,
+      @Nonnull UserDetails currentUser)
+      throws ForbiddenException;
+
+  /**
+   * Checks that the current user may add and remove the given organisation units to and from the
+   * given scope of the given user through the collection endpoints. The change is checked as the
+   * update that gives the same user (see {@link #validateUserUpdateAccess}): the current user needs
+   * rights over the user (see {@link #canCurrentUserCanModify}), and unless the current user has
+   * the ALL authority, the added organisation units must lie within its same scope, the units the
+   * user keeps must lie within its organisation unit scopes, the user must keep a data capture
+   * organisation unit, and the data view max organisation unit level of the current user applies.
+   * Removals are not checked themselves.
+   *
+   * @param user the user as stored.
+   * @param scope the organisation unit scope of the user that is changed.
+   * @param additions the organisation units about to be added.
+   * @param deletions the organisation units about to be removed.
+   * @param currentUser the current User.
+   * @throws ForbiddenException with the error code of the first rule the change breaks.
+   */
+  void checkCanChangeUserOrgUnits(
+      @Nonnull User user,
+      @Nonnull UserOrgUnitProperty scope,
+      @Nonnull Collection<OrganisationUnit> additions,
+      @Nonnull Collection<OrganisationUnit> deletions,
       @Nonnull UserDetails currentUser)
       throws ForbiddenException;
 

@@ -731,12 +731,23 @@ public class DefaultUserService implements UserService {
     }
 
     checkSuperuserRolesAndGroups(user, currentUser, errors);
+    checkOrgUnitRules(user, storedUser, currentUser, errors);
 
+    return errors;
+  }
+
+  /**
+   * The organisation unit rules of a save: the user keeps a data capture organisation unit, its
+   * organisation units lie within the scopes of the current user, and its data view max
+   * organisation unit level is within the current user's.
+   *
+   * @param storedUser the user as stored before the save; null when the user is created
+   */
+  private void checkOrgUnitRules(
+      User user, @CheckForNull User storedUser, UserDetails currentUser, List<ErrorReport> errors) {
     checkHasDataCaptureOrgUnit(user, storedUser, errors);
     checkIsInOrgUnitScopes(user, storedUser, currentUser, errors);
     checkDataViewMaxOrgUnitLevel(user, storedUser, currentUser, errors);
-
-    return errors;
   }
 
   @Override
@@ -1307,16 +1318,62 @@ public class DefaultUserService implements UserService {
                   UserGroup.class, ErrorCode.E3005, currentUser.getUsername(), group.getName()));
         }
       }
-    } else if (OrganisationUnit.class == itemType && !currentUser.isSuper()) {
-      checkLoadedOrgUnitsInScope(
-          (Collection<OrganisationUnit>) additions,
-          ORG_UNITS,
-          List.of(currentUser.getUserOrgUnitIds()),
-          currentUser,
-          errors);
     }
 
     throwIfAny(errors);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public void checkCanChangeUserOrgUnits(
+      @Nonnull User user,
+      @Nonnull UserOrgUnitProperty scope,
+      @Nonnull Collection<OrganisationUnit> additions,
+      @Nonnull Collection<OrganisationUnit> deletions,
+      @Nonnull UserDetails currentUser)
+      throws ForbiddenException {
+    checkCanChangeUser(user, currentUser);
+    if (currentUser.isSuper()) {
+      return;
+    }
+    List<ErrorReport> errors = new ArrayList<>();
+    checkOrgUnitRules(changedUser(user, scope, additions, deletions), user, currentUser, errors);
+    throwIfAny(errors);
+  }
+
+  /**
+   * A copy of the organisation units and the data view max organisation unit level of the stored
+   * user, with the given organisation units removed from and then added to the given scope, as the
+   * collection endpoints apply them.
+   */
+  private static User changedUser(
+      User storedUser,
+      UserOrgUnitProperty scope,
+      Collection<OrganisationUnit> additions,
+      Collection<OrganisationUnit> deletions) {
+    User changed = new User();
+    changed.setOrganisationUnits(new HashSet<>(nonNull(storedUser.getOrganisationUnits())));
+    changed.setDataViewOrganisationUnits(
+        new HashSet<>(nonNull(storedUser.getDataViewOrganisationUnits())));
+    changed.setTeiSearchOrganisationUnits(
+        new HashSet<>(nonNull(storedUser.getTeiSearchOrganisationUnits())));
+    changed.setDataViewMaxOrganisationUnitLevel(storedUser.getDataViewMaxOrganisationUnitLevel());
+
+    Set<OrganisationUnit> units =
+        switch (scope) {
+          case ORG_UNITS -> changed.getOrganisationUnits();
+          case DATA_VIEW_ORG_UNITS -> changed.getDataViewOrganisationUnits();
+          case TEI_SEARCH_ORG_UNITS -> changed.getTeiSearchOrganisationUnits();
+        };
+    Set<String> removed = new HashSet<>(getUids(deletions));
+    units.removeIf(orgUnit -> removed.contains(orgUnit.getUid()));
+    Set<String> present = new HashSet<>(getUids(units));
+    for (OrganisationUnit orgUnit : additions) {
+      if (present.add(orgUnit.getUid())) {
+        units.add(orgUnit);
+      }
+    }
+    return changed;
   }
 
   private void checkCanChangeUser(User user, UserDetails currentUser) throws ForbiddenException {

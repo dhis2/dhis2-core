@@ -33,9 +33,12 @@ import static java.util.stream.Collectors.toList;
 import static org.hisp.dhis.dxf2.webmessage.WebMessageUtils.validateAndThrowErrors;
 
 import jakarta.persistence.EntityManager;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
+import javax.annotation.CheckForNull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
@@ -59,6 +62,7 @@ import org.hisp.dhis.security.acl.AclService;
 import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
+import org.hisp.dhis.user.UserOrgUnitProperty;
 import org.hisp.dhis.user.UserRole;
 import org.hisp.dhis.user.UserService;
 import org.springframework.stereotype.Service;
@@ -344,9 +348,12 @@ public class DefaultCollectionService implements CollectionService {
    * groups, organisation units or dimension constraints), or to the users of a user role or of an
    * organisation unit, follow the rules of a user update (see {@link
    * UserService#checkCanChangeUserCollection}): the current user needs rights over every affected
-   * user, and may only add what they could give that user by updating it. All of it is checked
-   * before anything is changed. The members of a user group are governed by the sharing of the
-   * group instead, as with {@link org.hisp.dhis.user.UserGroupService#addUserToGroups}.
+   * user, and may only add what they could give that user by updating it. A change of an
+   * organisation unit scope of a user, also through the users of an organisation unit, is checked
+   * for each affected user as the update that gives the same user (see {@link
+   * UserService#checkCanChangeUserOrgUnits}). All of it is checked before anything is changed. The
+   * members of a user group are governed by the sharing of the group instead, as with {@link
+   * org.hisp.dhis.user.UserGroupService#addUserToGroups}.
    */
   @SuppressWarnings("unchecked")
   private void validateUserChanges(
@@ -364,19 +371,41 @@ public class DefaultCollectionService implements CollectionService {
         (Class<? extends IdentifiableObject>) property.getItemKlass();
 
     if (object instanceof User user) {
-      userService.checkCanChangeUserCollection(
-          List.of(user),
-          itemType,
-          manager.getByUid(itemType, additions),
-          manager.getByUid(itemType, deletions),
-          currentUser);
-    } else if (User.class == itemType
-        && (object instanceof UserRole || object instanceof OrganisationUnit)) {
-      Class<?> objectType = object instanceof UserRole ? UserRole.class : OrganisationUnit.class;
+      UserOrgUnitProperty scope = orgUnitScope(property);
+      if (scope != null) {
+        userService.checkCanChangeUserOrgUnits(
+            user,
+            scope,
+            manager.getByUid(OrganisationUnit.class, additions),
+            manager.getByUid(OrganisationUnit.class, deletions),
+            currentUser);
+      } else {
+        userService.checkCanChangeUserCollection(
+            List.of(user),
+            itemType,
+            manager.getByUid(itemType, additions),
+            manager.getByUid(itemType, deletions),
+            currentUser);
+      }
+    } else if (User.class == itemType && object instanceof OrganisationUnit orgUnit) {
+      // The users of an organisation unit are the other side of their data capture organisation
+      // units
+      Set<String> added = Set.copyOf(additions);
+      Set<String> removed = Set.copyOf(deletions);
+      List<String> uids = Stream.concat(additions.stream(), deletions.stream()).distinct().toList();
+      for (User user : manager.getByUid(User.class, uids)) {
+        userService.checkCanChangeUserOrgUnits(
+            user,
+            UserOrgUnitProperty.ORG_UNITS,
+            added.contains(user.getUid()) ? List.of(orgUnit) : List.of(),
+            removed.contains(user.getUid()) ? List.of(orgUnit) : List.of(),
+            currentUser);
+      }
+    } else if (User.class == itemType && object instanceof UserRole) {
       if (!additions.isEmpty()) {
         userService.checkCanChangeUserCollection(
             manager.getByUid(User.class, additions),
-            objectType,
+            UserRole.class,
             List.of(object),
             List.of(),
             currentUser);
@@ -384,12 +413,21 @@ public class DefaultCollectionService implements CollectionService {
       if (!deletions.isEmpty()) {
         userService.checkCanChangeUserCollection(
             manager.getByUid(User.class, deletions),
-            objectType,
+            UserRole.class,
             List.of(),
             List.of(object),
             currentUser);
       }
     }
+  }
+
+  /** The organisation unit scope of a user that the given property of a user holds, if any. */
+  @CheckForNull
+  private static UserOrgUnitProperty orgUnitScope(Property property) {
+    return Arrays.stream(UserOrgUnitProperty.values())
+        .filter(scope -> scope.getValue().equals(property.getCollectionName()))
+        .findFirst()
+        .orElse(null);
   }
 
   private Collection<String> getItemCodes(Collection<? extends IdentifiableObject> objects) {

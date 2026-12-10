@@ -42,6 +42,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpClientAdapter.HttpResponse;
@@ -1491,6 +1493,344 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
   }
 
   // -------------------------------------------------------------------------
+  // Collection endpoints: the rules of the update that gives the same user
+  // -------------------------------------------------------------------------
+
+  /**
+   * A change of an organisation unit scope through the collection endpoints of a user ({@code
+   * /users/{uid}/{scope}} and {@code /users/{uid}/{scope}/{ou}}), or of the data capture users of
+   * an organisation unit ({@code /organisationUnits/{ou}/users}), gives the result of the PUT that
+   * gives the same user. Each change runs both ways and expects the same result: OK, or the same
+   * error code (403 on the collection endpoints, 409 on the PUT).
+   */
+  @ParameterizedTest(name = "{0} via {1}: {2}")
+  @MethodSource("collectionChanges")
+  void collectionChangeGivesTheResultOfTheEquivalentUpdate(
+      String change, String via, String expected) {
+    CollectionChange c = collectionChange(change);
+    String url = "/users/" + c.target().getUid();
+
+    boolean viaCollection = "collection".equals(via);
+    HttpResponse response =
+        viaCollection
+            ? c.call().apply(url)
+            : PUT(
+                url,
+                withLevel(
+                        userJson("target", c.capture(), c.dataView(), c.search()),
+                        c.target().getDataViewMaxOrganisationUnitLevel())
+                    .replace("'password':'" + PASSWORD + "',", ""));
+
+    if ("OK".equals(expected)) {
+      assertStatus(HttpStatus.OK, response);
+    } else if (viaCollection) {
+      assertEquals(
+          ErrorCode.valueOf(expected), response.error(HttpStatus.FORBIDDEN).getErrorCode());
+    } else {
+      assertEquals(
+          Set.of(ErrorCode.valueOf(expected)),
+          errorCodes(response, HttpStatus.CONFLICT),
+          () -> response.contentUnchecked().toString());
+    }
+  }
+
+  static Stream<Arguments> collectionChanges() {
+    return Stream.of(
+            "add-capture-outside, E7617",
+            "add-view-inside-manager-view-outside-its-capture, OK",
+            "add-search-inside-manager-search-outside-its-capture, OK",
+            "add-capture-to-user-outside, E7617",
+            "add-capture-to-user-outside-by-payload, E7617",
+            "replace-capture-keeping-unit-outside, E7617",
+            "add-capture-to-user-with-view-outside, E7617",
+            "superuser-adds-capture-to-user-outside, OK",
+            "remove-capture-outside, OK",
+            "remove-view-outside, OK",
+            "remove-last-capture, E4000",
+            "remove-last-capture-by-payload, E4000",
+            "replace-capture-with-none, E4000",
+            "remove-last-view-of-user-without-capture, E4000",
+            "add-capture-to-user-with-view-outside-manager-capture-without-level, E4008",
+            "add-capture-to-user-with-view-outside-manager-capture-deeper-level, E4008",
+            "add-capture-to-user-with-view-outside-manager-capture-level-within, OK",
+            "add-view-outside-manager-capture-without-level, E4008",
+            "add-view-outside-manager-capture-level-within, OK",
+            "org-unit-adds-user-inside, OK",
+            "org-unit-adds-user-outside, E7617",
+            "org-unit-adds-user-outside-by-payload, E7617",
+            "org-unit-adds-user-with-view-outside, E7617",
+            "superuser-org-unit-adds-user-outside, OK",
+            "org-unit-removes-user-outside-unit, OK",
+            "org-unit-removes-last-capture-of-user, E4000",
+            "org-unit-removes-last-capture-of-user-by-payload, E4000",
+            "org-unit-replaces-users-removing-last-capture, E4000",
+            "org-unit-adds-user-with-view-outside-manager-capture-without-level, E4008")
+        .map(line -> line.split(", "))
+        .flatMap(c -> Stream.of("collection", "put").map(via -> Arguments.of(c[0], via, c[1])));
+  }
+
+  /**
+   * The stored user "target", the collection call on its URL, and the organisation units of the
+   * user that call gives.
+   */
+  private record CollectionChange(
+      User target,
+      Function<String, HttpResponse> call,
+      List<OrganisationUnit> capture,
+      List<OrganisationUnit> dataView,
+      List<OrganisationUnit> search) {}
+
+  /**
+   * Creates the stored user and switches to the manager of the given change. The manager has
+   * capture bo, unless the change says otherwise.
+   */
+  private CollectionChange collectionChange(String change) {
+    return switch (change) {
+      case "add-capture-outside" -> {
+        User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of());
+        yield new CollectionChange(
+            target,
+            url -> POST(url + "/organisationUnits/" + kenema.getUid()),
+            List.of(badjia, kenema),
+            List.of(),
+            List.of());
+      }
+      case "add-view-inside-manager-view-outside-its-capture" -> {
+        User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+        switchToManager(Set.of(bo), Set.of(kenema), Set.of());
+        yield new CollectionChange(
+            target,
+            url -> POST(url + "/dataViewOrganisationUnits/" + kenema.getUid()),
+            List.of(badjia),
+            List.of(kenema),
+            List.of());
+      }
+      case "add-search-inside-manager-search-outside-its-capture" -> {
+        User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of(kenema));
+        yield new CollectionChange(
+            target,
+            url -> POST(url + "/teiSearchOrganisationUnits/" + kenema.getUid()),
+            List.of(badjia),
+            List.of(),
+            List.of(kenema));
+      }
+      case "add-capture-to-user-outside", "superuser-adds-capture-to-user-outside" -> {
+        User target = existingUser("target", Set.of(kenema), Set.of(), Set.of());
+        if (change.startsWith("superuser")) {
+          switchToNewUser("superuser", "ALL");
+        } else {
+          switchToManager(Set.of(bo), Set.of(), Set.of());
+        }
+        yield new CollectionChange(
+            target,
+            url -> POST(url + "/organisationUnits/" + badjia.getUid()),
+            List.of(kenema, badjia),
+            List.of(),
+            List.of());
+      }
+      case "add-capture-to-user-outside-by-payload" -> {
+        User target = existingUser("target", Set.of(kenema), Set.of(), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of());
+        yield new CollectionChange(
+            target,
+            url ->
+                POST(
+                    url + "/organisationUnits", "{'additions':[{'id':'" + badjia.getUid() + "'}]}"),
+            List.of(kenema, badjia),
+            List.of(),
+            List.of());
+      }
+      case "replace-capture-keeping-unit-outside" -> {
+        User target = existingUser("target", Set.of(kenema), Set.of(), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of());
+        yield new CollectionChange(
+            target,
+            url ->
+                PUT(
+                    url + "/organisationUnits",
+                    "{'identifiableObjects':[{'id':'%s'},{'id':'%s'}]}"
+                        .formatted(kenema.getUid(), badjia.getUid())),
+            List.of(kenema, badjia),
+            List.of(),
+            List.of());
+      }
+      case "add-capture-to-user-with-view-outside" -> {
+        User target = existingUser("target", Set.of(badjia), Set.of(kenema), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of());
+        yield new CollectionChange(
+            target,
+            url -> POST(url + "/organisationUnits/" + bo.getUid()),
+            List.of(badjia, bo),
+            List.of(kenema),
+            List.of());
+      }
+      case "remove-capture-outside" -> {
+        User target = existingUser("target", Set.of(badjia, kenema), Set.of(), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of());
+        yield new CollectionChange(
+            target,
+            url -> DELETE(url + "/organisationUnits/" + kenema.getUid()),
+            List.of(badjia),
+            List.of(),
+            List.of());
+      }
+      case "remove-view-outside" -> {
+        User target = existingUser("target", Set.of(badjia), Set.of(kenema), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of());
+        yield new CollectionChange(
+            target,
+            url -> DELETE(url + "/dataViewOrganisationUnits/" + kenema.getUid()),
+            List.of(badjia),
+            List.of(),
+            List.of());
+      }
+      case "remove-last-capture", "remove-last-capture-by-payload", "replace-capture-with-none" -> {
+        User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of());
+        Function<String, HttpResponse> call =
+            switch (change) {
+              case "remove-last-capture" ->
+                  url -> DELETE(url + "/organisationUnits/" + badjia.getUid());
+              case "remove-last-capture-by-payload" ->
+                  url ->
+                      DELETE(
+                          url + "/organisationUnits",
+                          "{'identifiableObjects':[{'id':'" + badjia.getUid() + "'}]}");
+              default -> url -> PUT(url + "/organisationUnits", "{'identifiableObjects':[]}");
+            };
+        yield new CollectionChange(target, call, List.of(), List.of(), List.of());
+      }
+      case "remove-last-view-of-user-without-capture" -> {
+        User target = existingUser("target", Set.of(), Set.of(badjia), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of());
+        yield new CollectionChange(
+            target,
+            url -> DELETE(url + "/dataViewOrganisationUnits/" + badjia.getUid()),
+            List.of(),
+            List.of(),
+            List.of());
+      }
+      case "add-capture-to-user-with-view-outside-manager-capture-without-level",
+          "add-capture-to-user-with-view-outside-manager-capture-deeper-level",
+          "add-capture-to-user-with-view-outside-manager-capture-level-within" -> {
+        Integer level =
+            change.endsWith("without-level") ? null : change.endsWith("deeper-level") ? 5 : 2;
+        User target = existingUser("target", Set.of(badjia), Set.of(country), Set.of(), level);
+        switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+        yield new CollectionChange(
+            target,
+            url -> POST(url + "/organisationUnits/" + bo.getUid()),
+            List.of(badjia, bo),
+            List.of(country),
+            List.of());
+      }
+      case "add-view-outside-manager-capture-without-level",
+          "add-view-outside-manager-capture-level-within" -> {
+        Integer level = change.endsWith("without-level") ? null : 2;
+        User target = existingUser("target", Set.of(badjia), Set.of(), Set.of(), level);
+        switchToManager(Set.of(bo), Set.of(country), Set.of(), 2);
+        yield new CollectionChange(
+            target,
+            url -> POST(url + "/dataViewOrganisationUnits/" + kenema.getUid()),
+            List.of(badjia),
+            List.of(kenema),
+            List.of());
+      }
+      case "org-unit-adds-user-inside",
+          "org-unit-adds-user-outside",
+          "org-unit-adds-user-outside-by-payload",
+          "superuser-org-unit-adds-user-outside" -> {
+        OrganisationUnit stored = change.endsWith("-inside") ? badjia : kenema;
+        User target = existingUser("target", Set.of(stored), Set.of(), Set.of());
+        if (change.startsWith("superuser")) {
+          switchToNewUser("superuser", "ALL");
+        } else {
+          switchToManager(Set.of(bo), Set.of(), Set.of(), "F_ORGANISATIONUNIT_ADD");
+        }
+        Function<String, HttpResponse> call =
+            change.endsWith("by-payload")
+                ? url ->
+                    POST(
+                        "/organisationUnits/" + bo.getUid() + "/users",
+                        "{'additions':[{'id':'" + target.getUid() + "'}]}")
+                : url -> POST("/organisationUnits/" + bo.getUid() + "/users/" + target.getUid());
+        yield new CollectionChange(target, call, List.of(stored, bo), List.of(), List.of());
+      }
+      case "org-unit-adds-user-with-view-outside" -> {
+        User target = existingUser("target", Set.of(badjia), Set.of(kenema), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of(), "F_ORGANISATIONUNIT_ADD");
+        yield new CollectionChange(
+            target,
+            url -> POST("/organisationUnits/" + bo.getUid() + "/users/" + target.getUid()),
+            List.of(badjia, bo),
+            List.of(kenema),
+            List.of());
+      }
+      case "org-unit-removes-user-outside-unit" -> {
+        User target = existingUser("target", Set.of(badjia, kenema), Set.of(), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of(), "F_ORGANISATIONUNIT_ADD");
+        yield new CollectionChange(
+            target,
+            url -> DELETE("/organisationUnits/" + kenema.getUid() + "/users/" + target.getUid()),
+            List.of(badjia),
+            List.of(),
+            List.of());
+      }
+      case "org-unit-removes-last-capture-of-user",
+          "org-unit-removes-last-capture-of-user-by-payload",
+          "org-unit-replaces-users-removing-last-capture" -> {
+        User target = existingUser("target", Set.of(badjia), Set.of(), Set.of());
+        switchToManager(Set.of(bo), Set.of(), Set.of(), "F_ORGANISATIONUNIT_ADD");
+        String users = "/organisationUnits/" + badjia.getUid() + "/users";
+        Function<String, HttpResponse> call =
+            switch (change) {
+              case "org-unit-removes-last-capture-of-user" ->
+                  url -> DELETE(users + "/" + target.getUid());
+              case "org-unit-removes-last-capture-of-user-by-payload" ->
+                  url ->
+                      DELETE(users, "{'identifiableObjects':[{'id':'" + target.getUid() + "'}]}");
+              default -> url -> PUT(users, "{'identifiableObjects':[]}");
+            };
+        yield new CollectionChange(target, call, List.of(), List.of(), List.of());
+      }
+      case "org-unit-adds-user-with-view-outside-manager-capture-without-level" -> {
+        User target = existingUser("target", Set.of(badjia), Set.of(country), Set.of());
+        switchToManager(Set.of(bo), Set.of(country), Set.of(), 2, "F_ORGANISATIONUNIT_ADD");
+        yield new CollectionChange(
+            target,
+            url -> POST("/organisationUnits/" + bo.getUid() + "/users/" + target.getUid()),
+            List.of(badjia, bo),
+            List.of(country),
+            List.of());
+      }
+      default -> throw new IllegalArgumentException(change);
+    };
+  }
+
+  /**
+   * A change of the users of an organisation unit is refused as a whole when the update of one of
+   * the users it changes would be refused: no user is changed.
+   */
+  @Test
+  void orgUnitUsersChangeRefusedForOneUserChangesNoUser() {
+    User inside = existingUser("inside", Set.of(badjia), Set.of(), Set.of());
+    User outside = existingUser("outside", Set.of(kenema), Set.of(), Set.of());
+    switchToManager(Set.of(bo), Set.of(), Set.of(), "F_ORGANISATIONUNIT_ADD");
+
+    HttpResponse response =
+        POST(
+            "/organisationUnits/" + bo.getUid() + "/users",
+            "{'additions':[{'id':'%s'},{'id':'%s'}]}".formatted(inside.getUid(), outside.getUid()));
+
+    assertEquals(ErrorCode.E7617, response.error(HttpStatus.FORBIDDEN).getErrorCode());
+    switchToAdminUser();
+    assertFalse(userService.getUser(inside.getUid()).getOrganisationUnits().contains(bo));
+    assertFalse(userService.getUser(outside.getUid()).getOrganisationUnits().contains(bo));
+  }
+
+  // -------------------------------------------------------------------------
   // Helpers
   // -------------------------------------------------------------------------
 
@@ -1699,6 +2039,16 @@ class UserOrgUnitScopeControllerTest extends H2ControllerIntegrationTestBase {
             report ->
                 report.getErrorProperty() + ":" + report.getArray("args").getString(0).string())
         .toList();
+  }
+
+  /** Asserts the status and returns the distinct error codes of the error reports. */
+  private static Set<ErrorCode> errorCodes(HttpResponse response, HttpStatus status) {
+    assertEquals(status, response.status(), () -> response.contentUnchecked().toString());
+    return response
+        .contentUnchecked()
+        .query(AT.find(JsonNodeType.OBJECT, obj -> obj.has("args") && obj.has("errorCode")))
+        .map(obj -> obj.as(JsonErrorReport.class).getErrorCode())
+        .collect(Collectors.toSet());
   }
 
   private static JsonErrorReport errorReport(HttpResponse response, ErrorCode code) {
