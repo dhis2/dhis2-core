@@ -193,5 +193,10 @@ public interface DataEntryService {
   LockStatus getEntryStatus(@CheckForNull UID dataSet, @Nonnull DataValueKey key)
       throws ConflictException;
 
+  /**
+   * @param optionCombos IDs of the COCs/AOCs to check (must not contain null values)
+   * @return category option IDs linked to the given set of COCs that are not readable by the
+   *     current user
+   */
   Set<UID> getNotReadableCategoryOptions(Collection<UID> optionCombos);
 }

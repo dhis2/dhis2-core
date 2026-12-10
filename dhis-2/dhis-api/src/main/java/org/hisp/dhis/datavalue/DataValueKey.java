@@ -31,6 +31,7 @@ package org.hisp.dhis.datavalue;
 
 import static java.util.Objects.requireNonNull;
 
+import java.util.function.Supplier;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.category.CategoryOptionCombo;
@@ -71,18 +72,15 @@ public record DataValueKey(
   }
 
   @Nonnull
-  public DataEntryValue toDeletedValue() {
-    return new DataEntryValue(
-        0,
-        dataElement,
-        orgUnit,
-        categoryOptionCombo,
-        attributeOptionCombo,
-        period,
-        null,
-        null,
-        null,
-        true);
+  public DataEntryValue toDeletedValue(Supplier<UID> defaultCoc) {
+    UID coc = categoryOptionCombo;
+    UID aoc = attributeOptionCombo;
+    if (coc == null || aoc == null) {
+      UID cocDefault = defaultCoc.get();
+      if (coc == null) coc = cocDefault;
+      if (aoc == null) aoc = cocDefault;
+    }
+    return new DataEntryValue(0, dataElement, orgUnit, coc, aoc, period, null, null, null, true);
   }
 
   public record Input(
