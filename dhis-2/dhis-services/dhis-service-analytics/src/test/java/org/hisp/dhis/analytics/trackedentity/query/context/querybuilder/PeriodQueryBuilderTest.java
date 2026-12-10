@@ -140,6 +140,44 @@ class PeriodQueryBuilderTest {
         "a grouped date is already ordered by the group by expression");
   }
 
+  /**
+   * The aggregate query owns its select columns, so a tracked entity date restricting it as a
+   * filter must not add the raw date column, which is not grouped on.
+   */
+  @Test
+  void trackedEntityDateFilterInAnAggregateAddsOnlyItsRestriction() {
+    DimensionIdentifier<DimensionParam> created =
+        trackedEntityDate(DimensionParamType.FILTERS, "2017");
+
+    RenderableSqlQuery query =
+        builder.buildSqlQuery(
+            aggregateContextGroupingBy(created), List.of(), List.of(created), List.of());
+
+    assertEquals(List.of(), query.getSelectFields());
+    assertEquals(1, query.getGroupableConditions().size());
+  }
+
+  @Test
+  void trackedEntityDateOutsideAnAggregateIsSelected() {
+    DimensionIdentifier<DimensionParam> created =
+        trackedEntityDate(DimensionParamType.DIMENSIONS, "2017");
+
+    RenderableSqlQuery query =
+        builder.buildSqlQuery(rowLevelContext(), List.of(), List.of(created), List.of());
+
+    assertEquals(1, query.getSelectFields().size());
+    assertEquals(1, query.getGroupableConditions().size());
+  }
+
+  private DimensionIdentifier<DimensionParam> trackedEntityDate(
+      DimensionParamType type, String... items) {
+    return DimensionIdentifier.of(
+            ElementWithOffset.emptyElementWithOffset(),
+            ElementWithOffset.emptyElementWithOffset(),
+            DimensionParam.ofObject(StaticDimension.CREATED.name(), type, UID, List.of(items)))
+        .withDefaultGroupId();
+  }
+
   private AnalyticsSortingParams ascendingSortOn(DimensionIdentifier<DimensionParam> dimension) {
     return AnalyticsSortingParams.builder()
         .index(0)

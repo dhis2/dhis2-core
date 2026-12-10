@@ -39,6 +39,7 @@ import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParamType;
 import org.hisp.dhis.analytics.common.params.dimension.ElementWithOffset;
+import org.hisp.dhis.period.PeriodDimension;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
 import org.junit.jupiter.api.Test;
@@ -49,35 +50,54 @@ class PeriodBucketColumnTest {
 
   @Test
   void resolvesBucketForRelativePeriod() {
-    assertEquals("yearly", PeriodBucketColumn.of(eventDate("THIS_YEAR")).orElseThrow());
-    assertEquals("monthly", PeriodBucketColumn.of(eventDate("LAST_12_MONTHS")).orElseThrow());
+    assertEquals("yearly", PeriodBucketColumn.of(List.of(eventDate("THIS_YEAR"))).orElseThrow());
+    assertEquals(
+        "monthly", PeriodBucketColumn.of(List.of(eventDate("LAST_12_MONTHS"))).orElseThrow());
   }
 
   @Test
   void resolvesBucketForIsoPeriod() {
-    assertEquals("yearly", PeriodBucketColumn.of(eventDate("2026")).orElseThrow());
-    assertEquals("monthly", PeriodBucketColumn.of(eventDate("202601", "202602")).orElseThrow());
+    assertEquals("yearly", PeriodBucketColumn.of(List.of(eventDate("2026"))).orElseThrow());
+    assertEquals(
+        "monthly", PeriodBucketColumn.of(List.of(eventDate("202601", "202602"))).orElseThrow());
   }
 
   @Test
   void doesNotResolveBucketForMixedPeriodTypes() {
-    assertFalse(PeriodBucketColumn.of(eventDate("THIS_YEAR", "202601")).isPresent());
+    assertFalse(PeriodBucketColumn.of(List.of(eventDate("THIS_YEAR", "202601"))).isPresent());
   }
 
   @Test
   void doesNotResolveBucketWithoutPeriodItems() {
-    assertFalse(PeriodBucketColumn.of(eventDate()).isPresent());
+    assertFalse(PeriodBucketColumn.of(List.of(eventDate())).isPresent());
   }
 
   @Test
   void doesNotResolveBucketForADateRange() {
-    assertFalse(PeriodBucketColumn.of(eventDate("2026-01-01_2026-12-31")).isPresent());
+    assertFalse(PeriodBucketColumn.of(List.of(eventDate("2026-01-01_2026-12-31"))).isPresent());
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"GE", "GT", "LE", "LT", "NE"})
   void comparisonsDoNotSelectAPeriodBucket(String operator) {
-    assertFalse(PeriodBucketColumn.of(eventDate(operator + ":2021-07-01")).isPresent());
+    assertFalse(PeriodBucketColumn.of(List.of(eventDate(operator + ":2021-07-01"))).isPresent());
+  }
+
+  /**
+   * A repeated dimension's entries are alternatives, so the bucket is read from all of them: one
+   * shared period type buckets whatever the order, and an entry of another type or without items
+   * selects no single bucket.
+   */
+  @Test
+  void resolvesBucketFromEveryEntryOfARepeatedDimension() {
+    assertEquals(
+        List.of("2026", "2025"),
+        PeriodBucketColumn.periods(List.of(eventDate("2026"), eventDate("2025"))).stream()
+            .map(PeriodDimension::getIsoDate)
+            .toList());
+    assertFalse(PeriodBucketColumn.of(List.of(eventDate("2026"), eventDate("202601"))).isPresent());
+    assertFalse(PeriodBucketColumn.of(List.of(eventDate("202601"), eventDate("2026"))).isPresent());
+    assertFalse(PeriodBucketColumn.of(List.of(eventDate("2026"), eventDate())).isPresent());
   }
 
   private DimensionIdentifier<DimensionParam> eventDate(String... items) {

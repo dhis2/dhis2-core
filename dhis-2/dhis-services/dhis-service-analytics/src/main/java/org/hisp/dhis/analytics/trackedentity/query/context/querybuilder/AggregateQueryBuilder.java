@@ -35,11 +35,13 @@ import static org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifie
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifierHelper.getEventLevelRequestKey;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifierHelper.isDataElement;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifierHelper.isOrgUnitObject;
+import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.CREATED;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.ENROLLMENTDATE;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.ENROLLMENT_STATUS;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.EVENT_DATE;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.EVENT_STATUS;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.INCIDENTDATE;
+import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.LASTUPDATED;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.OCCURREDDATE;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.OU;
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionParam.StaticDimension.OUNAME;
@@ -86,6 +88,7 @@ import org.hisp.dhis.analytics.trackedentity.query.context.sql.RenderableSqlQuer
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.SqlQueryBuilder;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.SqlQueryBuilders;
 import org.hisp.dhis.db.sql.PostgreSqlAnalyticsSqlBuilder;
+import org.hisp.dhis.period.PeriodDimension;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 
@@ -151,25 +154,36 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
           PROGRAM_STATUS, new GroupableColumn("enrollmentstatus", false));
 
   /**
+   * The tracked entity table column behind each tracked entity date. A date is grouped by period
+   * bucket, so it is owned here like a scoped date; every other tracked entity dimension is grouped
+   * on its column as it is and keeps its restriction with the builder that owns it.
+   */
+  private static final Map<StaticDimension, GroupableColumn> GROUPABLE_TRACKED_ENTITY_DATE_COLUMNS =
+      Map.of(
+          CREATED, new GroupableColumn("created", true),
+          LASTUPDATED, new GroupableColumn("lastupdated", true));
+
+  /**
    * Stands for a stage data element, whose value is read out of the event's data values rather than
    * from a column of its own.
    */
   private static final String DATA_VALUES_COLUMN = "eventdatavalues";
 
   /**
-   * The table column a groupable scoped dimension reads, and whether it holds a date grouped by
-   * period bucket rather than as a raw timestamp.
+   * The table column a groupable scoped dimension or tracked entity date reads, and whether it
+   * holds a date grouped by period bucket rather than as a raw timestamp.
    */
   private record GroupableColumn(String column, boolean dateBucketed) {}
 
   /**
-   * A sort on a scoped dimension is claimed here so that the order clause is built from the same
-   * expression the query groups on. Whether the dimension really is grouped can only be decided
-   * with the query context, so it is checked again in {@link #buildSqlQuery}.
+   * A sort on a scoped dimension or a tracked entity date is claimed here so that the order clause
+   * is built from the expression the query groups on, see {@link #addGroupedDimension}. Whether the
+   * dimension really is grouped can only be decided with the query context, so it is checked again
+   * in {@link #buildSqlQuery}.
    */
   @Getter
   private final List<Predicate<AnalyticsSortingParams>> sortingFilters =
-      List.of(sortingParams -> groupableScopedColumn(sortingParams.getOrderBy()).isPresent());
+      List.of(sortingParams -> groupableColumn(sortingParams.getOrderBy()).isPresent());
 
   @Getter
   private final List<Predicate<DimensionIdentifier<DimensionParam>>> dimensionFilters =
@@ -177,7 +191,7 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
           dimension ->
               OrgUnitQueryBuilder.isOu(dimension)
                   || TrackedEntityQueryBuilder.isTrackedEntity(dimension)
-                  || groupableScopedColumn(dimension).isPresent());
+                  || groupableColumn(dimension).isPresent());
 
   @Override
   public RenderableSqlQuery buildSqlQuery(
@@ -210,38 +224,40 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
 
     // Only dimension entries define the grouping and its period granularity. Filters may have
     // the same key, but must not replace that expression or contribute a second column.
-    Map<String, Renderable> groupedExpressions = new LinkedHashMap<>();
+    Map<String, Renderable> orderExpressions = new LinkedHashMap<>();
     groupedDimensions.forEach(
         dimension ->
-            groupedExpressions.put(
-                dimension.getKey(), addGroupedDimension(builder, dimension, sharedValue)));
+            orderExpressions.put(
+                dimension.getKey(),
+                addGroupedDimension(
+                    builder, dimension, queryContext.getContextParams(), sharedValue)));
 
     // Keep restrictions separate from projection. A filter on a grouped dimension reads the
     // same selected row, but its conditions must intersect the dimension's own restrictions.
     acceptedDimensions.stream()
-        .filter(dimension -> groupedExpressions.containsKey(dimension.getKey()))
-        .filter(dimension -> groupableScopedColumn(dimension).isPresent())
+        .filter(dimension -> orderExpressions.containsKey(dimension.getKey()))
+        .filter(dimension -> groupableColumn(dimension).isPresent())
         .filter(SqlQueryBuilders::hasRestrictions)
         .forEach(
             dimension ->
                 builder.groupableCondition(
                     GroupableCondition.of(
                         dimension.getDimension().getType() + ":" + dimension.getGroupId(),
-                        scopedRestriction(
+                        groupedRestriction(
                             queryContext,
                             dimension,
-                            groupableScopedColumn(dimension).orElseThrow(),
+                            groupableColumn(dimension).orElseThrow(),
                             sharedValue))));
 
     acceptedSortingParams.stream()
-        .filter(sortingParam -> groupedExpressions.containsKey(sortingParam.getOrderBy().getKey()))
+        .filter(sortingParam -> orderExpressions.containsKey(sortingParam.getOrderBy().getKey()))
         .forEach(
             sortingParam ->
                 builder.orderClause(
                     IndexedOrder.of(
                         sortingParam.getIndex(),
                         org.hisp.dhis.analytics.common.query.Order.of(
-                            groupedExpressions.get(sortingParam.getOrderBy().getKey()),
+                            orderExpressions.get(sortingParam.getOrderBy().getKey()),
                             sortingParam.getSortDirection()))));
 
     // The aggregate value column is the last select column and is not grouped.
@@ -252,47 +268,73 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
   }
 
   /**
-   * Contributes a dimension as both a select column and a group by key. A tracked entity dimension
-   * is a column on the main table, so one alias free field serves both clauses. An event scoped
-   * dimension is a subquery instead, and needs two fields: the select column is aliased to the
-   * header name, because the grid reads each row by header name, while the group by repeats the
-   * bare expression, since an alias is not a valid group by key.
+   * Contributes a dimension as both a select column and a group by key. A dimension {@link
+   * #groupableColumn} names no column for is a tracked entity attribute or static field other than
+   * a date: a column on the main table, so one alias free field serves both clauses. Any other
+   * dimension is an expression, a subquery for a program or stage scoped dimension and possibly a
+   * period bucket for a date, so it needs two fields: the select column is aliased to the header
+   * name, because the grid reads each row by header name, while the group by repeats the bare
+   * expression, since an alias is not a valid group by key.
+   *
+   * <p>A date the request asked for by period is grouped on its period bucket: the column of the
+   * single event or enrollment chosen for each tracked entity, or of the tracked entity itself,
+   * reduced to the period it falls in. A date without a resolvable period is grouped as it is,
+   * which is how the enrollment aggregate endpoint answers the same request.
+   *
+   * @return the expression a sort on the dimension orders by. That is the grouped expression,
+   *     except for a period bucket: a period label does not sort as a date, {@code 2015W10} comes
+   *     before {@code 2015W2} as text, so a bucket is ordered by the earliest date it holds.
+   *     Buckets of one period type do not overlap, so this is the order of their start dates.
    */
   private Renderable addGroupedDimension(
       RenderableSqlQuery.RenderableSqlQueryBuilder builder,
       DimensionIdentifier<DimensionParam> dimension,
+      ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> contextParams,
       EventValue sharedValue) {
-    Optional<GroupableColumn> scopedColumn = groupableScopedColumn(dimension);
+    Optional<GroupableColumn> column = groupableColumn(dimension);
 
-    if (scopedColumn.isEmpty()) {
+    if (column.isEmpty()) {
       Field field = Field.ofDimensionIdentifier(dimension);
       builder.selectField(field);
       builder.groupByField(field);
       return field;
     }
 
-    Renderable expression = groupedScopedExpression(dimension, scopedColumn.get(), sharedValue);
-    builder.selectField(Field.ofUnquoted(expression, groupedDimensionName(dimension)));
-    builder.groupByField(Field.ofUnquoted(expression, ""));
+    Renderable expression = columnExpression(dimension, column.get().column(), sharedValue);
+    Optional<String> bucket =
+        column.get().dateBucketed()
+            ? PeriodBucketColumn.of(entriesOf(contextParams, dimension))
+            : Optional.empty();
+    Renderable groupedExpression =
+        bucket
+            .<Renderable>map(
+                periodBucket ->
+                    () ->
+                        periodBucketRenderer.renderPeriodBucketExpression(
+                            expression.render(), periodBucket))
+            .orElse(expression);
 
-    return expression;
+    builder.selectField(Field.ofUnquoted(groupedExpression, groupedDimensionName(dimension)));
+    builder.groupByField(Field.ofUnquoted(groupedExpression, ""));
+
+    return bucket.isPresent() ? () -> "min(" + expression.render() + ")" : groupedExpression;
   }
 
   /**
-   * Returns the restriction of a grouped scoped dimension, read from the same row the dimension is
-   * grouped on. The builders that own the restriction of a dimension the query does not group by
-   * step aside for one it does, see {@link #isGroupedInAggregate}, so that a request does not
-   * filter on one event and group on another.
+   * Returns the restriction of a grouped dimension this builder owns, read from the same column the
+   * dimension is grouped on. The builders that own the restriction of a dimension the query does
+   * not group by step aside for one it does, see {@link #isGroupedInAggregate}, so that a request
+   * does not filter on one event and group on another.
    *
    * <p>A date is restricted on the date itself rather than on its period bucket, so an explicit
    * period and a date range restrict the same way.
    */
-  private Renderable scopedRestriction(
+  private Renderable groupedRestriction(
       QueryContext queryContext,
       DimensionIdentifier<DimensionParam> dimension,
       GroupableColumn column,
       EventValue sharedValue) {
-    ScopedColumnResolver columnResolver = name -> scopedExpression(dimension, name, sharedValue);
+    ScopedColumnResolver columnResolver = name -> columnExpression(dimension, name, sharedValue);
 
     if (isOrgUnitUid(dimension)) {
       return dimension.isEventDimension()
@@ -333,51 +375,26 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
 
   /**
    * Whether this builder owns the given dimension's restriction, select column and ordering, which
-   * is the case only for a scoped dimension the aggregate query groups by. A builder that would
-   * otherwise contribute any of the three must step aside when this holds, so that the query
-   * filters, groups and orders on the same event or enrollment.
+   * is the case only for a scoped dimension or a tracked entity date the aggregate query groups by.
+   * A builder that would otherwise contribute any of the three must step aside when this holds, so
+   * that the query filters, groups and orders on the same event, enrollment or date bucket.
    *
-   * <p>A tracked entity dimension is deliberately excluded even when grouped: this builder does not
-   * produce its restriction, so claiming it would drop the restriction altogether and answer over
-   * every item rather than the requested ones.
+   * <p>Any other tracked entity dimension is deliberately excluded even when grouped: this builder
+   * does not produce its restriction, so claiming it would drop the restriction altogether and
+   * answer over every item rather than the requested ones.
    */
   public static boolean isGroupedInAggregate(
       QueryContext queryContext, DimensionIdentifier<DimensionParam> dimension) {
     return queryContext.isAggregate()
-        && groupableScopedColumn(dimension).isPresent()
+        && groupableColumn(dimension).isPresent()
         && getGroupedDimensionKeys(queryContext.getContextParams()).contains(dimension.getKey());
   }
 
   /**
-   * Returns the expression an event scoped dimension is grouped on: the column of the single event
-   * chosen for each tracked entity, reduced to a period bucket when the dimension is a date the
-   * request asked for by period. A date without a resolvable period is grouped as it is, which is
-   * how the enrollment aggregate endpoint answers the same request.
-   */
-  private Renderable groupedScopedExpression(
-      DimensionIdentifier<DimensionParam> dimension,
-      GroupableColumn column,
-      EventValue sharedValue) {
-    Renderable scopedExpression = scopedExpression(dimension, column.column(), sharedValue);
-
-    if (!column.dateBucketed()) {
-      return scopedExpression;
-    }
-
-    return PeriodBucketColumn.of(dimension)
-        .map(
-            bucket ->
-                (Renderable)
-                    () ->
-                        periodBucketRenderer.renderPeriodBucketExpression(
-                            scopedExpression.render(), bucket))
-        .orElse(scopedExpression);
-  }
-
-  /**
-   * Returns the expression reading the given column from the single event or enrollment chosen for
-   * each tracked entity. The enrollment expression is the one the row level endpoint already sorts
-   * and filters on, so a grouped enrollment dimension agrees with a sort on the same dimension.
+   * Returns the expression reading the given column from the tracked entity, or from the single
+   * event or enrollment chosen for each tracked entity. The enrollment expression is the one the
+   * row level endpoint already sorts and filters on, so a grouped enrollment dimension agrees with
+   * a sort on the same dimension.
    *
    * <p>When {@code value=} matches a grouped stage and effective offset, every grouped field in
    * that scope reads the joined event used by the value aggregation. Other scopes retain their
@@ -387,7 +404,7 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
    * <p>The consequence is that {@code EVENT_STATUS} never groups a tracked entity under {@code
    * SCHEDULE}, since a scheduled event is never the chosen row.
    */
-  private static Renderable scopedExpression(
+  private static Renderable columnExpression(
       DimensionIdentifier<DimensionParam> dimension, String column, EventValue sharedValue) {
     if (isGroupableDataElement(dimension)) {
       return dataElementExpression(
@@ -398,6 +415,10 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
 
     if (matchesEventValue(dimension, sharedValue)) {
       return Field.of(EVENT_VALUE_ALIAS, () -> column, "");
+    }
+
+    if (dimension.isTeDimension()) {
+      return Field.of(TRACKED_ENTITY_ALIAS, () -> column, "");
     }
 
     return dimension.isEventDimension()
@@ -449,28 +470,38 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
   }
 
   /**
-   * Returns the table column a program or stage scoped dimension groups on, or empty when the
-   * dimension is not one this query can group on. An event scoped dimension reads the event table
-   * and an enrollment scoped one the enrollment table, so the two have their own supported sets.
+   * Returns the table column a dimension is grouped on when this builder owns its restriction,
+   * select column and ordering: a program or stage scoped dimension, or a tracked entity date. It
+   * is empty for any other dimension, including the tracked entity dimensions grouped on their own
+   * column. An event scoped dimension reads the event table, an enrollment scoped one the
+   * enrollment table and a tracked entity date the tracked entity table, so each has its own
+   * supported set.
    */
-  static Optional<GroupableColumn> groupableScopedColumn(
-      DimensionIdentifier<DimensionParam> dimension) {
+  static Optional<GroupableColumn> groupableColumn(DimensionIdentifier<DimensionParam> dimension) {
     if (isGroupableDataElement(dimension)) {
       return Optional.of(new GroupableColumn(DATA_VALUES_COLUMN, false));
     }
 
     if (dimension.isEventDimension()) {
-      return scopedColumn(dimension, GROUPABLE_EVENT_COLUMNS);
+      return columnOf(dimension, GROUPABLE_EVENT_COLUMNS);
     }
 
     if (dimension.isEnrollmentDimension()) {
-      return scopedColumn(dimension, GROUPABLE_ENROLLMENT_COLUMNS);
+      return columnOf(dimension, GROUPABLE_ENROLLMENT_COLUMNS);
+    }
+
+    if (dimension.isTeDimension()) {
+      return columnOf(dimension, GROUPABLE_TRACKED_ENTITY_DATE_COLUMNS);
     }
 
     return Optional.empty();
   }
 
-  private static Optional<GroupableColumn> scopedColumn(
+  /**
+   * Returns the column the given table holds for the dimension, looked up by its static dimension,
+   * or by {@code ou} for an org unit whose items have been resolved.
+   */
+  private static Optional<GroupableColumn> columnOf(
       DimensionIdentifier<DimensionParam> dimension,
       Map<StaticDimension, GroupableColumn> columns) {
     if (isOrgUnitObject(dimension)) {
@@ -537,9 +568,9 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
    * Returns the keys of the dimensions the query groups by: the ones asked for in the {@code
    * dimension} param that can also be grouped on. Those are the registration org unit, the tracked
    * entity static fields, the attributes, and the program or stage scoped dimensions that {@link
-   * #groupableScopedColumn} names a column for. The raw request is needed because the parsed
-   * dimensions also contain the attributes the mapper adds for row level display, and those must
-   * stay out of the GROUP BY. What is grouped here is also what can be sorted on.
+   * #groupableColumn} names a column for. The raw request is needed because the parsed dimensions
+   * also contain the attributes the mapper adds for row level display, and those must stay out of
+   * the GROUP BY. What is grouped here is also what can be sorted on.
    *
    * <p>A scoped dimension is read from the selected enrollment or event, using a scalar subquery or
    * the shared event-value join. A dimension neither the tracked entity table nor that selection
@@ -586,6 +617,32 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
   }
 
   /**
+   * Returns the periods a grouped date dimension is bucketed into, which are the values its column
+   * can take, or none when it is grouped on its raw date. Every {@code dimension} parameter naming
+   * the dimension counts, see {@link #entriesOf}.
+   */
+  public static List<PeriodDimension> getGroupedPeriods(
+      ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> contextParams,
+      DimensionIdentifier<DimensionParam> dimension) {
+    return PeriodBucketColumn.periods(entriesOf(contextParams, dimension));
+  }
+
+  /**
+   * Returns the parsed entries of every {@code dimension} parameter naming the given dimension. A
+   * request may repeat a dimension, {@code dimension=CREATED:2017&dimension=CREATED:2015}, and the
+   * entries share one restriction group, so they are alternatives: the period the dimension is
+   * grouped on must be read from all of them, or it would depend on the order of the parameters.
+   */
+  private static List<DimensionIdentifier<DimensionParam>> entriesOf(
+      ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> contextParams,
+      DimensionIdentifier<DimensionParam> dimension) {
+    return contextParams.getCommonParsed().getDimensionIdentifiers().stream()
+        .filter(entry -> entry.getDimension().isDimension())
+        .filter(entry -> entry.getKey().equals(dimension.getKey()))
+        .toList();
+  }
+
+  /**
    * Whether the dimension can be a group by key: a tracked entity dimension with a column on the
    * tracked entity table, or an event scoped dimension whose value the query can read from the
    * single event chosen for each tracked entity.
@@ -595,7 +652,7 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
       return OrgUnitQueryBuilder.isOu(dimension) || hasTrackedEntityColumn(dimension);
     }
 
-    return groupableScopedColumn(dimension).isPresent();
+    return groupableColumn(dimension).isPresent();
   }
 
   /**

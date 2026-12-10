@@ -36,6 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.common.CommonRequestParams;
 import org.hisp.dhis.analytics.common.ContextParams;
@@ -67,6 +69,7 @@ import org.hisp.dhis.db.sql.ClickHouseAnalyticsSqlBuilder;
 import org.hisp.dhis.db.sql.DorisAnalyticsSqlBuilder;
 import org.hisp.dhis.db.sql.PostgreSqlAnalyticsSqlBuilder;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
+import org.hisp.dhis.period.PeriodDimension;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
@@ -236,6 +239,190 @@ class AggregateQueryBuilderTest {
     assertEquals(
         List.of(expected + " as \"" + PROGRAM_STAGE_UID + ".eventdate\"", "count(1) as \"value\""),
         query.getSelectFields().stream().map(Field::render).toList());
+  }
+
+  /**
+   * A tracked entity date is grouped on the period the request asked for, like a program or stage
+   * date, so {@code CREATED:2017} answers with one row for {@code 2017} rather than one row per
+   * timestamp.
+   */
+  @ParameterizedTest
+  @CsvSource({"CREATED,created,2017,yearly", "LASTUPDATED,lastupdated,201701,monthly"})
+  void trackedEntityDateIsGroupedByItsPeriodBucket(
+      StaticDimension staticDimension, String column, String period, String bucket) {
+    DimensionIdentifier<DimensionParam> date = trackedEntityDimension(staticDimension, period);
+    ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> ctx = contextParams(date);
+
+    RenderableSqlQuery query =
+        builder.buildSqlQuery(
+            QueryContext.of(ctx, new SqlParameterManager()), List.of(), List.of(date), List.of());
+
+    String expected =
+        new DefaultStageDatePeriodBucketSqlRenderer(new PostgreSqlAnalyticsSqlBuilder())
+            .renderPeriodBucketExpression("t_1.\"" + column + "\"", bucket);
+
+    assertEquals(List.of(expected), query.getGroupByFields().stream().map(Field::render).toList());
+    assertEquals(
+        List.of(expected + " as \"" + column + "\"", "count(1) as \"value\""),
+        query.getSelectFields().stream().map(Field::render).toList());
+  }
+
+  /**
+   * A tracked entity date without a single period type, such as one without items or restricted to
+   * a date range, is grouped on the date as it is, as a program or stage date is.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      value = {"''", "2019-01-01_2019-12-31", "2017;201701"},
+      emptyValue = "")
+  void trackedEntityDateWithoutASinglePeriodTypeIsGroupedRaw(String items) {
+    DimensionIdentifier<DimensionParam> date =
+        trackedEntityDimension(
+            StaticDimension.CREATED, items.isEmpty() ? new String[0] : items.split(";"));
+    ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> ctx = contextParams(date);
+
+    RenderableSqlQuery query =
+        builder.buildSqlQuery(
+            QueryContext.of(ctx, new SqlParameterManager()), List.of(), List.of(date), List.of());
+
+    assertEquals(
+        List.of("t_1.\"created\""), query.getGroupByFields().stream().map(Field::render).toList());
+  }
+
+  /**
+   * A grouped tracked entity date is restricted on the same column it is grouped on, here rather
+   * than by {@link PeriodQueryBuilder}, so that one builder owns its restriction, select column and
+   * ordering.
+   */
+  @Test
+  void groupedTrackedEntityDateIsRestrictedByThisBuilder() {
+    DimensionIdentifier<DimensionParam> date =
+        trackedEntityDimension(StaticDimension.CREATED, "2017").withDefaultGroupId();
+    QueryContext queryContext = QueryContext.of(contextParams(date), new SqlParameterManager());
+
+    assertTrue(AggregateQueryBuilder.isGroupedInAggregate(queryContext, date));
+
+    RenderableSqlQuery query =
+        builder.buildSqlQuery(queryContext, List.of(), List.of(date), List.of());
+
+    assertEquals(1, query.getGroupableConditions().size());
+    String restriction = RootConditionRenderer.of(query.getGroupableConditions()).render();
+    assertTrue(
+        restriction.contains("t_1.\"created\""),
+        "the restriction must read the tracked entity column, got " + restriction);
+  }
+
+  /**
+   * A period label does not sort as a date: as text, {@code 2015W10} comes before {@code 2015W2}. A
+   * sort on a bucketed tracked entity date therefore orders by the earliest date of each bucket,
+   * which for buckets of one period type is the order of their start dates.
+   */
+  @ParameterizedTest
+  @EnumSource(SortDirection.class)
+  void sortingOnABucketedTrackedEntityDateOrdersByTheEarliestDateOfEachBucket(
+      SortDirection direction) {
+    DimensionIdentifier<DimensionParam> groupedDate =
+        trackedEntityDimension(StaticDimension.CREATED, "2015W2", "2015W10");
+    AnalyticsSortingParams sort =
+        AnalyticsSortingParams.builder()
+            .index(0)
+            .orderBy(
+                DimensionIdentifier.of(
+                    ElementWithOffset.emptyElementWithOffset(),
+                    ElementWithOffset.emptyElementWithOffset(),
+                    DimensionParam.ofObject(
+                        StaticDimension.CREATED.name(),
+                        DimensionParamType.SORTING,
+                        UID,
+                        List.of())))
+            .sortDirection(direction)
+            .build();
+
+    assertTrue(builder.getSortingFilters().stream().allMatch(f -> f.test(sort)));
+
+    RenderableSqlQuery query =
+        builder.buildSqlQuery(
+            QueryContext.of(contextParams(groupedDate), new SqlParameterManager()),
+            List.of(),
+            List.of(groupedDate),
+            List.of(sort));
+
+    assertTrue(
+        query.getGroupByFields().get(0).render().contains("\"weekly\""),
+        "the grouped date must be bucketed by week, got "
+            + query.getGroupByFields().get(0).render());
+    assertEquals(
+        List.of(
+            org.hisp.dhis.analytics.common.query.Order.of(() -> "min(t_1.\"created\")", direction)
+                .render()),
+        query.getOrderClauses().stream().map(clause -> clause.getRenderable().render()).toList());
+  }
+
+  /**
+   * A repeated date dimension adds alternatives to one dimension, as its restrictions are joined
+   * with OR. The period bucket is therefore decided by the items of every entry together, whatever
+   * the order of the parameters: one shared period type buckets, mixed types group the raw date.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      value = {"2017,2015,yearly", "2015,2017,yearly", "2017,201501,''", "201501,2017,''"},
+      emptyValue = "")
+  void repeatedTrackedEntityDateIsGroupedOnTheItemsOfEveryEntry(
+      String first, String second, String bucket) {
+    DimensionIdentifier<DimensionParam> firstDate =
+        trackedEntityDimension(StaticDimension.CREATED, first);
+    DimensionIdentifier<DimensionParam> secondDate =
+        trackedEntityDimension(StaticDimension.CREATED, second);
+
+    RenderableSqlQuery query =
+        builder.buildSqlQuery(
+            QueryContext.of(contextParams(firstDate, secondDate), new SqlParameterManager()),
+            List.of(),
+            List.of(firstDate, secondDate),
+            List.of());
+
+    String rawDate = "t_1.\"created\"";
+    String expected =
+        bucket.isEmpty()
+            ? rawDate
+            : new DefaultStageDatePeriodBucketSqlRenderer(new PostgreSqlAnalyticsSqlBuilder())
+                .renderPeriodBucketExpression(rawDate, bucket);
+
+    assertEquals(List.of(expected), query.getGroupByFields().stream().map(Field::render).toList());
+  }
+
+  /**
+   * The periods a repeated date dimension is reported under in the metaData are those of every
+   * entry, whatever the order of the parameters, and none when the entries mix period types.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      value = {"2017,2015,2015;2017", "2015,2017,2015;2017", "2017,201501,''", "201501,2017,''"},
+      emptyValue = "")
+  void repeatedTrackedEntityDateListsThePeriodsOfEveryEntry(
+      String first, String second, String periods) {
+    DimensionIdentifier<DimensionParam> firstDate =
+        trackedEntityDimension(StaticDimension.CREATED, first);
+    DimensionIdentifier<DimensionParam> secondDate =
+        trackedEntityDimension(StaticDimension.CREATED, second);
+
+    Set<String> expected = periods.isEmpty() ? Set.of() : Set.of(periods.split(";"));
+
+    assertEquals(
+        expected,
+        AggregateQueryBuilder.getGroupedPeriods(contextParams(firstDate, secondDate), firstDate)
+            .stream()
+            .map(PeriodDimension::getIsoDate)
+            .collect(Collectors.toSet()));
+  }
+
+  private DimensionIdentifier<DimensionParam> trackedEntityDimension(
+      StaticDimension staticDimension, String... items) {
+    return DimensionIdentifier.of(
+        ElementWithOffset.emptyElementWithOffset(),
+        ElementWithOffset.emptyElementWithOffset(),
+        DimensionParam.ofObject(
+            staticDimension.name(), DimensionParamType.DIMENSIONS, UID, List.of(items)));
   }
 
   @ParameterizedTest
@@ -598,11 +785,12 @@ class AggregateQueryBuilderTest {
 
   /**
    * A sorting parameter carries no items, so it cannot say which period a date is bucketed into.
-   * The order clause has to come from the grouped dimension's own expression, or it orders by the
-   * raw date while the query groups by the bucket, which is invalid grouped SQL.
+   * The order clause has to come from the grouped dimension: it orders by the earliest date of each
+   * bucket, an aggregate that is valid grouped SQL, rather than by the raw date, which is not, or
+   * by the period label, which does not sort as a date.
    */
   @Test
-  void sortingOnAGroupedBucketedDateOrdersByTheBucketExpression() {
+  void sortingOnAGroupedBucketedDateOrdersByTheEarliestDateOfEachBucket() {
     DimensionIdentifier<DimensionParam> groupedDate =
         eventScopedDimension(StaticDimension.EVENT_DATE, "202107", "202108");
     DimensionIdentifier<DimensionParam> sortDate =
@@ -627,10 +815,13 @@ class AggregateQueryBuilderTest {
     assertTrue(
         groupedExpression.contains("dateperiodstructure"),
         "the grouped date must be bucketed, got " + groupedExpression);
+    String order = query.getOrderClauses().get(0).getRenderable().render();
     assertTrue(
-        query.getOrderClauses().get(0).getRenderable().render().contains(groupedExpression),
-        "the order clause must reuse the bucketed grouped expression, got "
-            + query.getOrderClauses().get(0).getRenderable().render());
+        order.startsWith("min(") && order.contains("\"occurreddate\""),
+        "the order clause must take the earliest event date of each bucket, got " + order);
+    assertFalse(
+        order.contains("dateperiodstructure"),
+        "the order clause must not sort by the period label, got " + order);
   }
 
   private DimensionIdentifier<DimensionParam> eventScopedSortingDimension(
@@ -652,9 +843,9 @@ class AggregateQueryBuilderTest {
 
   /**
    * A tracked entity dimension's restriction stays with the builder that owns it. This builder only
-   * takes over the restriction of a scoped dimension, whose expression it alone can produce, so
-   * claiming a tracked entity dimension too would drop its restriction entirely and answer over
-   * every item instead of the requested ones.
+   * takes over the restriction of a scoped dimension or a tracked entity date, whose expression it
+   * alone can produce, so claiming any other tracked entity dimension would drop its restriction
+   * entirely and answer over every item instead of the requested ones.
    */
   @Test
   void trackedEntityDimensionsAreNotClaimedFromTheirOwnBuilder() {
@@ -893,16 +1084,23 @@ class AggregateQueryBuilderTest {
         dimensionParam);
   }
 
+  @SafeVarargs
   private ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> contextParams(
-      DimensionIdentifier<DimensionParam> dimension) {
+      DimensionIdentifier<DimensionParam>... dimensions) {
     return ContextParams.<TrackedEntityRequestParams, TrackedEntityQueryParams>builder()
         .typedParsed(
             TrackedEntityQueryParams.builder()
                 .aggregate(true)
                 .trackedEntityType(trackedEntityType)
                 .build())
-        .commonRaw(new CommonRequestParams().withDimension(Set.of(dimension.getKey())))
-        .commonParsed(CommonParsedParams.builder().dimensionIdentifiers(List.of(dimension)).build())
+        .commonRaw(
+            new CommonRequestParams()
+                .withDimension(
+                    Stream.of(dimensions)
+                        .map(DimensionIdentifier::getKey)
+                        .collect(Collectors.toSet())))
+        .commonParsed(
+            CommonParsedParams.builder().dimensionIdentifiers(List.of(dimensions)).build())
         .build();
   }
 

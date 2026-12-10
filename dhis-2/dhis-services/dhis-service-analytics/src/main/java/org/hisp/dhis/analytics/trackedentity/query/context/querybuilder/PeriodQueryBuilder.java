@@ -96,10 +96,14 @@ public class PeriodQueryBuilder extends SqlQueryBuilderAdaptor {
       List<AnalyticsSortingParams> acceptedSortingParams) {
     RenderableSqlQuery.RenderableSqlQueryBuilder builder = RenderableSqlQuery.builder();
 
-    streamDimensions(acceptedHeaders, acceptedDimensions, acceptedSortingParams)
-        .filter(DimensionIdentifier::isTeDimension)
-        .map(PeriodQueryBuilder::asField)
-        .forEach(builder::selectField);
+    // In aggregate mode the AggregateQueryBuilder owns the SELECT: a raw date column it does not
+    // group on would make the grouped query invalid.
+    if (!ctx.isAggregate()) {
+      streamDimensions(acceptedHeaders, acceptedDimensions, acceptedSortingParams)
+          .filter(DimensionIdentifier::isTeDimension)
+          .map(PeriodQueryBuilder::asField)
+          .forEach(builder::selectField);
+    }
 
     streamDimensions(acceptedHeaders, acceptedDimensions, acceptedSortingParams)
         .filter(not(DimensionIdentifier::isTeDimension))
