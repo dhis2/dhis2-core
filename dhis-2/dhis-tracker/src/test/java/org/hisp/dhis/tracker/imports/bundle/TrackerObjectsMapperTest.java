@@ -172,6 +172,7 @@ class TrackerObjectsMapperTest extends TrackerTestBase {
     TrackedEntity actual = TrackerObjectsMapper.map(preheat, trackedEntity, creatingUser);
 
     assertMappedTrackedEntity(trackedEntity, actual, creatingUser, creatingUser);
+    assertEquals(NOW, actual.getCreatedAtClient());
   }
 
   @Test
@@ -460,6 +461,97 @@ class TrackerObjectsMapperTest extends TrackerTestBase {
   }
 
   @Test
+  void shouldKeepSavedCreatedAtClientWhenTrackedEntityIsUpdated() {
+    preheat.putTrackedEntities(List.of(trackedEntity()));
+    org.hisp.dhis.tracker.imports.domain.TrackedEntity trackedEntity =
+        org.hisp.dhis.tracker.imports.domain.TrackedEntity.builder()
+            .trackedEntity(TE_UID)
+            .orgUnit(MetadataIdentifier.ofUid(organisationUnit.getUid()))
+            .trackedEntityType(MetadataIdentifier.ofUid(trackerEntityType))
+            .createdAtClient(YESTERDAY.toInstant())
+            .build();
+
+    TrackedEntity actual = TrackerObjectsMapper.map(preheat, trackedEntity, updatingUser);
+
+    assertEquals(NOW, actual.getCreatedAtClient());
+  }
+
+  @Test
+  void shouldSetCreatedAtClientWhenEnrollmentIsCreated() {
+    preheat.putTrackedEntities(List.of(trackedEntity()));
+    org.hisp.dhis.tracker.imports.domain.Enrollment enrollment =
+        enrollmentBuilder().createdAtClient(YESTERDAY.toInstant()).build();
+
+    Enrollment actual = TrackerObjectsMapper.map(preheat, enrollment, creatingUser);
+
+    assertEquals(YESTERDAY, actual.getCreatedAtClient());
+  }
+
+  @Test
+  void shouldKeepSavedCreatedAtClientWhenEnrollmentIsUpdatedWithoutIt() {
+    preheat.putEnrollments(List.of(enrollment(ACTIVE)));
+    org.hisp.dhis.tracker.imports.domain.Enrollment enrollment = enrollmentBuilder().build();
+
+    Enrollment actual = TrackerObjectsMapper.map(preheat, enrollment, updatingUser);
+
+    assertEquals(NOW, actual.getCreatedAtClient());
+  }
+
+  @Test
+  void shouldSetCreatedAtClientWhenEventIsCreated() {
+    preheat.putEnrollments(List.of(event(EventStatus.ACTIVE).getEnrollment()));
+    org.hisp.dhis.tracker.imports.domain.TrackerEvent event =
+        eventBuilder().createdAtClient(YESTERDAY.toInstant()).build();
+
+    TrackerEvent actual = TrackerObjectsMapper.map(preheat, event, creatingUser);
+
+    assertEquals(YESTERDAY, actual.getCreatedAtClient());
+  }
+
+  @Test
+  void shouldKeepSavedCreatedAtClientWhenEventIsUpdatedWithoutIt() {
+    preheat.putTrackerEvents(List.of(event(EventStatus.ACTIVE)));
+    org.hisp.dhis.tracker.imports.domain.TrackerEvent event = eventBuilder().build();
+
+    TrackerEvent actual = TrackerObjectsMapper.map(preheat, event, updatingUser);
+
+    assertEquals(NOW, actual.getCreatedAtClient());
+  }
+
+  @Test
+  void shouldKeepSavedCreatedAtClientWhenEventIsUpdatedWithADifferentOne() {
+    preheat.putTrackerEvents(List.of(event(EventStatus.ACTIVE)));
+    org.hisp.dhis.tracker.imports.domain.TrackerEvent event =
+        eventBuilder().createdAtClient(YESTERDAY.toInstant()).build();
+
+    TrackerEvent actual = TrackerObjectsMapper.map(preheat, event, updatingUser);
+
+    assertEquals(NOW, actual.getCreatedAtClient());
+  }
+
+  private org.hisp.dhis.tracker.imports.domain.Enrollment.EnrollmentBuilder enrollmentBuilder() {
+    return org.hisp.dhis.tracker.imports.domain.Enrollment.builder()
+        .enrollment(ENROLLMENT_UID)
+        .trackedEntity(TE_UID)
+        .program(MetadataIdentifier.ofUid(PROGRAM_UID))
+        .orgUnit(MetadataIdentifier.ofUid(ORGANISATION_UNIT_UID))
+        .status(EnrollmentStatus.ACTIVE)
+        .enrolledAt(NOW.toInstant())
+        .attributeOptionCombo(MetadataIdentifier.EMPTY_UID);
+  }
+
+  private org.hisp.dhis.tracker.imports.domain.TrackerEvent.TrackerEventBuilder eventBuilder() {
+    return org.hisp.dhis.tracker.imports.domain.TrackerEvent.builder()
+        .event(EVENT_UID)
+        .enrollment(ENROLLMENT_UID)
+        .status(EventStatus.ACTIVE)
+        .programStage(MetadataIdentifier.ofUid(PROGRAM_STAGE_UID))
+        .program(MetadataIdentifier.ofUid(PROGRAM_UID))
+        .orgUnit(MetadataIdentifier.ofUid(ORGANISATION_UNIT_UID))
+        .attributeOptionCombo(MetadataIdentifier.EMPTY_UID);
+  }
+
+  @Test
   void testMapRelationshipFromTEToEnrollment() {
     preheat.putTrackedEntities(List.of(trackedEntity()));
     preheat.putEnrollments(List.of(enrollment(ACTIVE)));
@@ -525,8 +617,6 @@ class TrackerObjectsMapperTest extends TrackerTestBase {
     assertEquals(UserInfoSnapshot.from(createdBy), actual.getCreatedByUserInfo());
     assertEquals(UserInfoSnapshot.from(updatedBy), actual.getLastUpdatedByUserInfo());
     assertEquals(
-        DateUtils.fromInstant(trackedEntity.getCreatedAtClient()), actual.getCreatedAtClient());
-    assertEquals(
         DateUtils.fromInstant(trackedEntity.getUpdatedAtClient()), actual.getLastUpdatedAtClient());
     assertEquals(trackedEntity.isPotentialDuplicate(), actual.isPotentialDuplicate());
     assertEquals(trackedEntity.isInactive(), actual.isInactive());
@@ -544,8 +634,6 @@ class TrackerObjectsMapperTest extends TrackerTestBase {
     assertEquals(enrollment.getProgram().getIdentifier(), actual.getProgram().getUid());
     assertEquals(UserInfoSnapshot.from(createdBy), actual.getCreatedByUserInfo());
     assertEquals(UserInfoSnapshot.from(updatedBy), actual.getLastUpdatedByUserInfo());
-    assertEquals(
-        DateUtils.fromInstant(enrollment.getCreatedAtClient()), actual.getCreatedAtClient());
     assertEquals(
         DateUtils.fromInstant(enrollment.getUpdatedAtClient()), actual.getLastUpdatedAtClient());
     assertEquals(DateUtils.fromInstant(enrollment.getEnrolledAt()), actual.getEnrollmentDate());
@@ -566,7 +654,6 @@ class TrackerObjectsMapperTest extends TrackerTestBase {
     assertEquals(event.getProgramStage().getIdentifier(), actual.getProgramStage().getUid());
     assertEquals(UserInfoSnapshot.from(createdBy), actual.getCreatedByUserInfo());
     assertEquals(UserInfoSnapshot.from(updatedBy), actual.getLastUpdatedByUserInfo());
-    assertEquals(DateUtils.fromInstant(event.getCreatedAtClient()), actual.getCreatedAtClient());
     assertEquals(
         DateUtils.fromInstant(event.getUpdatedAtClient()), actual.getLastUpdatedAtClient());
     assertEquals(DateUtils.fromInstant(event.getScheduledAt()), actual.getScheduledDate());

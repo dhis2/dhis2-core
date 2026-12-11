@@ -59,6 +59,7 @@ public interface EnrollmentMapper extends PreheatMapper<Enrollment> {
   @Mapping(target = "organisationUnit")
   @Mapping(target = "attributeOptionCombo")
   @Mapping(target = "created")
+  @Mapping(target = "createdAtClient")
   @Mapping(target = "occurredDate")
   @Mapping(target = "enrollmentDate")
   @Mapping(target = "notes")
