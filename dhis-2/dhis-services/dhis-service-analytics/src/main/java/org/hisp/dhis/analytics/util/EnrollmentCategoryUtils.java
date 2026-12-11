@@ -34,6 +34,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.experimental.UtilityClass;
 import org.hisp.dhis.category.Category;
+import org.hisp.dhis.common.DimensionType;
+import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.program.Program;
 
@@ -42,11 +44,24 @@ import org.hisp.dhis.program.Program;
  *
  * <p>The attribute option combo of an enrollment belongs to {@link
  * Program#getEnrollmentCategoryCombo()}, not to {@link Program#getCategoryCombo()}, which applies
- * to events. The enrollment analytics table holds one column per data dimension category of the
- * enrollment category combo, so these are the only categories enrollment analytics can filter on.
+ * to events.
+ *
+ * <p>The enrollment analytics table holds two sets of category columns:
+ *
+ * <ul>
+ *   <li>One column per data dimension category of the (event) category combo of the program, named
+ *       by the category uid. These are kept as they are, as event related logic, such as program
+ *       indicators with enrollment analytics type, relies on them.
+ *   <li>One column per data dimension category of the enrollment category combo of the program,
+ *       named by the category uid prefixed with {@link #ENROLLMENT_CATEGORY_COLUMN_PREFIX}, so they
+ *       never clash with the columns above, even when both category combos share a category.
+ * </ul>
  */
 @UtilityClass
 public class EnrollmentCategoryUtils {
+
+  /** Prefix of the enrollment analytics table columns of the enrollment category combo. */
+  public static final String ENROLLMENT_CATEGORY_COLUMN_PREFIX = "en_";
 
   /**
    * Returns the data dimension categories of the enrollment category combo of the given program, or
@@ -73,5 +88,35 @@ public class EnrollmentCategoryUtils {
     return getEnrollmentCategories(program).stream()
         .map(IdentifiableObject::getUid)
         .collect(Collectors.toSet());
+  }
+
+  /**
+   * Returns the name of the enrollment analytics table column holding the given category of the
+   * enrollment category combo, ie. the category uid prefixed with {@link
+   * #ENROLLMENT_CATEGORY_COLUMN_PREFIX}.
+   *
+   * @param categoryUid the category uid.
+   * @return the column name.
+   */
+  public static String getEnrollmentCategoryColumn(String categoryUid) {
+    return ENROLLMENT_CATEGORY_COLUMN_PREFIX + categoryUid;
+  }
+
+  /**
+   * Checks if the given dimension is a category of the enrollment category combo of the given
+   * program, without a program stage prefix. Such a dimension is held by the column returned by
+   * {@link #getEnrollmentCategoryColumn(String)} in the enrollment analytics table. A category with
+   * a program stage prefix refers to events, so it is not an enrollment category dimension.
+   *
+   * @param program the {@link Program}.
+   * @param dimension the {@link DimensionalObject}.
+   * @return true if the dimension is an enrollment category dimension.
+   */
+  public static boolean isEnrollmentCategoryDimension(
+      Program program, DimensionalObject dimension) {
+    return dimension != null
+        && dimension.getDimensionType() == DimensionType.CATEGORY
+        && dimension.getProgramStage() == null
+        && getEnrollmentCategoryUids(program).contains(dimension.getDimensionName());
   }
 }

@@ -239,6 +239,40 @@ class DefaultAnalyticsSecurityManagerTest extends TestBase {
     assertFalse(constrained.hasDimensionOrFilter(enrollmentCategory.getUid()));
   }
 
+  @Test
+  void shouldApplyEventAndEnrollmentCategoryConstraintsInEnrollmentQuery() {
+    CategoryOption eventOption = createCategoryOption('A');
+    Category eventCategory = createCategory('A', eventOption);
+    CategoryOption enrollmentOption = createCategoryOption('E');
+    Category enrollmentCategory = createCategory('E', enrollmentOption);
+    Program program = programWithCategoryCombos(eventCategory, enrollmentCategory);
+
+    when(currentUser.isSuper()).thenReturn(false);
+    when(dimensionService.getCanReadDimensionItems(eventCategory.getUid()))
+        .thenReturn(List.of(eventOption));
+    when(dimensionService.getCanReadDimensionItems(enrollmentCategory.getUid()))
+        .thenReturn(List.of(enrollmentOption));
+
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.ENROLLMENT)
+            .withProgram(program)
+            .withOrganisationUnits(List.of(ouB))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+
+    // The constraint on the (event) category combo is kept as before, and the constraint on the
+    // enrollment category combo is added and marked, so that enrollments with the default
+    // attribute option combo still pass it
+    assertEquals(
+        List.of(eventOption), constrained.getDimensionOrFilterItems(eventCategory.getUid()));
+    assertEquals(
+        List.of(enrollmentOption),
+        constrained.getDimensionOrFilterItems(enrollmentCategory.getUid()));
+    assertTrue(constrained.isCategoryConstraintDimension(enrollmentCategory.getUid()));
+  }
+
   private Program programWithCategoryCombos(Category eventCategory, Category enrollmentCategory) {
     eventCategory.setDataDimensionType(DataDimensionType.ATTRIBUTE);
     enrollmentCategory.setDataDimensionType(DataDimensionType.ATTRIBUTE);

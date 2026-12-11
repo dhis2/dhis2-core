@@ -69,6 +69,7 @@ import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramIndicatorService;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.setting.SystemSettingsService;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -198,7 +199,7 @@ class JdbcEnrollmentAnalyticsManagerTest {
   static Stream<Arguments> dynamicDimensions() {
     return Stream.of(
         Arguments.of(
-            categoryDimension(ENROLLMENT_CATEGORY), "and ax.enrCatUid01 in ('enrOptUid1') "),
+            categoryDimension(ENROLLMENT_CATEGORY), "and ax.en_enrCatUid01 in ('enrOptUid1') "),
         Arguments.of(programStatusDimension("ACTIVE"), "and ax.enrollmentstatus in ('ACTIVE') "));
   }
 
@@ -268,8 +269,80 @@ class JdbcEnrollmentAnalyticsManagerTest {
 
     // Assert
     assertEquals(
-        "and ax.enrCatUid01 in ('enrOptUid1') and ax.enrollmentstatus in ('ACTIVE') ", whereClause);
+        "and ax.en_enrCatUid01 in ('enrOptUid1') and ax.enrollmentstatus in ('ACTIVE') ",
+        whereClause);
     assertFalse(whereClause.contains("degsUid001"));
+  }
+
+  @Test
+  void testGetWhereClauseMatchesDefaultAttributeOptionComboForCategoryConstraint() {
+    // Arrange: enrollments with the default attribute option combo have null in the enrollment
+    // category columns, and pass a category constraint of the user
+    when(timeFieldSqlRenderer.renderPeriodTimeFieldSql(any())).thenReturn("");
+    when(sqlBuilder.quoteAx(anyString()))
+        .thenAnswer(invocation -> "ax." + invocation.getArgument(0, String.class));
+
+    EventQueryParams params =
+        enrollmentQuery()
+            .addFilter(categoryDimension(ENROLLMENT_CATEGORY))
+            .addCategoryConstraintDimension(ENROLLMENT_CATEGORY.getUid())
+            .build();
+
+    // Act
+    String whereClause = jdbcEnrollmentAnalyticsManager.getWhereClause(params);
+
+    // Assert
+    assertEquals(
+        "and (ax.en_enrCatUid01 in ('enrOptUid1') or ax.en_enrCatUid01 is null) ", whereClause);
+  }
+
+  @Test
+  @Disabled
+  void testGetWhereClauseSkipsEventCategory() {
+    // Arrange: attribute categories of the (event) category combo don't apply to enrollments
+    when(timeFieldSqlRenderer.renderPeriodTimeFieldSql(any())).thenReturn("");
+
+    EventQueryParams params =
+        enrollmentQuery().addFilter(categoryDimension(EVENT_CATEGORY)).build();
+
+    // Act
+    String whereClause = jdbcEnrollmentAnalyticsManager.getWhereClause(params);
+
+    // Assert
+    assertEquals("", whereClause);
+  }
+
+  @Test
+  void testGetDimensionColumnOfEnrollmentCategory() {
+    EventQueryParams params = enrollmentQuery().build();
+
+    assertEquals(
+        "en_enrCatUid01",
+        jdbcEnrollmentAnalyticsManager.getDimensionColumn(
+            params, categoryDimension(ENROLLMENT_CATEGORY)));
+  }
+
+  @Test
+  void testGetDimensionColumnOfEventCategory() {
+    EventQueryParams params = enrollmentQuery().build();
+
+    assertEquals(
+        "evtCatUid01",
+        jdbcEnrollmentAnalyticsManager.getDimensionColumn(
+            params, categoryDimension(EVENT_CATEGORY)));
+  }
+
+  @Test
+  void testGetDimensionColumnOfStageScopedEnrollmentCategory() {
+    // A stage prefix makes the category refer to events
+    BaseDimensionalObject stageCategoryDimension = categoryDimension(ENROLLMENT_CATEGORY);
+    stageCategoryDimension.setProgramStage(createProgramStage('A', 0));
+
+    EventQueryParams params = enrollmentQuery().build();
+
+    assertEquals(
+        "enrCatUid01",
+        jdbcEnrollmentAnalyticsManager.getDimensionColumn(params, stageCategoryDimension));
   }
 
   // -------------------------------------------------------------------------

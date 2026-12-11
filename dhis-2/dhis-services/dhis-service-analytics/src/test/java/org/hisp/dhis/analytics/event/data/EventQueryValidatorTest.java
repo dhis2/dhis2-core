@@ -1143,7 +1143,8 @@ class EventQueryValidatorTest extends TestBase {
   }
 
   @Test
-  void validateFailsEnrollmentCategoryOnlyInEventCategoryCombo() {
+  void validateSuccessEnrollmentCategoryOnlyInEventCategoryCombo() {
+    // The enrollment analytics table keeps the columns of the (event) category combo
     Category eventCategory = createCategory('A');
     Category enrollmentCategory = createCategory('B');
     prA.setCategoryCombo(createCategoryCombo('A', eventCategory));
@@ -1154,7 +1155,39 @@ class EventQueryValidatorTest extends TestBase {
             .addDimension(categoryDimension(eventCategory))
             .build();
 
+    assertNull(eventQueryValidator.validateForErrorMessage(params));
+  }
+
+  @Test
+  void validateFailsEnrollmentCategoryInNoCategoryComboOfProgram() {
+    Category eventCategory = createCategory('A');
+    Category enrollmentCategory = createCategory('B');
+    Category otherCategory = createCategory('C');
+    prA.setCategoryCombo(createCategoryCombo('A', eventCategory));
+    prA.setEnrollmentCategoryCombo(createCategoryCombo('B', enrollmentCategory));
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.ENROLLMENT)
+            .addDimension(categoryDimension(otherCategory))
+            .build();
+
     assertValidationError(ErrorCode.E7268, params);
+  }
+
+  @Test
+  void validateSuccessEnrollmentStageCategoryInEventCategoryCombo() {
+    Category eventCategory = createCategory('A');
+    Category enrollmentCategory = createCategory('B');
+    prA.setCategoryCombo(createCategoryCombo('A', eventCategory));
+    prA.setEnrollmentCategoryCombo(createCategoryCombo('B', enrollmentCategory));
+    ProgramStage psA = createProgramStage('A', prA);
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.ENROLLMENT)
+            .addDimension(stageDimension(psA, eventCategory.getUid(), DimensionType.CATEGORY))
+            .build();
+
+    assertNull(eventQueryValidator.validateForErrorMessage(params));
   }
 
   @Test

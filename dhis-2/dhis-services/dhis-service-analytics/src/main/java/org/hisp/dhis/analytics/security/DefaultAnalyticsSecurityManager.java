@@ -389,8 +389,9 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
         Stream.concat(params.getDimensions().stream(), params.getFilters().stream())
             .collect(Collectors.toList());
 
-    // Enrollment queries read the enrollment analytics table, whose category columns come from
-    // the enrollment category combo of the program.
+    // Enrollment queries read the enrollment analytics table, which holds columns for the
+    // categories of both the (event) category combo and the enrollment category combo of the
+    // program.
     boolean enrollmentQuery = isEnrollmentQuery(params);
 
     // Categories the user is constrained to.
@@ -399,7 +400,13 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
     if (currentUser.isSuper()) {
       categories = List.of();
     } else if (enrollmentQuery) {
-      categories = getConstrainedEnrollmentCategories(params.getProgram(), dimensionalObjects);
+      categories =
+          Stream.concat(
+                  getConstrainedCategories(params.getProgram(), dimensionalObjects).stream(),
+                  getConstrainedEnrollmentCategories(params.getProgram(), dimensionalObjects)
+                      .stream())
+              .distinct()
+              .toList();
     } else {
       categories = getConstrainedCategories(params.getProgram(), dimensionalObjects);
     }
@@ -450,10 +457,9 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
 
       builder.addFilter(constraint);
 
-      // Enrollments with the default attribute option combo have no value in the category
-      // columns, and must still pass a category constraint.
-      if (enrollmentQuery
-          && dimension.getDimensionType() == CATEGORY
+      // Enrollments with the default attribute option combo have no value in the enrollment
+      // category columns, and must still pass a category constraint.
+      if (dimension.getDimensionType() == CATEGORY
           && builder instanceof EventQueryParams.Builder eventBuilder) {
         eventBuilder.addCategoryConstraintDimension(dimension.getDimension());
       }

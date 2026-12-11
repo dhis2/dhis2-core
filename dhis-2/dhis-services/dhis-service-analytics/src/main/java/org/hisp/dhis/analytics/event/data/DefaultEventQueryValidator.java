@@ -279,10 +279,10 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
   /**
    * Validates category and COGS dimensions, with or without a stage prefix, against the columns of
    * the analytics table. Checks that the program stage belongs to the query's program, that a
-   * category is part of the program's category combo (the enrollment category combo for enrollment
-   * queries), that no category in an enrollment query has a stage prefix, as the enrollment
-   * analytics table has no program stage column, and that no COGS is used in an enrollment query,
-   * as the enrollment analytics table has no COGS columns.
+   * category is part of the program's category combo (or, for enrollment queries, of the program's
+   * category combo or enrollment category combo), that no category of the enrollment category combo
+   * only has a stage prefix in an enrollment query, as a stage prefix refers to events, and that no
+   * COGS is used in an enrollment query, as the enrollment analytics table has no COGS columns.
    *
    * @param params the {@link EventQueryParams}.
    * @return an {@link ErrorMessage} if validation fails, null otherwise.
@@ -294,8 +294,9 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
 
     Program program = params.getProgram();
     boolean enrollmentQuery = isEnrollmentQuery(params);
-    Set<String> programCategories =
-        enrollmentQuery ? getEnrollmentCategoryUids(program) : getProgramCategoryUids(program);
+    Set<String> programCategories = getProgramCategoryUids(program);
+    Set<String> enrollmentCategories =
+        enrollmentQuery ? getEnrollmentCategoryUids(program) : Set.of();
 
     // Check dimensions and filters for categories/COGS
     List<DimensionalObject> dynamicDimensions =
@@ -312,10 +313,14 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
         }
       }
 
+      String dimName = dim.getDimensionName();
+
+      // TODO: Validate enrollmentQuery with PS and categories.
+
       if (dim.getDimensionType() == DimensionType.CATEGORY
-          && !programCategories.contains(dim.getDimensionName())
+          && !programCategories.contains(dimName)
           && !isIgnoredEnrollmentFilter(params, dim)) {
-        return new ErrorMessage(ErrorCode.E7268, dim.getDimensionName(), program.getUid());
+        return new ErrorMessage(ErrorCode.E7268, dimName, program.getUid());
       }
 
       if (dim.getDimensionType() == DimensionType.CATEGORY
@@ -325,7 +330,7 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
       }
 
       if (dim.getDimensionType() == DimensionType.CATEGORY_OPTION_GROUP_SET && enrollmentQuery) {
-        return new ErrorMessage(ErrorCode.E7269, dim.getDimensionName());
+        return new ErrorMessage(ErrorCode.E7269, dimName);
       }
     }
 
@@ -334,9 +339,8 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
 
   /**
    * Checks if a category filter is left out of the enrollment SQL. Enrollment queries skip
-   * attribute category filters which have no column in the enrollment analytics table, such as user
-   * category dimension constraints on categories outside the enrollment category combo of the
-   * program. See {@link JdbcEnrollmentAnalyticsManager}.
+   * attribute category filters outside the enrollment category combo of the program, such as user
+   * category dimension constraints. See {@link JdbcEnrollmentAnalyticsManager}.
    */
   private boolean isIgnoredEnrollmentFilter(EventQueryParams params, DimensionalObject dim) {
     return isEnrollmentQuery(params)
@@ -349,9 +353,10 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
   }
 
   /**
-   * Returns the uids of the categories the event analytics tables hold a column for: the data
-   * dimension categories of the program's category combo, or none for the default category combo.
-   * See {@link org.hisp.dhis.analytics.util.EnrollmentCategoryUtils} for enrollment analytics.
+   * Returns the uids of the data dimension categories of the program's category combo, or none for
+   * the default category combo. The event and enrollment analytics tables hold a column for each,
+   * named by the category uid. See {@link org.hisp.dhis.analytics.util.EnrollmentCategoryUtils} for
+   * the columns of the enrollment category combo in the enrollment analytics table.
    */
   private Set<String> getProgramCategoryUids(Program program) {
     if (!program.hasNonDefaultCategoryCombo()) {
