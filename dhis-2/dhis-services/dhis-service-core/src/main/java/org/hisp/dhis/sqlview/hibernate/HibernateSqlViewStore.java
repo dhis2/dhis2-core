@@ -34,6 +34,8 @@ import static java.lang.String.format;
 
 import com.google.common.collect.Lists;
 import jakarta.persistence.EntityManager;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -55,6 +57,7 @@ import org.hisp.dhis.system.util.SqlUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.BadSqlGrammarException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.rowset.SqlRowSet;
 import org.springframework.jdbc.support.rowset.SqlRowSetMetaData;
@@ -92,16 +95,25 @@ public class HibernateSqlViewStore extends HibernateIdentifiableObjectStore<SqlV
   // Implementing methods
   // -------------------------------------------------------------------------
 
+  /**
+   * Reads the database metadata instead of the Postgres catalog, so that the check also works on
+   * databases without one, like the H2 database of tests.
+   */
   private boolean viewTableExists(SqlViewType type, String viewName) {
-    String sql =
-        type == SqlViewType.MATERIALIZED_VIEW
-            ? "select count(*) from pg_matviews where schemaname = 'public' and matviewname = :name"
-            : "select count(*) from pg_views where schemaname = 'public' and viewname = :name";
-
-    Number count =
-        (Number)
-            getSession().createNativeQuery(sql).setParameter("name", viewName).getSingleResult();
-    return count != null && count.intValue() > 0;
+    String tableType = type == SqlViewType.MATERIALIZED_VIEW ? "MATERIALIZED VIEW" : "VIEW";
+    Boolean exists =
+        jdbcTemplate.execute(
+            (ConnectionCallback<Boolean>)
+                connection -> {
+                  DatabaseMetaData metaData = connection.getMetaData();
+                  String escape = metaData.getSearchStringEscape();
+                  String pattern = viewName.replace("_", escape + "_").replace("%", escape + "%");
+                  try (ResultSet rs =
+                      metaData.getTables(null, "public", pattern, new String[] {tableType})) {
+                    return rs.next();
+                  }
+                });
+    return Boolean.TRUE.equals(exists);
   }
 
   @Override
@@ -171,6 +183,31 @@ public class HibernateSqlViewStore extends HibernateIdentifiableObjectStore<SqlV
   public void dropViewTable(SqlView sqlView) {
     checkIsDatabaseView(sqlView);
     dropViewTable(sqlView.getType(), sqlView.getViewName());
+  }
+
+  @Override
+  public List<String> getDependentViewNames(SqlView sqlView) {
+    checkIsDatabaseView(sqlView);
+    if (!viewTableExists(sqlView.getType(), sqlView.getViewName())) {
+      return List.of();
+    }
+    // a view depends on a relation through its rewrite rule; the rule of the view itself also
+    // depends on the view, so that one is excluded
+    String sql =
+        """
+        select distinct dependent.relname
+        from pg_depend d
+        join pg_rewrite r on r.oid = d.objid
+        join pg_class dependent on dependent.oid = r.ev_class
+        join pg_class source on source.oid = d.refobjid
+        join pg_namespace n on n.oid = source.relnamespace
+        where d.classid = 'pg_rewrite'::regclass
+        and d.refclassid = 'pg_class'::regclass
+        and n.nspname = 'public'
+        and source.relname = ?
+        and dependent.oid <> source.oid
+        order by dependent.relname""";
+    return jdbcTemplate.queryForList(sql, String.class, sqlView.getViewName());
   }
 
   public void dropViewTable(SqlViewType type, String viewName) {

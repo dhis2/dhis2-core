@@ -456,6 +456,12 @@ public class DefaultSqlViewService implements SqlViewService {
   }
 
   @Override
+  @Transactional(readOnly = true)
+  public List<String> getDependentViewNames(SqlView sqlView) {
+    return sqlViewStore.getDependentViewNames(sqlView);
+  }
+
+  @Override
   public boolean refreshMaterializedView(SqlView sqlView) {
     if (sqlView == null || !sqlView.isMaterializedView()) {
       return false;
