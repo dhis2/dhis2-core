@@ -32,6 +32,7 @@ package org.hisp.dhis.dataelement;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.common.GenericDimensionalObjectStore;
 import org.hisp.dhis.period.PeriodType;
@@ -97,4 +98,12 @@ public interface DataElementStore extends GenericDimensionalObjectStore<DataElem
    * and avoid per-element lazy loads on {@code DataElement.dataSetElements}.
    */
   Map<String, PeriodType> getPeriodTypesByUid(Collection<String> uids);
+
+  /**
+   * Returns the aggregation levels of the data elements with the given uids, in one query.
+   *
+   * @param uids the data element uids.
+   * @return the distinct aggregation levels, empty if no data element has any.
+   */
+  Set<Integer> getAggregationLevelsByUid(Collection<String> uids);
 }

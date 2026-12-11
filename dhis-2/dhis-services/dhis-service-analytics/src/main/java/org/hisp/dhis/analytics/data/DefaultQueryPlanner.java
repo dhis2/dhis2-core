@@ -409,18 +409,16 @@ public class DefaultQueryPlanner implements QueryPlanner {
         .getAllDataElementOperands()
         .forEach(operand -> uids.add(((DataElementOperand) operand).getDataElement().getUid()));
 
-    int deepestLevel =
-        selection.levelUids().keySet().stream().mapToInt(Integer::intValue).max().orElse(0);
-    Set<Integer> levels = new HashSet<>();
-
-    for (int level = 1; level < deepestLevel && !uids.isEmpty(); level++) {
-      if (dataElementStore.getDataElementsByAggregationLevel(level).stream()
-          .anyMatch(dataElement -> uids.contains(dataElement.getUid()))) {
-        levels.add(level);
-      }
+    if (uids.isEmpty()) {
+      return Set.of();
     }
 
-    return levels;
+    int deepestLevel =
+        selection.levelUids().keySet().stream().mapToInt(Integer::intValue).max().orElse(0);
+
+    return dataElementStore.getAggregationLevelsByUid(uids).stream()
+        .filter(level -> level < deepestLevel)
+        .collect(Collectors.toSet());
   }
 
   /**
