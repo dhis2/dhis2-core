@@ -235,7 +235,7 @@ public class DefaultDataSetReportService implements DataSetReportService {
 
         for (DataElement dataElement : dataElements) {
           grid.addRow();
-          grid.addValue(new GridValue(dataElement.getFormNameFallback())); // Data
+          grid.addValue(new GridValue(dataElement.getDisplayFormName())); // Data
           // element
           // name
 

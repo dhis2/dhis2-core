@@ -259,7 +259,7 @@ public class DefaultPdfDataEntryFormService implements PdfDataEntryFormService {
         addCell_Text(
             table,
             PdfDataEntryFormUtil.getPdfPCell(hasBorder),
-            dataElement.getFormNameFallback() + " " + categoryOptionComboDisplayName,
+            dataElement.getDisplayFormName() + " " + categoryOptionComboDisplayName,
             Element.ALIGN_RIGHT);
 
         String strFieldLabel =
