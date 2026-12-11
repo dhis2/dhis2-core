@@ -39,17 +39,22 @@ import static org.hisp.dhis.common.DimensionConstants.PERIOD_DIM_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -68,6 +73,7 @@ import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalItemObject;
+import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.IllegalQueryException;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
@@ -217,14 +223,62 @@ class DefaultQueryPlannerTest extends TestBase {
   }
 
   @Test
-  void testPlanQuery_doesNotSplitCompleteOrgUnitLevel() {
-    List<DimensionalItemObject> level = createOrgUnitsAtLevel3(4);
+  void testPlanQuery_splitsCompleteOrgUnitLevelByParents() {
+    List<DimensionalItemObject> level = createOrgUnitsBelowParents(3, 3, 2, 2, 1, 1);
     DataQueryParams params = createOrgUnitLevelParams(level, level);
 
-    DataQueryGroups result = queryPlanner.planQuery(params, createSplitPlannerParams());
+    List<DataQueryParams> queries =
+        queryPlanner.planQuery(params, createSplitPlannerParams()).getAllQueries();
 
-    assertEquals(1, result.getAllQueries().size());
-    assertEquals(4, result.getAllQueries().get(0).getOrganisationUnits().size());
+    assertEquals(4, queries.size());
+
+    Set<String> uids = new HashSet<>();
+
+    for (DataQueryParams query : queries) {
+      DimensionalObject orgUnits = query.getDimension(ORGUNIT_DIM_ID);
+      Map<Integer, List<String>> boundaries =
+          query.getOrgUnitLevelSelection().getBoundaryUidsByLevel(3);
+
+      assertEquals(3, orgUnits.getItems().size());
+      assertTrue(query.isCompleteOrgUnitLevel(orgUnits));
+      assertEquals(Set.of(2), boundaries.keySet());
+
+      for (DimensionalItemObject orgUnit : orgUnits.getItems()) {
+        assertTrue(boundaries.get(2).contains(getParentUid(orgUnit)));
+        uids.add(orgUnit.getUid());
+      }
+    }
+
+    assertEquals(12, uids.size());
+  }
+
+  @Test
+  void testPlanQuery_splitsCompleteOrgUnitLevelByUidsWithFewParents() {
+    List<DimensionalItemObject> level = createOrgUnitsBelowParents(5);
+    DataQueryParams params = createOrgUnitLevelParams(level, level);
+
+    List<DataQueryParams> queries =
+        queryPlanner.planQuery(params, createSplitPlannerParams()).getAllQueries();
+
+    assertThat(queries.size(), greaterThan(1));
+    queries.forEach(
+        query -> assertFalse(query.isCompleteOrgUnitLevel(query.getDimension(ORGUNIT_DIM_ID))));
+  }
+
+  @Test
+  void testPlanQuery_selectsOrgUnitsByUidsForAggregationLevelBelowBoundary() {
+    when(dataElementStore.getDataElementsByAggregationLevel(anyInt()))
+        .thenAnswer(
+            invocation ->
+                invocation.getArgument(0, Integer.class) == 2 ? List.of(dataElementA) : List.of());
+    List<DimensionalItemObject> level = createOrgUnitsBelowParents(1, 1, 1, 1);
+    DataQueryParams params = createOrgUnitLevelParams(level, level);
+
+    List<DataQueryParams> queries =
+        queryPlanner.planQuery(params, createSplitPlannerParams()).getAllQueries();
+
+    assertEquals(4, queries.size());
+    queries.forEach(query -> assertNull(query.getOrgUnitLevelSelection()));
   }
 
   @Test
@@ -652,8 +706,33 @@ class DefaultQueryPlannerTest extends TestBase {
                 new BaseDimensionalObject(PERIOD_DIM_ID, DimensionType.PERIOD, List.of(periodA)),
                 new BaseDimensionalObject(ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, items)))
         .withOrgUnitLevelSelection(
-            new OrgUnitLevelSelection(List.of((OrganisationUnit) orgUnitA), Map.of(3, levelUids)))
+            OrgUnitLevelSelection.of(List.of((OrganisationUnit) orgUnitA), Map.of(3, levelUids)))
         .build();
+  }
+
+  /**
+   * Creates org units at level 3 below parents at level 2, below org unit A.
+   *
+   * @param counts the number of org units below each parent.
+   */
+  private List<DimensionalItemObject> createOrgUnitsBelowParents(int... counts) {
+    List<DimensionalItemObject> orgUnits = new ArrayList<>();
+
+    for (int parent = 0; parent < counts.length; parent++) {
+      for (int i = 0; i < counts[parent]; i++) {
+        String uid = "UID_L3_" + parent + "_" + i;
+        OrganisationUnit orgUnit =
+            createOrganisationUnit((char) ('K' + orgUnits.size()), "OU_" + uid, uid, 3);
+        orgUnit.setPath("/UID_A/UID_L2_" + parent + "/" + uid);
+        orgUnits.add(orgUnit);
+      }
+    }
+
+    return orgUnits;
+  }
+
+  private static String getParentUid(DimensionalItemObject orgUnit) {
+    return ((OrganisationUnit) orgUnit).getPath().split("/")[2];
   }
 
   private QueryPlannerParams createSplitPlannerParams() {

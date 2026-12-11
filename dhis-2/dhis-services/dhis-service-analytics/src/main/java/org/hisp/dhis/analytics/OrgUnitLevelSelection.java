@@ -33,6 +33,7 @@ import static java.util.stream.Collectors.toSet;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,21 +43,43 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 
 /**
  * Org units of an org unit dimension that were selected by level, such as {@code
- * ou:LEVEL-5;USER_ORGUNIT}. Holds the boundary org units and, for each selected level, the uids of
- * all org units at that level below the boundaries.
+ * ou:LEVEL-5;USER_ORGUNIT}. Holds the uids of the boundary org units by their level and, for each
+ * selected level, the uids of all org units at that level below the boundaries.
  *
  * <p>A query can then select such a complete level with its boundaries, for example {@code
  * uidlevel2 = 'S1' and uidlevel5 is not null}, instead of a list of all uids at the level.
  *
- * @param boundaries the boundary org units. An empty list means the whole hierarchy.
+ * @param boundaryUids the uids of the boundary org units, grouped by their level. An empty map
+ *     means the whole hierarchy.
  * @param levelUids the uids of all org units at each selected level below the boundaries.
  */
 public record OrgUnitLevelSelection(
-    List<OrganisationUnit> boundaries, Map<Integer, Set<String>> levelUids) {
+    Map<Integer, List<String>> boundaryUids, Map<Integer, Set<String>> levelUids) {
 
   public OrgUnitLevelSelection {
-    boundaries = List.copyOf(boundaries);
+    boundaryUids = Map.copyOf(boundaryUids);
     levelUids = Map.copyOf(levelUids);
+  }
+
+  /**
+   * Creates a selection from the given boundary org units.
+   *
+   * @param boundaries the boundary org units. An empty list means the whole hierarchy.
+   * @param levelUids the uids of all org units at each selected level below the boundaries.
+   */
+  public static OrgUnitLevelSelection of(
+      Collection<OrganisationUnit> boundaries, Map<Integer, Set<String>> levelUids) {
+    Map<Integer, List<String>> boundaryUids = new LinkedHashMap<>();
+
+    for (OrganisationUnit boundary : boundaries) {
+      List<String> uids = boundaryUids.computeIfAbsent(boundary.getLevel(), k -> new ArrayList<>());
+
+      if (!uids.contains(boundary.getUid())) {
+        uids.add(boundary.getUid());
+      }
+    }
+
+    return new OrgUnitLevelSelection(boundaryUids, levelUids);
   }
 
   /**
@@ -84,15 +107,18 @@ public record OrgUnitLevelSelection(
    * @param level the org unit level.
    */
   public Map<Integer, List<String>> getBoundaryUidsByLevel(int level) {
-    Map<Integer, List<String>> map = new TreeMap<>();
+    return new TreeMap<>(boundaryUids).headMap(level, true);
+  }
 
-    for (OrganisationUnit boundary : boundaries) {
-      if (boundary.getLevel() <= level) {
-        map.computeIfAbsent(boundary.getLevel(), k -> new ArrayList<>()).add(boundary.getUid());
-      }
-    }
-
-    map.replaceAll((k, v) -> v.stream().distinct().toList());
-    return map;
+  /**
+   * Returns a selection of the given org units at the given level, with the given boundaries.
+   *
+   * @param level the org unit level.
+   * @param boundaryUids the uids of the boundaries, grouped by their level.
+   * @param uids the uids of all org units at the given level below the boundaries.
+   */
+  public static OrgUnitLevelSelection ofLevel(
+      int level, Map<Integer, List<String>> boundaryUids, Set<String> uids) {
+    return new OrgUnitLevelSelection(boundaryUids, Map.of(level, uids));
   }
 }

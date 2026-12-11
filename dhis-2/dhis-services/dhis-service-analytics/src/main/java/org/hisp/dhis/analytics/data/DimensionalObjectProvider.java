@@ -525,7 +525,7 @@ public class DimensionalObjectProvider {
       levelUids.computeIfAbsent(orgUnit.getLevel(), k -> new HashSet<>()).add(orgUnit.getUid());
     }
 
-    return new OrgUnitLevelSelection(boundaries, levelUids);
+    return OrgUnitLevelSelection.of(boundaries, levelUids);
   }
 
   /**

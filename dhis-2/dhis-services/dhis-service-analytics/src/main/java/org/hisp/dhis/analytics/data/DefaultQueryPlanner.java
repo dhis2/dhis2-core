@@ -41,6 +41,9 @@ import static org.hisp.dhis.util.DateUtils.getLatest;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,12 +51,14 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.AnalyticsAggregationType;
 import org.hisp.dhis.analytics.AnalyticsTableType;
 import org.hisp.dhis.analytics.DataQueryGroups;
 import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.analytics.DataType;
+import org.hisp.dhis.analytics.OrgUnitLevelSelection;
 import org.hisp.dhis.analytics.QueryPlanner;
 import org.hisp.dhis.analytics.QueryPlannerParams;
 import org.hisp.dhis.analytics.partition.PartitionManager;
@@ -70,8 +75,10 @@ import org.hisp.dhis.common.QueryModifiers;
 import org.hisp.dhis.commons.collection.PaginatedList;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementGroup;
+import org.hisp.dhis.dataelement.DataElementOperand;
 import org.hisp.dhis.dataelement.DataElementStore;
 import org.hisp.dhis.feedback.ErrorCode;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.period.PeriodDimension;
 import org.hisp.dhis.period.PeriodType;
 import org.hisp.dhis.system.util.MathUtils;
@@ -128,6 +135,10 @@ public class DefaultQueryPlanner implements QueryPlanner {
       currentQueries.forEach(query -> queries.addAll(grouper.apply(query)));
     }
 
+    Set<Integer> aggregationLevels = getDataElementAggregationLevels(params);
+
+    queries.replaceAll(query -> withoutUnsafeOrgUnitLevelSelection(query, aggregationLevels));
+
     // Split queries until the optimal number is reached
 
     DataQueryGroups queryGroups = DataQueryGroups.newBuilder().withQueries(queries).build();
@@ -139,7 +150,8 @@ public class DefaultQueryPlanner implements QueryPlanner {
     List<String> splitDimensions = List.of(DATA_X_DIM_ID, ORGUNIT_DIM_ID);
 
     for (String dim : splitDimensions) {
-      queryGroups = splitByDimension(queryGroups, dim, plannerParams.getOptimalQueries());
+      queryGroups =
+          splitByDimension(queryGroups, dim, plannerParams.getOptimalQueries(), aggregationLevels);
 
       if (queryGroups.isOptimal(plannerParams.getOptimalQueries())) {
         break;
@@ -208,39 +220,21 @@ public class DefaultQueryPlanner implements QueryPlanner {
    * @param queryGroups {@link {@link DataQueryGroups}.
    * @param dimension the dimension identifier.
    * @param optimalQueries the number of optimal queries.
+   * @param aggregationLevels the aggregation levels of the data elements of the query.
    * @return a {@link DataQueryGroups}.
    */
   private DataQueryGroups splitByDimension(
-      DataQueryGroups queryGroups, String dimension, int optimalQueries) {
+      DataQueryGroups queryGroups,
+      String dimension,
+      int optimalQueries,
+      Set<Integer> aggregationLevels) {
     int optimalForSubQuery =
         MathUtils.divideToFloor(optimalQueries, queryGroups.getLargestGroupSize());
 
     List<DataQueryParams> subQueries = new ArrayList<>();
 
     for (DataQueryParams query : queryGroups.getAllQueries()) {
-      DimensionalObject dim = query.getDimension(dimension);
-
-      List<DimensionalItemObject> values;
-
-      if (dim == null
-          || (values = dim.getItems()) == null
-          || values.isEmpty()
-          || query.isCompleteOrgUnitLevel(dim)) {
-        subQueries.add(DataQueryParams.newBuilder(query).build());
-        continue;
-      }
-
-      List<List<DimensionalItemObject>> valuePages =
-          new PaginatedList<>(values).setNumberOfPages(optimalForSubQuery).getPages();
-
-      for (List<DimensionalItemObject> valuePage : valuePages) {
-        DataQueryParams subQuery =
-            DataQueryParams.newBuilder(query)
-                .withDimensionOptions(dim.getDimension(), valuePage)
-                .build();
-
-        subQueries.add(subQuery);
-      }
+      subQueries.addAll(splitQuery(query, dimension, optimalForSubQuery, aggregationLevels));
     }
 
     if (subQueries.size() > queryGroups.getAllQueries().size()) {
@@ -251,6 +245,233 @@ public class DefaultQueryPlanner implements QueryPlanner {
     }
 
     return DataQueryGroups.newBuilder().withQueries(subQueries).build();
+  }
+
+  /**
+   * Splits the given query in sub queries on the given dimension.
+   *
+   * @param query the {@link DataQueryParams}.
+   * @param dimension the dimension identifier.
+   * @param pages the number of sub queries.
+   * @param aggregationLevels the aggregation levels of the data elements of the query.
+   * @return the sub queries.
+   */
+  private List<DataQueryParams> splitQuery(
+      DataQueryParams query, String dimension, int pages, Set<Integer> aggregationLevels) {
+    DimensionalObject dim = query.getDimension(dimension);
+
+    if (dim == null || dim.getItems() == null || dim.getItems().isEmpty()) {
+      return List.of(DataQueryParams.newBuilder(query).build());
+    }
+
+    if (query.isCompleteOrgUnitLevel(dim)) {
+      List<DataQueryParams> levelQueries =
+          splitCompleteOrgUnitLevel(query, dim, pages, aggregationLevels);
+
+      if (!levelQueries.isEmpty()) {
+        return levelQueries;
+      }
+    }
+
+    List<List<DimensionalItemObject>> valuePages =
+        new PaginatedList<>(dim.getItems()).setNumberOfPages(pages).getPages();
+
+    return valuePages.stream()
+        .map(
+            valuePage ->
+                DataQueryParams.newBuilder(query)
+                    .withDimensionOptions(dim.getDimension(), valuePage)
+                    .build())
+        .toList();
+  }
+
+  /**
+   * Splits a query for a complete org unit level by the parents of the org units. Each sub query
+   * holds the org units below some of the parents and selects them with the parents as boundaries,
+   * for example {@code uidlevel4 in ('P1','P2') and uidlevel5 is not null}. The parents go to the
+   * sub queries so that each sub query has about the same number of org units.
+   *
+   * <p>Returns an empty list if the parents cannot be the boundaries, so that the caller splits the
+   * list of org units instead. This is so if a boundary is at the level of the org units, if there
+   * are fewer parents than sub queries, or if a data element has the parent level as aggregation
+   * level.
+   *
+   * @param query the {@link DataQueryParams}.
+   * @param dim the org unit dimension, which holds a complete org unit level.
+   * @param pages the number of sub queries.
+   * @param aggregationLevels the aggregation levels of the data elements of the query.
+   * @return the sub queries, or an empty list.
+   */
+  private List<DataQueryParams> splitCompleteOrgUnitLevel(
+      DataQueryParams query, DimensionalObject dim, int pages, Set<Integer> aggregationLevels) {
+    if (pages <= 1) {
+      return List.of(DataQueryParams.newBuilder(query).build());
+    }
+
+    int level = DataQueryParams.getOrgUnitLevel(dim);
+    int parentLevel = level - 1;
+    Set<Integer> boundaryLevels =
+        query.getOrgUnitLevelSelection().getBoundaryUidsByLevel(level).keySet();
+
+    if (parentLevel < 1
+        || aggregationLevels.contains(parentLevel)
+        || boundaryLevels.stream().anyMatch(boundaryLevel -> boundaryLevel > parentLevel)) {
+      return List.of();
+    }
+
+    Map<String, List<DimensionalItemObject>> parents = new LinkedHashMap<>();
+
+    for (DimensionalItemObject item : dim.getItems()) {
+      String parentUid =
+          item instanceof OrganisationUnit orgUnit ? getAncestorUid(orgUnit, parentLevel) : null;
+
+      if (parentUid == null) {
+        return List.of();
+      }
+
+      parents.computeIfAbsent(parentUid, k -> new ArrayList<>()).add(item);
+    }
+
+    if (parents.size() < pages) {
+      return List.of();
+    }
+
+    List<List<String>> pageParents = new ArrayList<>();
+    List<List<DimensionalItemObject>> pageItems = new ArrayList<>();
+
+    for (int i = 0; i < pages; i++) {
+      pageParents.add(new ArrayList<>());
+      pageItems.add(new ArrayList<>());
+    }
+
+    parents.entrySet().stream()
+        .sorted(Comparator.comparingInt(entry -> -entry.getValue().size()))
+        .forEach(
+            entry -> {
+              int page = getSmallestPage(pageItems);
+              pageParents.get(page).add(entry.getKey());
+              pageItems.get(page).addAll(entry.getValue());
+            });
+
+    List<DataQueryParams> subQueries = new ArrayList<>();
+
+    for (int i = 0; i < pages; i++) {
+      Set<String> uids =
+          pageItems.get(i).stream().map(DimensionalItemObject::getUid).collect(Collectors.toSet());
+
+      subQueries.add(
+          DataQueryParams.newBuilder(query)
+              .withDimensionOptions(dim.getDimension(), pageItems.get(i))
+              .withOrgUnitLevelSelection(
+                  OrgUnitLevelSelection.ofLevel(
+                      level, Map.of(parentLevel, pageParents.get(i)), uids))
+              .build());
+    }
+
+    return subQueries;
+  }
+
+  /**
+   * Returns the index of the page with the fewest items.
+   *
+   * @param pages the pages.
+   */
+  private static int getSmallestPage(List<List<DimensionalItemObject>> pages) {
+    int smallest = 0;
+
+    for (int i = 1; i < pages.size(); i++) {
+      if (pages.get(i).size() < pages.get(smallest).size()) {
+        smallest = i;
+      }
+    }
+
+    return smallest;
+  }
+
+  /**
+   * Returns the uid of the ancestor of the given org unit at the given level, read from the path of
+   * the org unit, or null if the path does not hold the level.
+   *
+   * @param orgUnit the {@link OrganisationUnit}.
+   * @param level the level of the ancestor.
+   */
+  private static String getAncestorUid(OrganisationUnit orgUnit, int level) {
+    String[] uids = StringUtils.split(orgUnit.getPath(), '/');
+
+    return uids != null && uids.length >= level ? uids[level - 1] : null;
+  }
+
+  /**
+   * Returns the aggregation levels of the data elements of the given query, from the level of the
+   * nation down to the level above the deepest level of the {@link OrgUnitLevelSelection}.
+   * Analytics tables set the columns of an aggregation level and the levels above it to null for
+   * data of org units below it. A boundary at or above such a level would then not select this
+   * data.
+   *
+   * @param params the {@link DataQueryParams}.
+   */
+  private Set<Integer> getDataElementAggregationLevels(DataQueryParams params) {
+    OrgUnitLevelSelection selection = params.getOrgUnitLevelSelection();
+
+    if (selection == null) {
+      return Set.of();
+    }
+
+    Set<String> uids = new HashSet<>();
+    params.getAllDataElements().forEach(dataElement -> uids.add(dataElement.getUid()));
+    params
+        .getAllDataElementOperands()
+        .forEach(operand -> uids.add(((DataElementOperand) operand).getDataElement().getUid()));
+
+    int deepestLevel =
+        selection.levelUids().keySet().stream().mapToInt(Integer::intValue).max().orElse(0);
+    Set<Integer> levels = new HashSet<>();
+
+    for (int level = 1; level < deepestLevel && !uids.isEmpty(); level++) {
+      if (dataElementStore.getDataElementsByAggregationLevel(level).stream()
+          .anyMatch(dataElement -> uids.contains(dataElement.getUid()))) {
+        levels.add(level);
+      }
+    }
+
+    return levels;
+  }
+
+  /**
+   * Returns the given query without its {@link OrgUnitLevelSelection} if a boundary of a complete
+   * org unit level is at or above an aggregation level of a data element of the query, and the org
+   * unit level is below it. The query then selects the org units by their uids.
+   *
+   * @param query the {@link DataQueryParams}.
+   * @param aggregationLevels the aggregation levels of the data elements of the query.
+   */
+  private DataQueryParams withoutUnsafeOrgUnitLevelSelection(
+      DataQueryParams query, Set<Integer> aggregationLevels) {
+    if (aggregationLevels.isEmpty()) {
+      return query;
+    }
+
+    for (DimensionalObject dim : query.getDimensionsAndFilters()) {
+      if (query.isCompleteOrgUnitLevel(dim)) {
+        int level = DataQueryParams.getOrgUnitLevel(dim);
+        Set<Integer> boundaryLevels =
+            query.getOrgUnitLevelSelection().getBoundaryUidsByLevel(level).keySet();
+
+        boolean unsafe =
+            aggregationLevels.stream()
+                .anyMatch(
+                    aggregationLevel ->
+                        aggregationLevel < level
+                            && boundaryLevels.stream()
+                                .anyMatch(boundaryLevel -> boundaryLevel <= aggregationLevel));
+
+        if (unsafe) {
+          return DataQueryParams.newBuilder(query).withOrgUnitLevelSelection(null).build();
+        }
+      }
+    }
+
+    return query;
   }
 
   // -------------------------------------------------------------------------
