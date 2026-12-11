@@ -123,4 +123,24 @@ class AnalyticsQueryOrgUnitLevelBoundaryTest extends AnalyticsApiTest {
 
     validateRow(response, List.of("fbfJHSPpUQD", "2021", "37811"));
   }
+
+  @Test
+  void queryOrgUnitLevelWithBoundariesAtDifferentLevelsAsFilterWithLastAggregationType() {
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("dimension=dx:fbfJHSPpUQD,pe:2021")
+            .add("filter=ou:O6uvpzGd5pu;KKkLOTpMXGV;bne6tOoPaWn;LEVEL-tTUf91fCytl")
+            .add("aggregationType=LAST")
+            .add("displayProperty=NAME")
+            .add("skipMeta=true");
+
+    // When
+    ApiResponse response = actions.get(params);
+
+    // Then the last value query selects the chiefdoms by the district and the chiefdom.
+    response.validate().statusCode(200).body("rows", hasSize(equalTo(1)));
+
+    validateRow(response, List.of("fbfJHSPpUQD", "2021", "2930"));
+  }
 }

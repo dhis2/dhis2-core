@@ -55,6 +55,7 @@ import static org.hisp.dhis.util.SqlExceptionUtils.relationDoesNotExist;
 
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -769,11 +770,48 @@ public class JdbcAnalyticsManager implements AnalyticsManager {
     return join(
         ",",
         concat(
-            toQuotedList(
-                List.of(
-                    YEAR, PESTARTDATE, PEENDDATE, OULEVEL, DAYSXVALUE, DAYSNO, VALUE, TEXTVALUE)),
-            getSubqueryDataApprovalColumns(params),
-            getFirstOrLastValueSubqueryDimensionAndFilterColumns(params)));
+                toQuotedList(
+                    List.of(
+                        YEAR,
+                        PESTARTDATE,
+                        PEENDDATE,
+                        OULEVEL,
+                        DAYSXVALUE,
+                        DAYSNO,
+                        VALUE,
+                        TEXTVALUE)),
+                getSubqueryDataApprovalColumns(params),
+                getFirstOrLastValueSubqueryDimensionAndFilterColumns(params),
+                getSubqueryOrgUnitBoundaryColumns(params))
+            .stream()
+            .distinct()
+            .toList());
+  }
+
+  /**
+   * Returns quoted names of the boundary level columns of each complete org unit level in the
+   * query. The where clause of the outer query selects such a level by these columns, so a subquery
+   * must include them.
+   *
+   * @param params the {@link DataQueryParams}.
+   * @return a {@link List} of columns.
+   */
+  private List<String> getSubqueryOrgUnitBoundaryColumns(DataQueryParams params) {
+    List<String> cols = new ArrayList<>();
+
+    for (DimensionalObject dim : params.getDimensionsAndFilters()) {
+      if (params.isCompleteOrgUnitLevel(dim)) {
+        int level = DataQueryParams.getOrgUnitLevel(dim);
+
+        params
+            .getOrgUnitLevelSelection()
+            .getBoundaryUidsByLevel(level)
+            .keySet()
+            .forEach(boundaryLevel -> cols.add(quote(LEVEL_PREFIX + boundaryLevel)));
+      }
+    }
+
+    return cols;
   }
 
   /**

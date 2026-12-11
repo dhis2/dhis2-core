@@ -265,6 +265,33 @@ class JdbcAnalyticsManagerTest {
     assertThat(sql.getValue(), not(containsString("ouabcdefghA")));
   }
 
+  @Test
+  void verifyCompleteOrgUnitLevelWithLastAggregationTypeSelectsBoundaryColumns() {
+    mockRowSet();
+
+    OrganisationUnit state = createOrgUnit('S', 2);
+    OrganisationUnit schoolA = createOrgUnit('A', 4);
+    OrganisationUnit schoolB = createOrgUnit('B', 4);
+
+    DataQueryParams params =
+        createLevelParams(
+            AggregationType.LAST,
+            List.of(state),
+            List.of(schoolA, schoolB),
+            true,
+            schoolA,
+            schoolB);
+
+    subject.getAggregatedDataValues(params, AnalyticsTableType.DATA_VALUE, 20000);
+
+    assertThat(
+        sql.getValue(), containsString("\"uidlevel4\",\"dx\",\"uidlevel2\",row_number() over"));
+    assertThat(
+        sql.getValue(),
+        containsString(
+            " ((ax.\"uidlevel2\" in ('ouabcdefghS')) and ax.\"uidlevel4\" is not null) "));
+  }
+
   // -------------------------------------------------------------------------
   // Supportive methods
   // -------------------------------------------------------------------------
@@ -311,7 +338,26 @@ class JdbcAnalyticsManagerTest {
       List<OrganisationUnit> level,
       boolean asDimension,
       OrganisationUnit... items) {
-    DataElement deA = createDataElement('A', ValueType.INTEGER, AggregationType.SUM);
+    return createLevelParams(AggregationType.SUM, boundaries, level, asDimension, items);
+  }
+
+  /**
+   * Creates params with an org unit dimension or filter at level 4, selected by level with the
+   * given boundaries.
+   *
+   * @param aggregationType the aggregation type of the data element.
+   * @param boundaries the boundaries of the level selection.
+   * @param level all org units at level 4 below the boundaries.
+   * @param asDimension whether the org units are a dimension, else a filter.
+   * @param items the org unit items of the query.
+   */
+  private DataQueryParams createLevelParams(
+      AggregationType aggregationType,
+      List<OrganisationUnit> boundaries,
+      List<OrganisationUnit> level,
+      boolean asDimension,
+      OrganisationUnit... items) {
+    DataElement deA = createDataElement('A', ValueType.INTEGER, aggregationType);
     PeriodDimension peA = PeriodDimension.of("201501");
     BaseDimensionalObject orgUnits =
         new BaseDimensionalObject(
@@ -323,8 +369,8 @@ class JdbcAnalyticsManagerTest {
         DataQueryParams.newBuilder()
             .withDataType(DataType.NUMERIC)
             .withTableName("analytics")
-            .withAggregationType(AnalyticsAggregationType.fromAggregationType(AggregationType.SUM))
-            .withOrgUnitLevelSelection(new OrgUnitLevelSelection(boundaries, Map.of(4, levelUids)))
+            .withAggregationType(AnalyticsAggregationType.fromAggregationType(aggregationType))
+            .withOrgUnitLevelSelection(OrgUnitLevelSelection.of(boundaries, Map.of(4, levelUids)))
             .addDimension(
                 new BaseDimensionalObject(PERIOD_DIM_ID, DimensionType.PERIOD, getList(peA)));
 
