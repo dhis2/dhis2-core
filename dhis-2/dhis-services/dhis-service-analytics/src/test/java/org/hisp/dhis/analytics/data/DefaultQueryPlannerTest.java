@@ -266,8 +266,7 @@ class DefaultQueryPlannerTest extends TestBase {
 
   @Test
   void testPlanQuery_selectsOrgUnitsByUidsForAggregationLevelBelowBoundary() {
-    when(dataElementStore.getAggregationLevelsByUid(Set.of(dataElementA.getUid())))
-        .thenReturn(Set.of(2));
+    when(dataElementStore.getAggregationLevels()).thenReturn(Set.of(2));
     List<DimensionalItemObject> level = createOrgUnitsBelowParents(1, 1, 1, 1);
     DataQueryParams params = createOrgUnitLevelParams(level, level);
 
@@ -286,6 +285,22 @@ class DefaultQueryPlannerTest extends TestBase {
     DataQueryGroups result = queryPlanner.planQuery(params, createSplitPlannerParams());
 
     assertThat(result.getAllQueries().size(), greaterThan(1));
+  }
+
+  @Test
+  void testPlanQuery_selectsOrgUnitsByUidsForAggregationLevelWithoutDataDimension() {
+    when(dataElementStore.getAggregationLevels()).thenReturn(Set.of(2));
+    List<DimensionalItemObject> level = createOrgUnitsBelowParents(1, 1, 1, 1);
+    DataQueryParams params =
+        DataQueryParams.newBuilder(createOrgUnitLevelParams(level, level))
+            .removeDimension(DATA_X_DIM_ID)
+            .build();
+
+    List<DataQueryParams> queries =
+        queryPlanner.planQuery(params, createSplitPlannerParams()).getAllQueries();
+
+    assertEquals(4, queries.size());
+    queries.forEach(query -> assertNull(query.getOrgUnitLevelSelection()));
   }
 
   @Test

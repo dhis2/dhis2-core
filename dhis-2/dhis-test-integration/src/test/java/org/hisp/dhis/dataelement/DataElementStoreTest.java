@@ -169,25 +169,20 @@ class DataElementStoreTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void testGetAggregationLevelsByUid() {
+  void testGetAggregationLevels() {
     DataElement dataElementA = createDataElement('A');
     DataElement dataElementB = createDataElement('B');
     DataElement dataElementC = createDataElement('C');
+    dataElementStore.save(dataElementC);
+
+    assertEquals(Set.of(), dataElementStore.getAggregationLevels());
+
     dataElementA.getAggregationLevels().addAll(Arrays.asList(3, 5));
     dataElementB.getAggregationLevels().addAll(Arrays.asList(4, 5));
     dataElementStore.save(dataElementA);
     dataElementStore.save(dataElementB);
-    dataElementStore.save(dataElementC);
 
-    assertEquals(
-        Set.of(3, 4, 5),
-        dataElementStore.getAggregationLevelsByUid(
-            List.of(dataElementA.getUid(), dataElementB.getUid(), dataElementC.getUid())));
-    assertEquals(
-        Set.of(4, 5), dataElementStore.getAggregationLevelsByUid(List.of(dataElementB.getUid())));
-    assertEquals(
-        Set.of(), dataElementStore.getAggregationLevelsByUid(List.of(dataElementC.getUid())));
-    assertEquals(Set.of(), dataElementStore.getAggregationLevelsByUid(List.of()));
+    assertEquals(Set.of(3, 4, 5), dataElementStore.getAggregationLevels());
   }
 
   @Test

@@ -153,18 +153,15 @@ public class HibernateDataElementStore extends HibernateIdentifiableObjectStore<
   }
 
   @Override
-  public Set<Integer> getAggregationLevelsByUid(Collection<String> uids) {
-    if (uids == null || uids.isEmpty()) return Set.of();
-
+  public Set<Integer> getAggregationLevels() {
     @Language("hql")
     String hql =
         """
         select distinct al
         from DataElement de
         join de.aggregationLevels al
-        where de.uid in (:uids)
         """;
 
-    return new HashSet<>(getQuery(hql, Integer.class).setParameter("uids", uids).list());
+    return new HashSet<>(getQuery(hql, Integer.class).list());
   }
 }

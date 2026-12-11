@@ -42,7 +42,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,7 +73,6 @@ import org.hisp.dhis.common.QueryModifiers;
 import org.hisp.dhis.commons.collection.PaginatedList;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementGroup;
-import org.hisp.dhis.dataelement.DataElementOperand;
 import org.hisp.dhis.dataelement.DataElementStore;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
@@ -388,11 +386,13 @@ public class DefaultQueryPlanner implements QueryPlanner {
   }
 
   /**
-   * Returns the aggregation levels of the data elements of the given query, from the level of the
-   * nation down to the level above the deepest level of the {@link OrgUnitLevelSelection}.
-   * Analytics tables set the columns of an aggregation level and the levels above it to null for
-   * data of org units below it. A boundary at or above such a level would then not select this
-   * data.
+   * Returns the aggregation levels of data elements above the deepest level of the {@link
+   * OrgUnitLevelSelection} of the given query. Analytics tables set the columns of an aggregation
+   * level and the levels above it to null for data of org units below it, so a boundary at or above
+   * such a level would not select this data. The levels of all data elements count, because a query
+   * can read data elements which are not items of its data dimension, such as those of a
+   * subexpression or of a query without a data dimension. Few systems have aggregation levels, so
+   * the lookup is mostly a query on an empty table.
    *
    * @param params the {@link DataQueryParams}.
    */
@@ -403,20 +403,10 @@ public class DefaultQueryPlanner implements QueryPlanner {
       return Set.of();
     }
 
-    Set<String> uids = new HashSet<>();
-    params.getAllDataElements().forEach(dataElement -> uids.add(dataElement.getUid()));
-    params
-        .getAllDataElementOperands()
-        .forEach(operand -> uids.add(((DataElementOperand) operand).getDataElement().getUid()));
-
-    if (uids.isEmpty()) {
-      return Set.of();
-    }
-
     int deepestLevel =
         selection.levelUids().keySet().stream().mapToInt(Integer::intValue).max().orElse(0);
 
-    return dataElementStore.getAggregationLevelsByUid(uids).stream()
+    return dataElementStore.getAggregationLevels().stream()
         .filter(level -> level < deepestLevel)
         .collect(Collectors.toSet());
   }

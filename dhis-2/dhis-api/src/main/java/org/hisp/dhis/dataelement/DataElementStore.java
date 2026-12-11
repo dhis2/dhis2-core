@@ -100,10 +100,9 @@ public interface DataElementStore extends GenericDimensionalObjectStore<DataElem
   Map<String, PeriodType> getPeriodTypesByUid(Collection<String> uids);
 
   /**
-   * Returns the aggregation levels of the data elements with the given uids, in one query.
+   * Returns the aggregation levels of all data elements, in one query.
    *
-   * @param uids the data element uids.
    * @return the distinct aggregation levels, empty if no data element has any.
    */
-  Set<Integer> getAggregationLevelsByUid(Collection<String> uids);
+  Set<Integer> getAggregationLevels();
 }
