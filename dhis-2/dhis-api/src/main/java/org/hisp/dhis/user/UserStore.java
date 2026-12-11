@@ -175,6 +175,14 @@ public interface UserStore extends IdentifiableObjectStore<User> {
   List<User> getUserByUsernames(Collection<String> usernames);
 
   /**
+   * Loads the data view and the search organisation units of the given users of the current session
+   * with one query per collection, so that reading them does not run a query per user.
+   *
+   * @param users the users, as loaded in the current session.
+   */
+  void loadDataViewAndSearchOrgUnits(@Nonnull Collection<User> users);
+
+  /**
    * Retrieves the usernames of all users that are members of the user role with the given UID.
    *
    * @param roleUid the UID of the user role.

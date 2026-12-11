@@ -451,6 +451,8 @@ public class UserController
           "You must have permissions manage at least one user group for the user.");
     }
 
+    userService.checkUserInOrgUnitScopes(user, currentUser);
+
     userService.prepareUserForInvite(user);
     userService.sendRestoreOrInviteMessage(
         user,
@@ -832,6 +834,8 @@ public class UserController
           conflict(
               "You must have permissions to create user, or ability to manage at least one user group for the user."));
     }
+
+    userService.checkUserInOrgUnitScopes(userToModify, currentUserDetails);
   }
 
   private void setExpires(String uid, Date accountExpiry)

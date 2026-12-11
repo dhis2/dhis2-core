@@ -41,6 +41,7 @@ import org.hisp.dhis.feedback.ObjectReport;
 import org.hisp.dhis.importexport.ImportStrategy;
 import org.hisp.dhis.preheat.PreheatIdentifier;
 import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.user.UserRole;
 import org.hisp.dhis.user.UserService;
 import org.springframework.stereotype.Component;
@@ -131,10 +132,8 @@ public class SecurityCheck implements ObjectValidationCheck {
         }
       }
 
-      if (object instanceof User) {
-        User user = (User) object;
-        List<ErrorReport> errorReports =
-            ctx.getUserService().validateUserCreateOrUpdateAccess(user, bundle.getUserDetails());
+      if (object instanceof User user) {
+        List<ErrorReport> errorReports = validateUser(user, importMode, bundle, ctx);
 
         if (!errorReports.isEmpty()) {
           addReports.accept(createObjectReport(errorReports, object, bundle));
@@ -164,5 +163,23 @@ public class SecurityCheck implements ObjectValidationCheck {
         }
       }
     }
+  }
+
+  /**
+   * A created user must follow the save rules. An updated user is compared with the stored user, so
+   * that only what the update adds is checked. A delete has its own check.
+   */
+  private static List<ErrorReport> validateUser(
+      User user, ImportStrategy importMode, ObjectBundle bundle, ValidationContext ctx) {
+    UserService userService = ctx.getUserService();
+    UserDetails currentUser = bundle.getUserDetails();
+    if (importMode.isCreate()) {
+      return userService.validateUserCreateAccess(user, currentUser);
+    }
+    if (importMode.isUpdate()) {
+      User storedUser = bundle.getPreheat().get(bundle.getPreheatIdentifier(), user);
+      return userService.validateUserUpdateAccess(user, storedUser, currentUser);
+    }
+    return userService.validateUserDeleteAccess(user, currentUser);
   }
 }
