@@ -99,6 +99,56 @@ class OrgUnitHelperTest {
   }
 
   @Test
+  void getActiveOrganisationUnits_returns_distinct_units_in_grid_in_requested_order() {
+    // Given
+    OrganisationUnit ouA = createOrgUnit("A");
+    OrganisationUnit ouB = createOrgUnit("B");
+    OrganisationUnit ouC = createOrgUnit("C");
+    OrganisationUnit ouD = createOrgUnit("D");
+    List<OrganisationUnit> rqOrgUnits = List.of(ouD, ouA, ouB, ouC, ouD);
+
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader("dx"));
+    grid.addHeader(new GridHeader("ou"));
+    grid.addHeader(new GridHeader("value"));
+    grid.addRow().addValuesAsList(List.of("deA", ouB.getUid(), 1d));
+    grid.addRow().addValuesAsList(List.of("deB", ouD.getUid(), 2d));
+    grid.addRow().addValuesAsList(List.of("deA", ouD.getUid(), 3d));
+    grid.addRow().addValuesAsList(List.of("deB", CodeGenerator.generateUid(), 4d));
+
+    // When
+    List<OrganisationUnit> rsOrgUnits = OrgUnitHelper.getActiveOrganisationUnits(grid, rqOrgUnits);
+
+    // Then
+    assertEquals(List.of(ouD, ouB), rsOrgUnits);
+  }
+
+  @Test
+  void getActiveOrganisationUnits_uses_given_column_name() {
+    // Given
+    OrganisationUnit ouA = createOrgUnit("A");
+    OrganisationUnit ouB = createOrgUnit("B");
+
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader("ou"));
+    grid.addHeader(new GridHeader("stageA.ou"));
+    grid.addRow().addValuesAsList(List.of(ouA.getUid(), ouB.getUid()));
+
+    // When
+    List<OrganisationUnit> rsOrgUnits =
+        OrgUnitHelper.getActiveOrganisationUnits(grid, List.of(ouA, ouB), "stageA.ou");
+
+    // Then
+    assertEquals(List.of(ouB), rsOrgUnits);
+  }
+
+  private static OrganisationUnit createOrgUnit(String name) {
+    OrganisationUnit orgUnit = new OrganisationUnit(name);
+    orgUnit.setUid(CodeGenerator.generateUid());
+    return orgUnit;
+  }
+
+  @Test
   void getActiveOrganisationUnits_returns_null_when_called_with_null_param() {
     // Given, When, Then
     assertNull(OrgUnitHelper.getActiveOrganisationUnits(null, null));

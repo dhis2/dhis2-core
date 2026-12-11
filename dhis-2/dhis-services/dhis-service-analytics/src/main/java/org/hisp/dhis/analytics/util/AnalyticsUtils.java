@@ -79,7 +79,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.math3.util.Precision;
 import org.hisp.dhis.analytics.DataQueryParams;
-import org.hisp.dhis.analytics.orgunit.OrgUnitHelper;
 import org.hisp.dhis.calendar.Calendar;
 import org.hisp.dhis.calendar.DateTimeUnit;
 import org.hisp.dhis.category.CategoryOptionCombo;
@@ -831,17 +830,6 @@ public final class AnalyticsUtils {
    * @return a mapping between identifiers and meta data items.
    */
   public static Map<String, MetadataItem> getDimensionMetadataItemMap(DataQueryParams params) {
-    return getDimensionMetadataItemMap(params, null);
-  }
-
-  /**
-   * Returns a mapping between identifiers and meta data items for the given query.
-   *
-   * @param params the {@link DataQueryParams}.
-   * @param grid the {@link Grid}.
-   */
-  public static Map<String, MetadataItem> getDimensionMetadataItemMap(
-      DataQueryParams params, Grid grid) {
     List<DimensionalObject> dimensions = params.getDimensionsAndFilters();
 
     Map<String, MetadataItem> map = new HashMap<>();
@@ -849,8 +837,6 @@ public final class AnalyticsUtils {
     Calendar calendar = PeriodType.getCalendar();
 
     boolean includeMetadataDetails = params.isIncludeMetadataDetails();
-
-    List<OrganisationUnit> organisationUnitList = new ArrayList<>();
 
     Map<ElementWithOptionSet, Set<Option>> optionSetMap = new HashMap<>();
 
@@ -864,11 +850,6 @@ public final class AnalyticsUtils {
               isoDate,
               new MetadataItem(period.getDisplayName(), includeMetadataDetails ? period : null));
         } else {
-          if (DimensionType.ORGANISATION_UNIT == dimension.getDimensionType()) {
-            organisationUnitList =
-                OrgUnitHelper.getActiveOrganisationUnits(grid, organisationUnitList);
-          }
-
           map.put(
               item.getDimensionItem(),
               new MetadataItem(
@@ -911,16 +892,6 @@ public final class AnalyticsUtils {
                     dimensionItem.getAttribute(), dimensionItem.getOption().getOptionSet());
             optionSetMap.computeIfAbsent(key, k -> new HashSet<>()).add(dimensionItem.getOption());
           }
-        }
-      }
-
-      for (OrganisationUnit unit : organisationUnitList) {
-        for (OrganisationUnit ancestor : unit.getAncestors()) {
-          map.put(
-              ancestor.getUid(),
-              new MetadataItem(
-                  ancestor.getDisplayProperty(params.getDisplayProperty()),
-                  includeMetadataDetails ? ancestor : null));
         }
       }
 
