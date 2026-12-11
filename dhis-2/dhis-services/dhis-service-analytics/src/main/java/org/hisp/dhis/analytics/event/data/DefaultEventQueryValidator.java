@@ -32,6 +32,7 @@ package org.hisp.dhis.analytics.event.data;
 import static org.apache.commons.lang3.StringUtils.trimToEmpty;
 import static org.hisp.dhis.analytics.QueryKey.NO_VALUE;
 import static org.hisp.dhis.analytics.QueryKey.isNoValue;
+import static org.hisp.dhis.analytics.util.EnrollmentCategoryUtils.getEnrollmentCategoryUids;
 import static org.hisp.dhis.common.QueryOperator.IN;
 import static org.hisp.dhis.feedback.ErrorCode.E7229;
 import static org.hisp.dhis.feedback.ErrorCode.E7234;
@@ -60,6 +61,7 @@ import org.hisp.dhis.common.QueryFilter;
 import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.RequestTypeAware;
+import org.hisp.dhis.common.RequestTypeAware.EndpointItem;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.commons.collection.ListUtils;
 import org.hisp.dhis.feedback.ErrorCode;
@@ -278,8 +280,10 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
   /**
    * Validates category and COGS dimensions, with or without a stage prefix, against the columns of
    * the analytics table. Checks that the program stage belongs to the query's program, that a
-   * category is part of the program's category combo, and that no COGS is used in an enrollment
-   * query, as the enrollment analytics table has no COGS columns.
+   * category is part of the program's category combo (or, for enrollment queries, of the program's
+   * category combo or enrollment category combo), that no category of the enrollment category combo
+   * only has a stage prefix in an enrollment query, as a stage prefix refers to events, and that no
+   * COGS is used in an enrollment query, as the enrollment analytics table has no COGS columns.
    *
    * @param params the {@link EventQueryParams}.
    * @return an {@link ErrorMessage} if validation fails, null otherwise.
@@ -290,7 +294,10 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
     }
 
     Program program = params.getProgram();
+    boolean enrollmentQuery = isEnrollmentQuery(params);
     Set<String> programCategories = getProgramCategoryUids(program);
+    Set<String> enrollmentCategories =
+        enrollmentQuery ? getEnrollmentCategoryUids(program) : Set.of();
 
     // Check dimensions and filters for categories/COGS
     List<DimensionalObject> dynamicDimensions =
@@ -307,35 +314,47 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
         }
       }
 
+      String dimName = dim.getDimensionName();
+
       if (dim.getDimensionType() == DimensionType.CATEGORY
-          && !programCategories.contains(dim.getDimensionName())
-          && !isIgnoredEnrollmentFilter(params, dim)) {
-        return new ErrorMessage(ErrorCode.E7268, dim.getDimensionName(), program.getUid());
+          && !enrollmentCategories.contains(dimName)
+          && isEnrollmentQuery(params)) {
+        return new ErrorMessage(ErrorCode.E7268, dimName, program.getUid());
       }
 
-      if (dim.getDimensionType() == DimensionType.CATEGORY_OPTION_GROUP_SET
-          && params.getEndpointItem() == RequestTypeAware.EndpointItem.ENROLLMENT) {
-        return new ErrorMessage(ErrorCode.E7269, dim.getDimensionName());
+      if (dim.getDimensionType() == DimensionType.CATEGORY
+          && !programCategories.contains(dimName)
+          && isEventQuery(params)) {
+        return new ErrorMessage(ErrorCode.E7268, dimName, program.getUid());
+      }
+
+      if (dim.getDimensionType() == DimensionType.CATEGORY
+          && dim.getProgramStage() != null
+          && enrollmentQuery) {
+        return new ErrorMessage(ErrorCode.E7272, dim.getDimensionName());
+      }
+
+      if (dim.getDimensionType() == DimensionType.CATEGORY_OPTION_GROUP_SET && enrollmentQuery) {
+        return new ErrorMessage(ErrorCode.E7269, dimName);
       }
     }
 
     return null;
   }
 
-  /**
-   * Checks if a category filter is left out of the enrollment SQL. Enrollment queries skip
-   * attribute category filters, such as user category dimension constraints, so they never
-   * reference an analytics table column.
-   */
-  private boolean isIgnoredEnrollmentFilter(EventQueryParams params, DimensionalObject dim) {
-    return params.getEndpointItem() == RequestTypeAware.EndpointItem.ENROLLMENT
-        && params.getFilters().contains(dim)
-        && JdbcEnrollmentAnalyticsManager.isAttributeCategory(dim);
+  private boolean isEnrollmentQuery(EventQueryParams params) {
+    return params.getEndpointItem() == RequestTypeAware.EndpointItem.ENROLLMENT;
+  }
+
+  private boolean isEventQuery(EventQueryParams params) {
+    return params.getEndpointItem() == EndpointItem.EVENT;
   }
 
   /**
-   * Returns the uids of the categories the analytics tables hold a column for: the data dimension
-   * categories of the program's category combo, or none for the default category combo.
+   * Returns the uids of the data dimension categories of the program's category combo, or none for
+   * the default category combo. The event and enrollment analytics tables hold a column for each,
+   * named by the category uid. See {@link org.hisp.dhis.analytics.util.EnrollmentCategoryUtils} for
+   * the columns of the enrollment category combo in the enrollment analytics table.
    */
   private Set<String> getProgramCategoryUids(Program program) {
     if (!program.hasNonDefaultCategoryCombo()) {
