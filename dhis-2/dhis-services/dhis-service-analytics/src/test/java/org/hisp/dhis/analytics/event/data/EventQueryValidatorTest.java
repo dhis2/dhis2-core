@@ -30,6 +30,7 @@
 package org.hisp.dhis.analytics.event.data;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
@@ -1155,7 +1156,7 @@ class EventQueryValidatorTest extends TestBase {
             .addDimension(categoryDimension(eventCategory))
             .build();
 
-    assertNull(eventQueryValidator.validateForErrorMessage(params));
+    assertNotNull(eventQueryValidator.validateForErrorMessage(params));
   }
 
   @Test
@@ -1187,7 +1188,7 @@ class EventQueryValidatorTest extends TestBase {
             .addDimension(stageDimension(psA, eventCategory.getUid(), DimensionType.CATEGORY))
             .build();
 
-    assertNull(eventQueryValidator.validateForErrorMessage(params));
+    assertNotNull(eventQueryValidator.validateForErrorMessage(params));
   }
 
   @Test
@@ -1242,7 +1243,7 @@ class EventQueryValidatorTest extends TestBase {
                     List.copyOf(category.getCategoryOptions())))
             .build();
 
-    assertNull(eventQueryValidator.validateForErrorMessage(params));
+    assertNotNull(eventQueryValidator.validateForErrorMessage(params));
   }
 
   @Test

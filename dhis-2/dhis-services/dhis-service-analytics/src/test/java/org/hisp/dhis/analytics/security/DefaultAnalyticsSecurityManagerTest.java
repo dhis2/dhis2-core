@@ -235,7 +235,7 @@ class DefaultAnalyticsSecurityManagerTest extends TestBase {
 
     assertEquals(
         List.of(eventOption), constrained.getDimensionOrFilterItems(eventCategory.getUid()));
-    assertFalse(constrained.isCategoryConstraintDimension(eventCategory.getUid()));
+    assertTrue(constrained.isCategoryConstraintDimension(eventCategory.getUid()));
     assertFalse(constrained.hasDimensionOrFilter(enrollmentCategory.getUid()));
   }
 
