@@ -35,8 +35,10 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.hibernate.LockOptions;
 import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.common.hibernate.HibernateIdentifiableObjectStore;
@@ -148,5 +150,18 @@ public class HibernateDataElementStore extends HibernateIdentifiableObjectStore<
       }
     }
     return result;
+  }
+
+  @Override
+  public Set<Integer> getAggregationLevels() {
+    @Language("hql")
+    String hql =
+        """
+        select distinct al
+        from DataElement de
+        join de.aggregationLevels al
+        """;
+
+    return new HashSet<>(getQuery(hql, Integer.class).list());
   }
 }

@@ -31,6 +31,7 @@ package org.hisp.dhis.analytics.data;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.hisp.dhis.common.DimensionConstants.DATA_X_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.PERIOD_DIM_ID;
@@ -41,11 +42,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.AnalyticsAggregationType;
 import org.hisp.dhis.analytics.AnalyticsTableType;
 import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.analytics.DataType;
+import org.hisp.dhis.analytics.OrgUnitLevelSelection;
 import org.hisp.dhis.analytics.QueryPlanner;
 import org.hisp.dhis.analytics.analyze.ExecutionPlanStore;
 import org.hisp.dhis.analytics.partition.PartitionManager;
@@ -199,6 +204,94 @@ class JdbcAnalyticsManagerTest {
         List.of("\"ab\"", "\"cd\"", "\"ef\""), subject.toQuotedList(List.of("ab", "cd", "ef")));
   }
 
+  @Test
+  void verifyCompleteOrgUnitLevelUsesBoundariesInsteadOfUids() {
+    mockRowSet();
+
+    OrganisationUnit state = createOrgUnit('S', 2);
+    OrganisationUnit school = createOrgUnit('X', 4);
+    OrganisationUnit schoolA = createOrgUnit('A', 4);
+    OrganisationUnit schoolB = createOrgUnit('B', 4);
+
+    DataQueryParams params =
+        createLevelParams(
+            List.of(state, school),
+            List.of(schoolA, schoolB, school),
+            true,
+            schoolA,
+            schoolB,
+            school);
+
+    subject.getAggregatedDataValues(params, AnalyticsTableType.DATA_VALUE, 20000);
+
+    assertThat(
+        sql.getValue(),
+        containsString(
+            " ((ax.\"uidlevel2\" in ('ouabcdefghS') or ax.\"uidlevel4\" in ('ouabcdefghX'))"
+                + " and ax.\"uidlevel4\" is not null) "));
+    assertThat(sql.getValue(), not(containsString("ouabcdefghA")));
+  }
+
+  @Test
+  void verifyPartOfOrgUnitLevelUsesUids() {
+    mockRowSet();
+
+    OrganisationUnit state = createOrgUnit('S', 2);
+    OrganisationUnit schoolA = createOrgUnit('A', 4);
+    OrganisationUnit schoolB = createOrgUnit('B', 4);
+
+    DataQueryParams params =
+        createLevelParams(List.of(state), List.of(schoolA, schoolB), true, schoolA);
+
+    subject.getAggregatedDataValues(params, AnalyticsTableType.DATA_VALUE, 20000);
+
+    assertThat(sql.getValue(), containsString(" ax.\"uidlevel4\" in ('ouabcdefghA') "));
+    assertThat(sql.getValue(), not(containsString("is not null")));
+  }
+
+  @Test
+  void verifyCompleteOrgUnitLevelFilterWithoutBoundaries() {
+    mockRowSet();
+
+    OrganisationUnit schoolA = createOrgUnit('A', 4);
+    OrganisationUnit schoolB = createOrgUnit('B', 4);
+
+    DataQueryParams params =
+        createLevelParams(List.of(), List.of(schoolA, schoolB), false, schoolB, schoolA);
+
+    subject.getAggregatedDataValues(params, AnalyticsTableType.DATA_VALUE, 20000);
+
+    assertThat(sql.getValue(), containsString("and ( ax.\"uidlevel4\" is not null ) "));
+    assertThat(sql.getValue(), not(containsString("ouabcdefghA")));
+  }
+
+  @Test
+  void verifyCompleteOrgUnitLevelWithLastAggregationTypeSelectsBoundaryColumns() {
+    mockRowSet();
+
+    OrganisationUnit state = createOrgUnit('S', 2);
+    OrganisationUnit schoolA = createOrgUnit('A', 4);
+    OrganisationUnit schoolB = createOrgUnit('B', 4);
+
+    DataQueryParams params =
+        createLevelParams(
+            AggregationType.LAST,
+            List.of(state),
+            List.of(schoolA, schoolB),
+            true,
+            schoolA,
+            schoolB);
+
+    subject.getAggregatedDataValues(params, AnalyticsTableType.DATA_VALUE, 20000);
+
+    assertThat(
+        sql.getValue(), containsString("\"uidlevel4\",\"dx\",\"uidlevel2\",row_number() over"));
+    assertThat(
+        sql.getValue(),
+        containsString(
+            " ((ax.\"uidlevel2\" in ('ouabcdefghS')) and ax.\"uidlevel4\" is not null) "));
+  }
+
   // -------------------------------------------------------------------------
   // Supportive methods
   // -------------------------------------------------------------------------
@@ -223,6 +316,76 @@ class JdbcAnalyticsManagerTest {
                 ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, getList(ouA)))
         .addDimension(new BaseDimensionalObject(PERIOD_DIM_ID, DimensionType.PERIOD, getList(peA)))
         .build();
+  }
+
+  private static OrganisationUnit createOrgUnit(char uniqueCharacter, int level) {
+    OrganisationUnit orgUnit = createOrganisationUnit(uniqueCharacter);
+    orgUnit.setHierarchyLevel(level);
+    return orgUnit;
+  }
+
+  /**
+   * Creates params with an org unit dimension or filter at level 4, selected by level with the
+   * given boundaries.
+   *
+   * @param boundaries the boundaries of the level selection.
+   * @param level all org units at level 4 below the boundaries.
+   * @param asDimension whether the org units are a dimension, else a filter.
+   * @param items the org unit items of the query.
+   */
+  private DataQueryParams createLevelParams(
+      List<OrganisationUnit> boundaries,
+      List<OrganisationUnit> level,
+      boolean asDimension,
+      OrganisationUnit... items) {
+    return createLevelParams(AggregationType.SUM, boundaries, level, asDimension, items);
+  }
+
+  /**
+   * Creates params with an org unit dimension or filter at level 4, selected by level with the
+   * given boundaries.
+   *
+   * @param aggregationType the aggregation type of the data element.
+   * @param boundaries the boundaries of the level selection.
+   * @param level all org units at level 4 below the boundaries.
+   * @param asDimension whether the org units are a dimension, else a filter.
+   * @param items the org unit items of the query.
+   */
+  private DataQueryParams createLevelParams(
+      AggregationType aggregationType,
+      List<OrganisationUnit> boundaries,
+      List<OrganisationUnit> level,
+      boolean asDimension,
+      OrganisationUnit... items) {
+    DataElement deA = createDataElement('A', ValueType.INTEGER, aggregationType);
+    PeriodDimension peA = PeriodDimension.of("201501");
+    BaseDimensionalObject orgUnits =
+        new BaseDimensionalObject(
+            ORGUNIT_DIM_ID, DimensionType.ORGANISATION_UNIT, "uidlevel4", null, List.of(items));
+    Set<String> levelUids =
+        level.stream().map(OrganisationUnit::getUid).collect(Collectors.toSet());
+
+    DataQueryParams.Builder builder =
+        DataQueryParams.newBuilder()
+            .withDataType(DataType.NUMERIC)
+            .withTableName("analytics")
+            .withAggregationType(AnalyticsAggregationType.fromAggregationType(aggregationType))
+            .withOrgUnitLevelSelection(OrgUnitLevelSelection.of(boundaries, Map.of(4, levelUids)))
+            .addDimension(
+                new BaseDimensionalObject(PERIOD_DIM_ID, DimensionType.PERIOD, getList(peA)));
+
+    if (asDimension) {
+      builder
+          .addDimension(orgUnits)
+          .addFilter(new BaseDimensionalObject(DATA_X_DIM_ID, DimensionType.DATA_X, getList(deA)));
+    } else {
+      builder
+          .addDimension(
+              new BaseDimensionalObject(DATA_X_DIM_ID, DimensionType.DATA_X, getList(deA)))
+          .addFilter(orgUnits);
+    }
+
+    return builder.build();
   }
 
   private void assertExpectedLastSql(String sortOrder) {

@@ -55,6 +55,7 @@ import static org.hisp.dhis.util.SqlExceptionUtils.relationDoesNotExist;
 
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -479,12 +480,47 @@ public class JdbcAnalyticsManager implements AnalyticsManager {
       DataQueryParams params, SqlHelper sqlHelper, StringBuilder sql) {
     for (DimensionalObject dim : params.getDimensions()) {
       if (dim.hasItems() && !dim.isFixed()) {
-        String col = quoteAlias(dim.getDimensionName());
-        String items = sqlBuilder.singleQuotedCommaDelimited(getUids(dim.getItems()));
-
-        sql.append(sqlHelper.whereAnd() + " " + col + " in (" + items + ") ");
+        sql.append(sqlHelper.whereAnd() + " " + getItemsCondition(params, dim) + " ");
       }
     }
+  }
+
+  /**
+   * Returns the condition which selects the items of the given dimension or filter. For an org unit
+   * dimension which holds all org units at a level below the boundaries of the {@link
+   * OrgUnitLevelSelection}, returns a condition on the boundaries instead of a list of uids, for
+   * example {@code ((ax."uidlevel2" in ('S1')) and ax."uidlevel5" is not null)}.
+   *
+   * @param params the {@link DataQueryParams}.
+   * @param dim the dimension or filter.
+   */
+  private String getItemsCondition(DataQueryParams params, DimensionalObject dim) {
+    String col = quoteAlias(dim.getDimensionName());
+
+    if (params.isCompleteOrgUnitLevel(dim)) {
+      int level = DataQueryParams.getOrgUnitLevel(dim);
+      Map<Integer, List<String>> boundaries =
+          params.getOrgUnitLevelSelection().getBoundaryUidsByLevel(level);
+      String levelCondition = col + " is not null";
+
+      if (boundaries.isEmpty()) {
+        return levelCondition;
+      }
+
+      String boundaryCondition =
+          boundaries.entrySet().stream()
+              .map(
+                  entry ->
+                      quoteAlias(LEVEL_PREFIX + entry.getKey())
+                          + " in ("
+                          + sqlBuilder.singleQuotedCommaDelimited(entry.getValue())
+                          + ")")
+              .collect(Collectors.joining(" or "));
+
+      return "((" + boundaryCondition + ") and " + levelCondition + ")";
+    }
+
+    return col + " in (" + sqlBuilder.singleQuotedCommaDelimited(getUids(dim.getItems())) + ")";
   }
 
   /** Add where clause filters. */
@@ -501,14 +537,7 @@ public class JdbcAnalyticsManager implements AnalyticsManager {
         sql.append(
             filters.stream()
                 .filter(DimensionalObject::hasItems)
-                .map(
-                    filter -> {
-                      String col = quoteAlias(filter.getDimensionName());
-                      String items =
-                          sqlBuilder.singleQuotedCommaDelimited(getUids(filter.getItems()));
-
-                      return col + " in (" + items + ") ";
-                    })
+                .map(filter -> getItemsCondition(params, filter) + " ")
                 .collect(Collectors.joining("or ")));
 
         sql.append(") ");
@@ -741,11 +770,48 @@ public class JdbcAnalyticsManager implements AnalyticsManager {
     return join(
         ",",
         concat(
-            toQuotedList(
-                List.of(
-                    YEAR, PESTARTDATE, PEENDDATE, OULEVEL, DAYSXVALUE, DAYSNO, VALUE, TEXTVALUE)),
-            getSubqueryDataApprovalColumns(params),
-            getFirstOrLastValueSubqueryDimensionAndFilterColumns(params)));
+                toQuotedList(
+                    List.of(
+                        YEAR,
+                        PESTARTDATE,
+                        PEENDDATE,
+                        OULEVEL,
+                        DAYSXVALUE,
+                        DAYSNO,
+                        VALUE,
+                        TEXTVALUE)),
+                getSubqueryDataApprovalColumns(params),
+                getFirstOrLastValueSubqueryDimensionAndFilterColumns(params),
+                getSubqueryOrgUnitBoundaryColumns(params))
+            .stream()
+            .distinct()
+            .toList());
+  }
+
+  /**
+   * Returns quoted names of the boundary level columns of each complete org unit level in the
+   * query. The where clause of the outer query selects such a level by these columns, so a subquery
+   * must include them.
+   *
+   * @param params the {@link DataQueryParams}.
+   * @return a {@link List} of columns.
+   */
+  private List<String> getSubqueryOrgUnitBoundaryColumns(DataQueryParams params) {
+    List<String> cols = new ArrayList<>();
+
+    for (DimensionalObject dim : params.getDimensionsAndFilters()) {
+      if (params.isCompleteOrgUnitLevel(dim)) {
+        int level = DataQueryParams.getOrgUnitLevel(dim);
+
+        params
+            .getOrgUnitLevelSelection()
+            .getBoundaryUidsByLevel(level)
+            .keySet()
+            .forEach(boundaryLevel -> cols.add(quote(LEVEL_PREFIX + boundaryLevel)));
+      }
+    }
+
+    return cols;
   }
 
   /**
