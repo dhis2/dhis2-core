@@ -61,6 +61,7 @@ import org.hisp.dhis.common.QueryFilter;
 import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.RequestTypeAware;
+import org.hisp.dhis.common.RequestTypeAware.EndpointItem;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.commons.collection.ListUtils;
 import org.hisp.dhis.feedback.ErrorCode;
@@ -315,11 +316,15 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
 
       String dimName = dim.getDimensionName();
 
-      // TODO: Validate enrollmentQuery with PS and categories.
+      if (dim.getDimensionType() == DimensionType.CATEGORY
+          && !enrollmentCategories.contains(dimName)
+          && isEnrollmentQuery(params)) {
+        return new ErrorMessage(ErrorCode.E7268, dimName, program.getUid());
+      }
 
       if (dim.getDimensionType() == DimensionType.CATEGORY
           && !programCategories.contains(dimName)
-          && !isIgnoredEnrollmentFilter(params, dim)) {
+          && isEventQuery(params)) {
         return new ErrorMessage(ErrorCode.E7268, dimName, program.getUid());
       }
 
@@ -337,19 +342,12 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
     return null;
   }
 
-  /**
-   * Checks if a category filter is left out of the enrollment SQL. Enrollment queries skip
-   * attribute category filters outside the enrollment category combo of the program, such as user
-   * category dimension constraints. See {@link JdbcEnrollmentAnalyticsManager}.
-   */
-  private boolean isIgnoredEnrollmentFilter(EventQueryParams params, DimensionalObject dim) {
-    return isEnrollmentQuery(params)
-        && params.getFilters().contains(dim)
-        && JdbcEnrollmentAnalyticsManager.isAttributeCategory(dim);
-  }
-
   private boolean isEnrollmentQuery(EventQueryParams params) {
     return params.getEndpointItem() == RequestTypeAware.EndpointItem.ENROLLMENT;
+  }
+
+  private boolean isEventQuery(EventQueryParams params) {
+    return params.getEndpointItem() == EndpointItem.EVENT;
   }
 
   /**
