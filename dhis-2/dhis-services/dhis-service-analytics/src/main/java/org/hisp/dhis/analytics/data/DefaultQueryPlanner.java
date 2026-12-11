@@ -51,7 +51,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.AnalyticsAggregationType;
 import org.hisp.dhis.analytics.AnalyticsTableType;
@@ -322,14 +321,14 @@ public class DefaultQueryPlanner implements QueryPlanner {
     Map<String, List<DimensionalItemObject>> parents = new LinkedHashMap<>();
 
     for (DimensionalItemObject item : dim.getItems()) {
-      String parentUid =
-          item instanceof OrganisationUnit orgUnit ? getAncestorUid(orgUnit, parentLevel) : null;
+      List<String> ancestorUids =
+          item instanceof OrganisationUnit orgUnit ? orgUnit.getAncestorUids(null) : List.of();
 
-      if (parentUid == null) {
+      if (ancestorUids.size() < parentLevel) {
         return List.of();
       }
 
-      parents.computeIfAbsent(parentUid, k -> new ArrayList<>()).add(item);
+      parents.computeIfAbsent(ancestorUids.get(parentLevel - 1), k -> new ArrayList<>()).add(item);
     }
 
     if (parents.size() < pages) {
@@ -386,19 +385,6 @@ public class DefaultQueryPlanner implements QueryPlanner {
     }
 
     return smallest;
-  }
-
-  /**
-   * Returns the uid of the ancestor of the given org unit at the given level, read from the path of
-   * the org unit, or null if the path does not hold the level.
-   *
-   * @param orgUnit the {@link OrganisationUnit}.
-   * @param level the level of the ancestor.
-   */
-  private static String getAncestorUid(OrganisationUnit orgUnit, int level) {
-    String[] uids = StringUtils.split(orgUnit.getPath(), '/');
-
-    return uids != null && uids.length >= level ? uids[level - 1] : null;
   }
 
   /**
