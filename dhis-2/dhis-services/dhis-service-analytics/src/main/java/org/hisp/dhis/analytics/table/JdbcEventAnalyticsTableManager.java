@@ -1084,9 +1084,14 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
   /**
    * Renders a {@code CASE WHEN start <= value AND value < end THEN 'legendUid' ... END} expression
    * for the given legend set. Mirrors the {@code l.startvalue <= v AND l.endvalue > v} predicate
-   * used by the correlated-subquery path so semantics match across engines.
+   * used by the correlated-subquery path so semantics match across engines. A legend set without
+   * legends gives {@code null}, as a {@code CASE} needs at least one {@code WHEN} branch.
    */
   private String buildLegendCaseExpression(LegendSet legendSet, String valueExpression) {
+    if (legendSet.getLegends().isEmpty()) {
+      return "null";
+    }
+
     StringBuilder sb = new StringBuilder("(case ");
     for (Legend legend : legendSet.getLegends()) {
       sb.append("when ")

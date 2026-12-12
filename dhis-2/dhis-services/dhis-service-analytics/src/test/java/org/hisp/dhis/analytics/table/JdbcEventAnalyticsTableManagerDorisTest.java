@@ -354,6 +354,47 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     assertFalse(select.contains("trackerevent"), select);
   }
 
+  @Test
+  @DisplayName("A legend set without legends gives a null legend set column on Doris")
+  void testDataElementLegendSetWithoutLegendsGivesNull() {
+    Program program = createProgram('A');
+
+    DataElement deA = createDataElement('A', ValueType.INTEGER, AggregationType.SUM);
+    LegendSet lsA = createLegendSet('A');
+    lsA.setLegends(Set.of());
+    deA.setLegendSets(List.of(lsA));
+    program.setProgramStages(Set.of(createProgramStage('A', Set.of(deA))));
+
+    when(configurationService.getConfiguration()).thenReturn(configuration);
+    when(configuration.getDataOutputPeriodTypes())
+        .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
+    when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
+    when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, now().getYear()));
+    lenient()
+        .when(jdbcTemplate.queryForList(Mockito.anyString(), Mockito.eq(Integer.class)))
+        .thenReturn(List.of(2018));
+
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder()
+            .lastYears(2)
+            .startTime(START_TIME)
+            .today(today)
+            .build();
+
+    List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
+    assertThat(tables, hasSize(1));
+
+    String columnName = deA.getUid() + "_" + lsA.getUid();
+    String select =
+        tables.get(0).getAnalyticsTableColumns().stream()
+            .filter(c -> c.getName().equals(columnName))
+            .findFirst()
+            .orElseThrow()
+            .getSelectExpression();
+
+    assertEquals("null as " + columnName, select);
+  }
+
   private String toSelectExpression(String template, String uid) {
     return String.format(template, uid, uid, uid);
   }
