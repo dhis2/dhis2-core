@@ -52,6 +52,7 @@ import static org.hisp.dhis.test.TestBase.createTrackedEntityAttribute;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -99,6 +100,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -296,6 +299,59 @@ class JdbcEventAnalyticsTableManagerDorisTest {
         .withDefaultColumns(EventAnalyticsColumn.getColumns(sqlBuilder, false, true))
         .build()
         .verify();
+  }
+
+  @ParameterizedTest
+  @EnumSource(ProgramType.class)
+  @DisplayName(
+      "Legend set columns of data elements use an inline CASE on Doris, without reading the event"
+          + " table again")
+  void testDataElementLegendSetColumnUsesCaseExpression(ProgramType programType) {
+    Program program = createProgram('A');
+    program.setProgramType(programType);
+
+    DataElement deA = createDataElement('A', ValueType.INTEGER, AggregationType.SUM);
+    Legend leA = createLegend('A', 0d, 10d);
+    Legend leB = createLegend('B', 10d, 20d);
+    LegendSet lsA = createLegendSet('A');
+    lsA.setLegends(Set.of(leA, leB));
+    deA.setLegendSets(List.of(lsA));
+    program.setProgramStages(Set.of(createProgramStage('A', Set.of(deA))));
+
+    when(configurationService.getConfiguration()).thenReturn(configuration);
+    when(configuration.getDataOutputPeriodTypes())
+        .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
+    when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
+    when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, now().getYear()));
+    lenient()
+        .when(jdbcTemplate.queryForList(Mockito.anyString(), Mockito.eq(Integer.class)))
+        .thenReturn(List.of(2018));
+
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder()
+            .lastYears(2)
+            .startTime(START_TIME)
+            .today(today)
+            .build();
+
+    List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
+    assertThat(tables, hasSize(1));
+
+    String columnName = deA.getUid() + "_" + lsA.getUid();
+    String select =
+        tables.get(0).getAnalyticsTableColumns().stream()
+            .filter(c -> c.getName().equals(columnName))
+            .findFirst()
+            .orElseThrow()
+            .getSelectExpression();
+
+    assertTrue(select.startsWith("(case when "), select);
+    assertTrue(select.contains("then '" + leA.getUid() + "'"), select);
+    assertTrue(select.contains("then '" + leB.getUid() + "'"), select);
+    assertTrue(select.endsWith("else null end) as " + columnName), select);
+    assertFalse(select.contains("maplegend"), select);
+    assertFalse(select.contains("singleevent"), select);
+    assertFalse(select.contains("trackerevent"), select);
   }
 
   private String toSelectExpression(String template, String uid) {
