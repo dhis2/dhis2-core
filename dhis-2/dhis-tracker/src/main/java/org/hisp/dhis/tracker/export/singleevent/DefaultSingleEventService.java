@@ -167,7 +167,7 @@ class DefaultSingleEventService implements SingleEventService {
   @Override
   @Transactional(readOnly = true)
   public boolean exists(@Nonnull UID event) {
-    return findEvent(event).isPresent();
+    return eventStore.exists(event);
   }
 
   @Nonnull

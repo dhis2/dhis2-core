@@ -150,6 +150,18 @@ class JdbcSingleEventStore {
 
   private final AccessControlStore accessControlStore;
 
+  /**
+   * Returns whether a single event with the given UID exists and is not soft deleted, without
+   * checking access. A probe of the unique index on {@code uid}.
+   */
+  public boolean exists(UID event) {
+    return Boolean.TRUE.equals(
+        jdbcTemplate.queryForObject(
+            "select exists (select 1 from singleevent where uid = :uid and deleted is false)",
+            Map.of("uid", event.getValue()),
+            Boolean.class));
+  }
+
   public List<SingleEvent> getEvents(SingleEventQueryParams queryParams) {
     return fetchEvents(queryParams, null);
   }

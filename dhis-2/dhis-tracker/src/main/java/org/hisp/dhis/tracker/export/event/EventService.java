@@ -29,16 +29,16 @@
  */
 package org.hisp.dhis.tracker.export.event;
 
-import java.util.Optional;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.common.UID;
 
 public interface EventService {
   /**
-   * Finds the event that matches the given {@code UID} based on the privileges of the currently
-   * authenticated user. Returns an {@link Optional} indicating whether the event was found.
+   * Returns whether an event with the given {@code UID} exists and is not soft deleted. It does not
+   * check whether the currently authenticated user can read the event. Get the event to check that.
+   * Use it to decide whether a UID is a tracker or a single event before getting it.
    *
-   * @return an {@link Optional} containing the event if found, or an empty {@link Optional} if not
+   * @return true if an event with the given {@code UID} exists and is not soft deleted
    */
   boolean exists(@Nonnull UID uid);
 }

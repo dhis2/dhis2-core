@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.time.ZoneId;
@@ -136,6 +137,16 @@ class SingleEventServiceTest extends PostgresIntegrationTestBase {
         operationParamsBuilder.program(UID.of("shPjYNifvMK")).build();
 
     assertThrows(BadRequestException.class, () -> singleEventService.findEvents(params));
+  }
+
+  @Test
+  void shouldExistWhenUidIsOfASingleEvent() {
+    assertTrue(singleEventService.exists(UID.of("QRYjLTiJTrA")));
+  }
+
+  @Test
+  void shouldNotExistWhenUidIsOfATrackerEvent() {
+    assertFalse(singleEventService.exists(UID.of("D9PbzJY8bJM")));
   }
 
   @Test
