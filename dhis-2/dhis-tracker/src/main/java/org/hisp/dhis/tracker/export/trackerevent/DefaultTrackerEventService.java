@@ -167,6 +167,11 @@ class DefaultTrackerEventService implements TrackerEventService {
 
   @Override
   public boolean exists(@Nonnull UID event) {
+    return findEvent(event).isPresent();
+  }
+
+  @Override
+  public boolean existsIgnoringAccess(@Nonnull UID event) {
     return trackerEventStore.exists(event);
   }
 

@@ -68,7 +68,6 @@ import org.hisp.dhis.tracker.export.FileResourceStream;
 import org.hisp.dhis.tracker.export.relationship.RelationshipService;
 import org.hisp.dhis.tracker.imports.domain.Event;
 import org.hisp.dhis.tracker.model.SingleEvent;
-import org.hisp.dhis.tracker.model.SingleEventStore;
 import org.hisp.dhis.user.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,8 +77,6 @@ import org.springframework.transaction.annotation.Transactional;
 class DefaultSingleEventService implements SingleEventService {
 
   private final JdbcSingleEventStore eventStore;
-
-  private final SingleEventStore singleEventStore;
 
   private final IdentifiableObjectManager manager;
 
@@ -170,7 +167,7 @@ class DefaultSingleEventService implements SingleEventService {
   @Override
   @Transactional(readOnly = true)
   public boolean exists(@Nonnull UID event) {
-    return singleEventStore.exists(event);
+    return findEvent(event).isPresent();
   }
 
   @Nonnull

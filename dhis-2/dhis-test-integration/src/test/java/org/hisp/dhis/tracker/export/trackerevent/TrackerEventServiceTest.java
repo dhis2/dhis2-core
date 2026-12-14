@@ -691,20 +691,21 @@ class TrackerEventServiceTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void shouldExistButNotBeFoundWhenUserHasNoDataReadAccessToProgram() {
+  void shouldExistIgnoringAccessButNotExistWhenUserHasNoDataReadAccessToProgram() {
     Program program = get(Program.class, programStage.getProgram().getUid());
     updatePublicAccessSharing(program, READ);
 
     injectSecurityContextUser(userService.getUser("Z7870757a75"));
 
-    assertTrue(trackerEventService.exists(UID.of("D9PbzJY8bJM")));
+    assertTrue(trackerEventService.existsIgnoringAccess(UID.of("D9PbzJY8bJM")));
+    assertFalse(trackerEventService.exists(UID.of("D9PbzJY8bJM")));
     assertThrows(
         NotFoundException.class, () -> trackerEventService.getEvent(UID.of("D9PbzJY8bJM")));
   }
 
   @Test
-  void shouldNotExistWhenUidIsOfASingleEvent() {
-    assertFalse(trackerEventService.exists(UID.of("QRYjLTiJTrA")));
+  void shouldNotExistIgnoringAccessWhenUidIsOfASingleEvent() {
+    assertFalse(trackerEventService.existsIgnoringAccess(UID.of("QRYjLTiJTrA")));
   }
 
   @Test

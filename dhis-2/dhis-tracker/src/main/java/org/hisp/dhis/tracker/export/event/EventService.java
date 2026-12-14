@@ -34,11 +34,8 @@ import org.hisp.dhis.common.UID;
 
 public interface EventService {
   /**
-   * Returns whether an event with the given {@code UID} exists and is not soft deleted. It does not
-   * check whether the currently authenticated user can read the event. Get the event to check that.
-   * Use it to decide whether a UID is a tracker or a single event before getting it.
-   *
-   * @return true if an event with the given {@code UID} exists and is not soft deleted
+   * Returns whether an event with the given {@code UID} exists and the currently authenticated user
+   * can read it.
    */
   boolean exists(@Nonnull UID uid);
 }
