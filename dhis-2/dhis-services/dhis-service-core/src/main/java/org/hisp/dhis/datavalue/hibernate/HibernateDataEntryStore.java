@@ -44,8 +44,10 @@ import jakarta.persistence.EntityManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -1103,28 +1105,53 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   }
 
   @Override
-  public Map<String, Set<String>> getApprovedIsoPeriodsByOrgUnit(
-      UID dataSet, UID attrOptionCombo, Stream<UID> orgUnits) {
+  public Map<String, Map<String, Set<String>>> getApprovedIsoPeriodsByAocAndOrgUnit(
+      UID dataSet, Stream<UIDConnection> ouAocPairs) {
+
+    List<String> ouFlat = new ArrayList<>();
+    List<String> aocFlat = new ArrayList<>();
+    ouAocPairs
+        .distinct()
+        .forEach(
+            pair -> {
+              ouFlat.add(pair.from().getValue());
+              aocFlat.add(pair.to().getValue());
+            });
+
     String sql =
         """
-      SELECT ou.uid, array_agg(pe.iso)
-      FROM dataset ds
-      JOIN dataapproval da ON ds.workflowid = da.workflowid
-      JOIN categoryoptioncombo aoc ON da.attributeoptioncomboid = aoc.categoryoptioncomboid
-      JOIN organisationunit ou ON da.organisationunitid = ou.organisationunitid
-      JOIN period pe ON da.periodid = pe.periodid
-      WHERE ds.uid = :ds
-        AND aoc.uid = :aoc
-        AND ou.uid IN (:ou)
-      GROUP BY ou.uid""";
-    String ds = dataSet.getValue();
-    String[] ou = orgUnits.map(UID::getValue).distinct().toArray(String[]::new);
-    return listAsStringsMapOfSet(
-        sql,
-        q ->
-            q.setParameter("ds", ds)
-                .setParameterList("ou", ou)
-                .setParameter("aoc", attrOptionCombo.getValue()));
+        WITH input(aoc_uid, ou_uid) AS (
+         SELECT *
+         FROM unnest(
+             CAST(:aoc_flat AS varchar(11)[]),
+             CAST(:ou_flat  AS varchar(11)[])
+         )
+        )
+        SELECT i.aoc_uid, i.ou_uid, array_agg(DISTINCT pe.iso)
+        FROM input i
+        JOIN dataset ds ON ds.uid = :ds
+        JOIN organisationunit ou_in ON ou_in.uid = i.ou_uid
+        JOIN dataapproval da ON ds.workflowid = da.workflowid
+        JOIN categoryoptioncombo aoc ON da.attributeoptioncomboid = aoc.categoryoptioncomboid
+         AND aoc.uid = i.aoc_uid
+        JOIN organisationunit approved_ou ON da.organisationunitid = approved_ou.organisationunitid
+         AND (approved_ou.uid = ou_in.uid OR approved_ou.uid = ANY(ou_in.patharray))
+        JOIN period pe ON da.periodid = pe.periodid
+        GROUP BY i.aoc_uid, i.ou_uid""";
+
+    Map<String, Map<String, Set<String>>> result = new HashMap<>();
+    createNativeRawQuery(sql)
+        .setParameter("ds", dataSet.getValue())
+        .setParameter("aoc_flat", aocFlat.toArray(String[]::new))
+        .setParameter("ou_flat", ouFlat.toArray(String[]::new))
+        .stream()
+        .forEach(
+            row ->
+                result
+                    .computeIfAbsent((String) row[0], k -> new HashMap<>())
+                    .computeIfAbsent((String) row[1], k -> new HashSet<>())
+                    .addAll(Arrays.asList((String[]) row[2])));
+    return result;
   }
 
   @Override

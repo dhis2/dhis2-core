@@ -375,8 +375,8 @@ public interface DataEntryStore {
    *     period is a value in the ISO period for the OU key. Ideally the result is empty, meaning no
    *     approval is happening and no further check for blockage by approval is needed.
    */
-  Map<String, Set<String>> getApprovedIsoPeriodsByOrgUnit(
-      UID dataSet, UID attrOptionCombo, Stream<UID> orgUnits);
+  Map<String, Map<String, Set<String>>> getApprovedIsoPeriodsByAocAndOrgUnit(
+      UID dataSet, Stream<UIDConnection> ouAocPairs);
 
   /**
    * A.K.A "lock exceptions".

@@ -49,7 +49,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -902,32 +901,27 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     // - require: DS not already approved (data approval)
     Set<String> aocInApproval = Set.copyOf(store.getDataSetAocInApproval(ds));
     if (!aocInApproval.isEmpty()) {
-      Iterator<UID> iterAoc = source.attributeOptionCombos().distinct().iterator();
-      while (iterAoc.hasNext()) {
-        UID aoc = iterAoc.next();
-        if (!aocInApproval.contains(aoc.getValue())) continue;
-        Map<String, Set<String>> peByOu =
-            store.getApprovedIsoPeriodsByOrgUnit(
-                ds, aoc, source.orgUnitsForAttributeOptionCombo(aoc));
-        if (!peByOu.isEmpty()) {
-          Predicate<Map.Entry<UID, Period>> dvApproved =
-              ouPe -> {
-                Set<String> ouIsoPeriods = peByOu.get(ouPe.getKey().getValue());
-                return ouIsoPeriods != null && ouIsoPeriods.contains(ouPe.getValue().getIsoDate());
-              };
-          List<Map.Entry<UID, Period>> ouPeInApproval =
-              source.orgUnitPeriodPairs().filter(dvApproved).distinct().toList();
-          if (!ouPeInApproval.isEmpty()) {
-            // this error only indicates issues for the first AOC+OU in conflict
-            // as there is no good way to describe more than one combination
-            UID ou = ouPeInApproval.get(0).getKey();
-            List<Period> peApprovedForOu =
-                ouPeInApproval.stream()
-                    .filter(ouPe -> ou.equals(ouPe.getKey()))
-                    .map(Map.Entry::getValue)
-                    .toList();
-            throw new ConflictException(ErrorCode.E8033, aoc, ou, peApprovedForOu);
-          }
+      Map<String, Map<String, Set<String>>> peByAocOu =
+          store.getApprovedIsoPeriodsByAocAndOrgUnit(
+              ds, source.orgUnitAttributeOptionComboPairs(aocInApproval));
+      for (var e : peByAocOu.entrySet()) {
+        String aoc = e.getKey();
+        Map<String, Set<String>> peByOu = e.getValue();
+        Predicate<Map.Entry<UID, Period>> dvApproved =
+            ouPe -> {
+              Set<String> ouIsoPeriods = peByOu.get(ouPe.getKey().getValue());
+              return ouIsoPeriods != null && ouIsoPeriods.contains(ouPe.getValue().getIsoDate());
+            };
+        List<Map.Entry<UID, Period>> ouPeInApproval =
+            source.orgUnitPeriodPairs().filter(dvApproved).distinct().toList();
+        if (!ouPeInApproval.isEmpty()) {
+          UID ou = ouPeInApproval.get(0).getKey();
+          List<Period> peApprovedForOu =
+              ouPeInApproval.stream()
+                  .filter(ouPe -> ou.equals(ouPe.getKey()))
+                  .map(Map.Entry::getValue)
+                  .toList();
+          throw new ConflictException(ErrorCode.E8033, aoc, ou, peApprovedForOu);
         }
       }
     }
