@@ -2794,7 +2794,7 @@ public abstract class AbstractJdbcEventAnalyticsManager {
       builder.orderBy(getCteAwareSortClause(cteContext, params));
     }
 
-    // Paging with max limit of 5000
+    // Paging with the configured max limit, where a max limit of zero means no limit
     if (params.isPaging()) {
       if (params.isTotalPages()) {
         builder.limitWithMax(params.getPageSizeWithDefault(), maxLimit).offset(params.getOffset());
@@ -2804,7 +2804,7 @@ public abstract class AbstractJdbcEventAnalyticsManager {
             .offset(params.getOffset());
       }
     } else {
-      builder.limitPlusOne(5000);
+      builder.limitPlusOne(maxLimit);
     }
   }
 

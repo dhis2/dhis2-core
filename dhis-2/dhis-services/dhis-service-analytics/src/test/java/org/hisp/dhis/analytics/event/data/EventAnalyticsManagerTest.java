@@ -31,6 +31,7 @@ package org.hisp.dhis.analytics.event.data;
 
 import static org.apache.commons.lang3.StringUtils.countMatches;
 import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.CoreMatchers.endsWith;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.CoreMatchers.startsWith;
@@ -500,6 +501,17 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
     assertEquals(1, countMatches(sql.getValue(), "ax.\"occurreddate\" >= '2026-01-01'"));
     assertEquals(1, countMatches(sql.getValue(), "ax.\"occurreddate\" <= '2026-12-31'"));
     assertEquals(1, countMatches(sql.getValue(), "ax.\"ps\" = '" + programStage.getUid() + "'"));
+  }
+
+  @Test
+  void verifyExperimentalQueryWithoutPagingIsLimitedByMaxLimit() {
+    mockEmptyRowSet();
+    when(mockSettings.getUseExperimentalAnalyticsQueryEngine()).thenReturn(true);
+
+    subject.getEvents(createRequestParams(), createGrid(), 200000);
+
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+    assertThat(sql.getValue(), endsWith(" limit 200001"));
   }
 
   @Test
