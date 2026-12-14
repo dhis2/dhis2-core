@@ -67,6 +67,7 @@ import org.hisp.dhis.tracker.export.FileResourceStream;
 import org.hisp.dhis.tracker.export.relationship.RelationshipService;
 import org.hisp.dhis.tracker.imports.domain.Event;
 import org.hisp.dhis.tracker.model.TrackerEvent;
+import org.hisp.dhis.tracker.model.TrackerEventStore;
 import org.hisp.dhis.user.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -77,6 +78,8 @@ import org.springframework.transaction.annotation.Transactional;
 class DefaultTrackerEventService implements TrackerEventService {
 
   private final JdbcTrackerEventStore eventStore;
+
+  private final TrackerEventStore trackerEventStore;
 
   private final IdentifiableObjectManager manager;
 
@@ -164,7 +167,7 @@ class DefaultTrackerEventService implements TrackerEventService {
 
   @Override
   public boolean exists(@Nonnull UID event) {
-    return eventStore.exists(event);
+    return trackerEventStore.exists(event);
   }
 
   @Nonnull

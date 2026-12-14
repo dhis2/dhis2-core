@@ -137,6 +137,16 @@ public class HibernateSingleEventStore extends SoftDeleteHibernateObjectStore<Si
   }
 
   @Override
+  public boolean exists(@Nonnull UID uid) {
+    return !getQuery(
+            "select 1 from SingleEvent e where e.uid = :uid and e.deleted = false", Integer.class)
+        .setParameter("uid", uid.getValue())
+        .setMaxResults(1)
+        .getResultList()
+        .isEmpty();
+  }
+
+  @Override
   public void setAttributeOptionCombo(Set<Long> cocs, long coc) {
     if (cocs.isEmpty()) return;
     String sql =

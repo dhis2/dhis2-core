@@ -39,6 +39,12 @@ import org.hisp.dhis.common.UID;
 public interface SingleEventStore extends IdentifiableObjectStore<SingleEvent> {
 
   /**
+   * Returns whether a {@link SingleEvent} with the given UID exists and is not soft deleted. It
+   * does not check access.
+   */
+  boolean exists(@Nonnull UID uid);
+
+  /**
    * Merges all eventDataValues which have one of the source dataElements. The lastUpdated value is
    * used to determine which event data value is kept when merging. Any remaining source
    * eventDataValues are then deleted.
