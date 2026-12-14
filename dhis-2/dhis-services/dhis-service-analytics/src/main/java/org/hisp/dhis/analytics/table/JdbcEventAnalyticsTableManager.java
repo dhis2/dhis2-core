@@ -83,7 +83,6 @@ import org.hisp.dhis.dataapproval.DataApprovalLevelService;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.db.model.Column;
 import org.hisp.dhis.db.model.DataType;
-import org.hisp.dhis.db.model.Database;
 import org.hisp.dhis.db.model.Logged;
 import org.hisp.dhis.db.model.Table;
 import org.hisp.dhis.db.sql.SqlBuilder;
@@ -1007,7 +1006,7 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
       String selectExpression,
       String dataFilterClause,
       ProgramType programType) {
-    if (!sqlBuilder.supportsCorrelatedSubquery() || sqlBuilder.getDatabase() == Database.DORIS) {
+    if (!sqlBuilder.supportsCorrelatedSubqueryOnSourceTables()) {
       return getLegendCaseColumns(dataElement, selectExpression);
     }
 
@@ -1054,11 +1053,11 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
 
   /**
    * Builds legend-set companion columns using an inline {@code CASE} expression rather than the
-   * correlated subquery the default path relies on. Used when the underlying engine does not
-   * support correlated subqueries (e.g. ClickHouse), and on Doris, where the subquery would read
-   * the whole event table through the JDBC catalog for every legend set. Legend ranges are static
-   * metadata loaded with the {@link LegendSet}, so the lookup compiles to a per-row decision tree
-   * that yields the same legend UID the correlated subquery would have returned.
+   * correlated subquery the default path relies on. Used when the DBMS cannot run a correlated
+   * subquery on a source table per row: ClickHouse has no correlated subqueries, and Doris would
+   * read the whole event table through the JDBC catalog for every legend set. Legend ranges are
+   * static metadata loaded with the {@link LegendSet}, so the lookup compiles to a per-row decision
+   * tree that yields the same legend UID the correlated subquery would have returned.
    *
    * @param dataElement the {@link DataElement}.
    * @param valueExpression SQL fragment that evaluates to the data element's numeric value, with
