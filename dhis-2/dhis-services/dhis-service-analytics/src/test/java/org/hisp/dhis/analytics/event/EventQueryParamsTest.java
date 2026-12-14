@@ -48,7 +48,9 @@ import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.DateRange;
 import org.hisp.dhis.common.Locale;
+import org.hisp.dhis.common.QueryFilter;
 import org.hisp.dhis.common.QueryItem;
+import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.RequestTypeAware;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
@@ -232,6 +234,75 @@ class EventQueryParamsTest extends TestBase {
 
     assertTrue(paramsA.hasTextValueDimension());
     assertFalse(paramsB.hasTextValueDimension());
+  }
+
+  @Test
+  void testOrgUnitDataElementUserOrgUnitKeyDependsOnUserOrgUnits() {
+    QueryItem item = createOrgUnitDataElementItem("USER_ORGUNIT_GRANDCHILDREN");
+
+    assertNotEquals(
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+    assertNotEquals(
+        new EventQueryParams.Builder()
+            .addItemFilter(item)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItemFilter(item)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+  }
+
+  @Test
+  void testUserOrgUnitKeyIsIndependentOfOrder() {
+    QueryItem item = createOrgUnitDataElementItem("USER_ORGUNIT");
+
+    EventQueryParams paramsAB =
+        new EventQueryParams.Builder().addItem(item).withUserOrgUnits(List.of(ouA, ouB)).build();
+
+    assertEquals(
+        paramsAB.getKey(),
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouB, ouA))
+            .build()
+            .getKey());
+    assertEquals(paramsAB.getKey(), new EventQueryParams.Builder(paramsAB).build().getKey());
+  }
+
+  @Test
+  void testExplicitOrgUnitFilterKeyIsIndependentOfUserOrgUnits() {
+    QueryItem item = createOrgUnitDataElementItem(ouA.getUid());
+
+    assertEquals(
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+  }
+
+  private QueryItem createOrgUnitDataElementItem(String filter) {
+    QueryItem item =
+        new QueryItem(deD, prA, null, ValueType.ORGANISATION_UNIT, deD.getAggregationType(), null);
+    item.addFilter(new QueryFilter(QueryOperator.IN, filter));
+    return item;
   }
 
   @Test
