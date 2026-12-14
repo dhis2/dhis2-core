@@ -48,6 +48,7 @@ import org.hisp.dhis.fileresource.events.FileDeletedEvent;
 import org.hisp.dhis.fileresource.events.FileSavedEvent;
 import org.hisp.dhis.fileresource.events.ImageFileSavedEvent;
 import org.hisp.dhis.period.PeriodService;
+import org.hisp.dhis.schema.SchemaService;
 import org.hisp.dhis.security.acl.AclService;
 import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.user.User;
@@ -84,6 +85,8 @@ class FileResourceServiceTest {
 
   @Mock private IdentifiableObjectManager idObjectManager;
 
+  @Mock private SchemaService schemaService;
+
   @Mock private UserDetails userDetails;
 
   @Captor private ArgumentCaptor<FileSavedEvent> fileSavedEventCaptor;
@@ -106,7 +109,8 @@ class FileResourceServiceTest {
             fileEventPublisher,
             entityManager,
             aclService,
-            idObjectManager);
+            idObjectManager,
+            schemaService);
 
     user.setUid("userUid0001");
   }
