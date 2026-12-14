@@ -31,7 +31,9 @@ package org.hisp.dhis.analytics.trackedentity.query.context.querybuilder;
 
 import static lombok.AccessLevel.PRIVATE;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.NoArgsConstructor;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
@@ -51,36 +53,50 @@ import org.hisp.dhis.period.PeriodDimension;
 public class PeriodBucketColumn {
 
   /**
-   * Returns the bucket column the dimension's period items share, or empty when they share none:
-   * when the dimension carries no items, when its items are of different period types, or when an
-   * item is a date range or a comparison rather than a period.
+   * Returns the bucket column the period items of the given entries of one dimension share, or
+   * empty when they share none: when an entry carries no items, when the items are of different
+   * period types, or when an item is a date range or a comparison rather than a period.
    *
-   * @param dimension the dimension identifier.
+   * @param entries the entries of one dimension, one for each {@code dimension} parameter naming
+   *     it.
    * @return the bucket column name, lowercased, for example {@code yearly}.
    */
-  static Optional<String> of(DimensionIdentifier<DimensionParam> dimension) {
-    return periods(dimension).stream()
+  static Optional<String> of(List<DimensionIdentifier<DimensionParam>> entries) {
+    return periods(entries).stream()
         .findFirst()
         .map(period -> period.getPeriodType().getName().toLowerCase());
   }
 
   /**
-   * Returns the periods the dimension's items resolve to, which are the values its bucket column
-   * can take. A relative period contributes every period it spans. The list is empty when the items
-   * select no single bucket, see {@link #of}.
+   * Returns the periods the items of the given entries of one dimension resolve to, which are the
+   * values its bucket column can take. A request may repeat a dimension, and the entries are then
+   * alternatives, so the periods of all of them count. A relative period contributes every period
+   * it spans. The list is empty when the items select no single bucket, see {@link #of}.
    *
-   * @param dimension the dimension identifier.
+   * @param entries the entries of one dimension, one for each {@code dimension} parameter naming
+   *     it.
    * @return the distinct periods, in request order.
    */
-  public static List<PeriodDimension> periods(DimensionIdentifier<DimensionParam> dimension) {
-    List<PeriodDimension> periods = PeriodStaticDimensionCondition.periods(dimension);
+  public static List<PeriodDimension> periods(List<DimensionIdentifier<DimensionParam>> entries) {
+    Map<String, PeriodDimension> periods = new LinkedHashMap<>();
+
+    for (DimensionIdentifier<DimensionParam> entry : entries) {
+      List<PeriodDimension> entryPeriods = PeriodStaticDimensionCondition.periods(entry);
+      if (entryPeriods.isEmpty()) {
+        return List.of();
+      }
+      entryPeriods.forEach(period -> periods.putIfAbsent(period.getIsoDate(), period));
+    }
 
     long periodTypes =
-        periods.stream().map(period -> period.getPeriodType().getName()).distinct().count();
+        periods.values().stream()
+            .map(period -> period.getPeriodType().getName())
+            .distinct()
+            .count();
     if (periodTypes > 1) {
       return List.of();
     }
 
-    return periods;
+    return List.copyOf(periods.values());
   }
 }

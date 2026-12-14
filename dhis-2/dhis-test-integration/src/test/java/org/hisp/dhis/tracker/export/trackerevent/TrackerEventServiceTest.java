@@ -57,6 +57,7 @@ import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.UID;
@@ -740,6 +741,18 @@ class TrackerEventServiceTest extends PostgresIntegrationTestBase {
     assertEquals(2L, page.getTotal());
   }
 
+  @Test
+  void shouldNotReturnEventsWhenEnrollmentAttributeOptionComboNotAccessible()
+      throws ForbiddenException, BadRequestException {
+    addAttributeOptionComboToEnrollment("TvctPPhpD8z", DEFAULT);
+    TrackerEventOperationParams params = operationParamsBuilder.programStage(programStage).build();
+
+    Page<TrackerEvent> page = trackerEventService.findEvents(params, PageParams.of(1, 10, true));
+
+    assertContainsOnly(List.of("pTzf9KYMk72"), uids(page.getItems()));
+    assertEquals(1L, page.getTotal());
+  }
+
   private <T extends IdentifiableObject> T get(Class<T> type, String uid) {
     T t = manager.get(type, uid);
     assertNotNull(
@@ -768,6 +781,7 @@ class TrackerEventServiceTest extends PostgresIntegrationTestBase {
 
     CategoryCombo categoryCombo = createCategoryCombo('Z');
     categoryCombo.setCategories(List.of(category));
+    categoryCombo.setDataDimensionType(DataDimensionType.ATTRIBUTE);
     manager.save(categoryCombo, false);
 
     CategoryOptionCombo attributeOptionCombo = createCategoryOptionCombo('Z');
