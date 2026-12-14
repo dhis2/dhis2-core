@@ -54,6 +54,7 @@ import org.hisp.dhis.analytics.AnalyticsAggregationType;
 import org.hisp.dhis.analytics.AnalyticsService;
 import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.analytics.DataQueryService;
+import org.hisp.dhis.analytics.util.AnalyticsUtils;
 import org.hisp.dhis.common.DataDimensionalItemObject;
 import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.DimensionalObject;
@@ -583,7 +584,7 @@ public class AggregateDataExchangeService {
               coc != null ? String.valueOf(coc) : null,
               aoc != null ? String.valueOf(aoc) : null,
               String.valueOf(row.get(peInx)),
-              String.valueOf(row.get(vlInx)),
+              AnalyticsUtils.toPlainString(row.get(vlInx)),
               "[aggregated]");
 
       values.add(dv);
@@ -618,7 +619,7 @@ public class AggregateDataExchangeService {
                       String.valueOf(row.get(peInx)),
                       // unknown, but JSON serialisation does not care so anything is fine
                       ValueType.INTEGER,
-                      String.valueOf(row.get(vlInx)),
+                      AnalyticsUtils.toPlainString(row.get(vlInx)),
                       "[aggregated]");
                 });
 
