@@ -36,7 +36,6 @@ import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.toSet;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
-import static org.apache.commons.lang3.StringUtils.isNotEmpty;
 import static org.hisp.dhis.common.IdCoder.ObjectType.COC;
 import static org.hisp.dhis.common.IdCoder.ObjectType.DE;
 import static org.hisp.dhis.common.IdCoder.ObjectType.DS;
@@ -736,7 +735,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       String val = normalizeValue(e, type);
       String comment = e.comment();
       boolean allowEmptyValue =
-          e.deleted() == Boolean.TRUE || commentAllowsEmptyValue && !isNotEmpty(comment);
+          e.deleted() == Boolean.TRUE || commentAllowsEmptyValue && !isEmpty(comment);
       // - require: value not null/empty (not for delete or deleted value)
       boolean emptyValue = isEmpty(val);
       if (emptyValue && !allowEmptyValue) {
