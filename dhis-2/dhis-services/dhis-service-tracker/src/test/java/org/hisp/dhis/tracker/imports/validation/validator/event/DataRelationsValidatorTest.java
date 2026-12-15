@@ -935,6 +935,36 @@ class DataRelationsValidatorTest extends DhisConvenienceTest {
   }
 
   @Test
+  void shouldSucceedWhenEventWithoutStoredAOCIsUpdatedToAOCAvailableInEventOrgUnit() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit facility = createOrganisationUnit('F', district);
+    Program program = setupProgramWithOrgUnit(facility);
+    CategoryOption option = categoryOption('G', district);
+    CategoryOptionCombo aoc = setupAoc(program, option);
+    Event event = event(aoc);
+    setupExistingEvent(event, facility, null);
+
+    validator.validate(reporter, bundle, event);
+
+    assertIsEmpty(reporter.getErrors());
+  }
+
+  @Test
+  void shouldFailWhenEventWithoutStoredAOCIsUpdatedToAOCNotAvailableInEventOrgUnit() {
+    OrganisationUnit district = createOrganisationUnit('D');
+    OrganisationUnit otherFacility = createOrganisationUnit('F');
+    Program program = setupProgramWithOrgUnit(otherFacility);
+    CategoryOption option = categoryOption('G', district);
+    CategoryOptionCombo aoc = setupAoc(program, option);
+    Event event = event(aoc);
+    setupExistingEvent(event, otherFacility, null);
+
+    validator.validate(reporter, bundle, event);
+
+    assertHasOrgUnitError(otherFacility, option, aoc);
+  }
+
+  @Test
   void shouldNotReportOrgUnitErrorWhenAOCIsNotInProgramCC() {
     OrganisationUnit district = createOrganisationUnit('D');
     OrganisationUnit otherFacility = createOrganisationUnit('F');

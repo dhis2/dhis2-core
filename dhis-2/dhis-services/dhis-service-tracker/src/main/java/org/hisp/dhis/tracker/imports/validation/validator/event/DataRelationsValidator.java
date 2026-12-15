@@ -309,8 +309,11 @@ class DataRelationsValidator implements Validator<Event> {
       TrackerPreheat preheat, Event event, OrganisationUnit orgUnit, CategoryOptionCombo aoc) {
     org.hisp.dhis.program.Event stored = preheat.getEvent(event.getUid());
 
+    CategoryOptionCombo storedAoc = stored.getAttributeOptionCombo();
+
     return !orgUnit.getUid().equals(stored.getOrganisationUnit().getUid())
-        || !aoc.getUid().equals(stored.getAttributeOptionCombo().getUid());
+        || storedAoc == null
+        || !aoc.getUid().equals(storedAoc.getUid());
   }
 
   private void addAOCAndCOCombinationError(Event event, Reporter reporter, Program program) {
