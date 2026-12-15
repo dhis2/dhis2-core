@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -82,6 +83,9 @@ class ValidationResultControllerTest extends H2ControllerIntegrationTestBase {
           "attributeOptionCombo",
           "dayInPeriod",
           "notificationSent");
+
+  private static final Set<String> ASSOCIATIONS =
+      Set.of("validationRule", "period", "organisationUnit", "attributeOptionCombo");
 
   @Autowired private ValidationResultStore validationResultStore;
 
@@ -149,19 +153,9 @@ class ValidationResultControllerTest extends H2ControllerIntegrationTestBase {
 
     JsonObject json = GET("/validationResults/{id}", result.getId()).content(OK);
 
-    assertEquals(
-        Set.of(
-            "id",
-            "created",
-            "leftsideValue",
-            "rightsideValue",
-            "validationRule",
-            "period",
-            "organisationUnit",
-            "attributeOptionCombo",
-            "dayInPeriod",
-            "notificationSent"),
-        Set.copyOf(json.names()));
+    Set<String> expected = new HashSet<>(MAPPED_PROPERTIES);
+    expected.add("id");
+    assertEquals(expected, Set.copyOf(json.names()));
     assertEquals("202401", json.getObject("period").getString("id").string());
     assertEquals(
         validationRule.getUid(), json.getObject("validationRule").getString("id").string());
@@ -199,7 +193,7 @@ class ValidationResultControllerTest extends H2ControllerIntegrationTestBase {
   }
 
   @Test
-  void testSchema_MappedPropertiesArePersisted() {
+  void testSchema_MappedPropertiesArePersistedAndAssociationsAreManyToOne() {
     JsonSchema schema = GET("/schemas/validationResult").content(OK).as(JsonSchema.class);
     Map<String, JsonProperty> properties =
         schema.getProperties().stream()
@@ -210,7 +204,9 @@ class ValidationResultControllerTest extends H2ControllerIntegrationTestBase {
       JsonProperty property = properties.get(name);
       assertTrue(property.isPersisted(), name);
       assertEquals("created".equals(name), property.isRequired(), name);
+      assertEquals(ASSOCIATIONS.contains(name), property.isManyToOne(), name);
     }
+    assertTrue(properties.get("dayInPeriod").isSortable());
   }
 
   private ValidationResult saveResult(int dayInPeriod, boolean notificationSent) {
