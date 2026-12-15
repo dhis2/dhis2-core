@@ -50,6 +50,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import org.hisp.dhis.analytics.AggregationType;
@@ -72,6 +73,7 @@ import org.hisp.dhis.datavalue.DataEntryGroup;
 import org.hisp.dhis.datavalue.DataEntryValue;
 import org.hisp.dhis.datavalue.DataExportPipeline;
 import org.hisp.dhis.datavalue.DataExportService;
+import org.hisp.dhis.datavalue.DataExportValue;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.indicator.Indicator;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
@@ -416,6 +418,50 @@ class AggregateDataExchangeServiceTest {
     List<String> res = new ArrayList<>();
     array.forEach(e -> res.add(e.asText()));
     return res;
+  }
+
+  @Test
+  void testToDataEntryGroupWritesPlainValues() {
+    Grid grid = gridWithDecimals();
+
+    List<DataEntryValue.Input> values =
+        AggregateDataExchangeService.toDataEntryGroup(grid).values();
+
+    assertEquals("12345678.9", values.get(0).value());
+    assertEquals("0.0005", values.get(1).value());
+    assertEquals("72.5", values.get(2).value());
+    assertEquals("72869", values.get(3).value());
+    assertEquals("7", values.get(4).value());
+  }
+
+  @Test
+  void testToDataExportGroupWritesPlainValues() {
+    Grid grid = gridWithDecimals();
+
+    List<DataExportValue.Output> values =
+        AggregateDataExchangeService.toDataExportGroup(grid).values().toList();
+
+    assertEquals("12345678.9", values.get(0).value());
+    assertEquals("0.0005", values.get(1).value());
+    assertEquals("72.5", values.get(2).value());
+    assertEquals("72869", values.get(3).value());
+    assertEquals("7", values.get(4).value());
+  }
+
+  private Grid gridWithDecimals() {
+    Grid grid = emptyGrid();
+    grid.addRow()
+        .addValuesAsList(
+            Arrays.asList("deUid000001", "2025", "ouUid000001", null, null, 12345678.9));
+    grid.addRow()
+        .addValuesAsList(Arrays.asList("deUid000002", "2026", "ouUid000002", null, null, 0.0005));
+    grid.addRow()
+        .addValuesAsList(Arrays.asList("deUid000003", "2025", "ouUid000003", null, null, 72.5));
+    grid.addRow()
+        .addValuesAsList(Arrays.asList("deUid000004", "2026", "ouUid000004", null, null, 72869d));
+    grid.addRow()
+        .addValuesAsList(Arrays.asList("deUid000005", "2025", "ouUid000005", null, null, 7));
+    return grid;
   }
 
   private Grid emptyGrid() {
