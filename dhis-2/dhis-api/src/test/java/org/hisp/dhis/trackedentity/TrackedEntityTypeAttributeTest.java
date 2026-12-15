@@ -54,7 +54,7 @@ class TrackedEntityTypeAttributeTest {
   }
 
   @Test
-  void testEqualsComparesUidCodeAndName() {
+  void testEqualsComparesClassUidCodeAndName() {
     TrackedEntityType person = type("Person");
     TrackedEntityTypeAttribute typeAttribute = typeAttribute("tetaUidAAA1", person, "First name");
     TrackedEntityTypeAttribute same = typeAttribute("tetaUidAAA1", person, "First name");
@@ -68,6 +68,7 @@ class TrackedEntityTypeAttributeTest {
     assertNotEquals(typeAttribute, otherAttribute);
     assertNotEquals(typeAttribute, otherUid);
     assertNotEquals(typeAttribute, otherCode);
+    assertNotEquals(typeAttribute, sameIdentityOtherType(typeAttribute));
   }
 
   @Test
@@ -90,6 +91,14 @@ class TrackedEntityTypeAttributeTest {
     typeAttribute.setUid(uid);
     typeAttribute.setCode("CODE");
     return typeAttribute;
+  }
+
+  /** A tracked entity type with the same uid, code and name as the given type attribute. */
+  private static TrackedEntityType sameIdentityOtherType(TrackedEntityTypeAttribute typeAttribute) {
+    TrackedEntityType type = type(typeAttribute.getName());
+    type.setUid(typeAttribute.getUid());
+    type.setCode(typeAttribute.getCode());
+    return type;
   }
 
   private static TrackedEntityType type(String name) {

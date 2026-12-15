@@ -87,7 +87,7 @@ class TrackedEntityTypeAttributeControllerTest extends PostgresControllerIntegra
 
   /** The property set of the schema, as served before the annotation mapping. */
   @Test
-  void testSchemaProperties() {
+  void testSchemaHasTheSamePropertiesAsBefore() {
     JsonArray properties =
         GET("/schemas/trackedEntityTypeAttribute").content(HttpStatus.OK).getArray("properties");
 
@@ -129,10 +129,16 @@ class TrackedEntityTypeAttributeControllerTest extends PostgresControllerIntegra
             "trackedEntityType"),
         propertyNames(properties, true));
     assertEquals(Set.of("trackedEntityAttribute"), requiredPropertyNames(properties));
+    JsonObject code = property(properties, "code");
+    assertEquals(50, code.getNumber("length").intValue());
+    assertTrue(code.getBoolean("unique").booleanValue());
+    JsonObject id = property(properties, "id");
+    assertEquals(11, id.getNumber("length").intValue());
+    assertTrue(id.getBoolean("unique").booleanValue());
   }
 
   @Test
-  void testImportWritesEveryColumnAndReimportKeepsOneRowPerAttribute() {
+  void testImportWritesTheAttributeSettingsAndReimportKeepsOneRowPerAttribute() {
     importMetadata();
 
     assertEquals(
@@ -286,6 +292,13 @@ class TrackedEntityTypeAttributeControllerTest extends PostgresControllerIntegra
         .filter(p -> !persistedOnly || p.getBoolean("persisted").booleanValue())
         .map(p -> p.getString("name").string())
         .collect(Collectors.toSet());
+  }
+
+  private static JsonObject property(JsonArray properties, String name) {
+    return properties.asList(JsonObject.class).stream()
+        .filter(p -> name.equals(p.getString("name").string()))
+        .findFirst()
+        .orElseThrow();
   }
 
   private static Set<String> requiredPropertyNames(JsonArray properties) {
