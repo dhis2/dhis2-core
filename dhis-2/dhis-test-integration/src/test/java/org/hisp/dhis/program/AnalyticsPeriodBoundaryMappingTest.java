@@ -40,6 +40,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.hibernate.Hibernate;
 import org.hibernate.cache.spi.access.AccessType;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.hibernate.id.enhanced.NoopOptimizer;
@@ -241,6 +242,36 @@ class AnalyticsPeriodBoundaryMappingTest extends PostgresIntegrationTestBase {
             "select count(*) from periodboundary where periodboundaryid = ?",
             Integer.class,
             removed.getId()));
+  }
+
+  @Test
+  @DisplayName("an uninitialized proxy equals a plain boundary with the same settings")
+  void testProxyEqualsPlainBoundaryWithSameSettings() {
+    PeriodType monthly = periodService.reloadPeriodType(new MonthlyPeriodType());
+    AnalyticsPeriodBoundary boundary =
+        new AnalyticsPeriodBoundary(
+            AnalyticsPeriodBoundary.EVENT_DATE,
+            AnalyticsPeriodBoundaryType.AFTER_START_OF_REPORTING_PERIOD,
+            monthly,
+            2);
+    boundary.setAutoFields();
+    entityManager.persist(boundary);
+    entityManager.flush();
+    clearSessionAndSecondLevelCache();
+
+    AnalyticsPeriodBoundary proxy =
+        entityManager.getReference(AnalyticsPeriodBoundary.class, boundary.getId());
+    AnalyticsPeriodBoundary plain =
+        new AnalyticsPeriodBoundary(
+            AnalyticsPeriodBoundary.EVENT_DATE,
+            AnalyticsPeriodBoundaryType.AFTER_START_OF_REPORTING_PERIOD,
+            entityManager.getReference(PeriodType.class, monthly.getId()),
+            2);
+
+    assertFalse(Hibernate.isInitialized(proxy));
+    assertEquals(plain, proxy);
+    assertEquals(proxy, plain);
+    assertEquals(plain.hashCode(), proxy.hashCode());
   }
 
   /** A program indicator with an event date boundary pair, one with a monthly offset. */

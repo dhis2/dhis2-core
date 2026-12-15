@@ -161,7 +161,7 @@ class AnalyticsPeriodBoundaryControllerTest extends PostgresControllerIntegratio
   }
 
   @Test
-  void testExportedBoundariesKeepTheirKeys() {
+  void testExportedBoundaryHasThePreMigrationJsonFields() {
     importMetadata();
 
     Map<String, JsonObject> boundaries = boundariesByUid(getIndicator());
@@ -234,15 +234,19 @@ class AnalyticsPeriodBoundaryControllerTest extends PostgresControllerIntegratio
         "OK",
         POST("/metadata", METADATA).content(HttpStatus.OK).getString("status").string(),
         "metadata import");
-    startNewRequestSession();
-    entityManagerFactory.getCache().evictAll();
+    startNewSessionWithoutSecondLevelCache();
   }
 
   /** The indicator as served in a new session, read from the database. */
   private JsonObject getIndicator() {
+    startNewSessionWithoutSecondLevelCache();
+    return GET("/programIndicators/{uid}", INDICATOR_UID).content(HttpStatus.OK);
+  }
+
+  /** Later reads must hit the database, not the session or the second-level cache. */
+  private void startNewSessionWithoutSecondLevelCache() {
     startNewRequestSession();
     entityManagerFactory.getCache().evictAll();
-    return GET("/programIndicators/{uid}", INDICATOR_UID).content(HttpStatus.OK);
   }
 
   private static Map<String, JsonObject> boundariesByUid(JsonObject indicator) {
