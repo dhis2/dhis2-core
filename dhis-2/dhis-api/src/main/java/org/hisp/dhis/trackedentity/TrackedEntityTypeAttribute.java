@@ -29,29 +29,123 @@
  */
 package org.hisp.dhis.trackedentity;
 
+import static org.hisp.dhis.hibernate.HibernateProxyUtils.getRealClass;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.Temporal;
+import jakarta.persistence.TemporalType;
+import jakarta.persistence.Transient;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
+import org.hisp.dhis.attribute.AttributeValues;
+import org.hisp.dhis.attribute.AttributeValuesDeserializer;
+import org.hisp.dhis.attribute.AttributeValuesSerializer;
+import org.hisp.dhis.audit.AuditAttribute;
 import org.hisp.dhis.common.BaseIdentifiableObject;
 import org.hisp.dhis.common.DxfNamespaces;
 import org.hisp.dhis.common.EmbeddedObject;
+import org.hisp.dhis.common.IdScheme;
+import org.hisp.dhis.common.IdentifiableObject;
+import org.hisp.dhis.common.IdentifiableProperty;
+import org.hisp.dhis.common.OpenApi;
+import org.hisp.dhis.common.Sortable;
 import org.hisp.dhis.common.ValueType;
+import org.hisp.dhis.common.annotation.Description;
+import org.hisp.dhis.schema.PropertyType;
+import org.hisp.dhis.schema.annotation.Gist;
+import org.hisp.dhis.schema.annotation.Gist.Include;
+import org.hisp.dhis.schema.annotation.Property;
+import org.hisp.dhis.schema.annotation.Property.Value;
+import org.hisp.dhis.schema.annotation.PropertyRange;
+import org.hisp.dhis.schema.annotation.PropertyTransformer;
+import org.hisp.dhis.schema.transformer.UserPropertyTransformer;
+import org.hisp.dhis.security.acl.Access;
+import org.hisp.dhis.translation.Translatable;
+import org.hisp.dhis.translation.Translation;
+import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.sharing.Sharing;
 
 /**
+ * An attribute of a {@link TrackedEntityType}, with the settings that apply to it in that type. It
+ * is an embedded object owned by {@link TrackedEntityType#getTrackedEntityTypeAttributes()}.
+ *
+ * <p>The trackedentitytypeattribute table has no name, userid, sharing, translations or
+ * attributevalues column, so this entity implements {@link IdentifiableObject} directly instead of
+ * extending {@code BaseMetadataObject} (which maps {@code createdBy} to userid). The name is
+ * derived from the type and the attribute; {@code href} and {@code access} are kept in memory only;
+ * the other unsupported properties are no-op stubs at the end of the class.
+ *
  * @author Abyot Asalefew Gizaw <abyota@gmail.com>
  */
+@Entity
+@Table(name = "trackedentitytypeattribute")
 @JacksonXmlRootElement(localName = "trackedEntityTypeAttribute", namespace = DxfNamespaces.DXF_2_0)
-public class TrackedEntityTypeAttribute extends BaseIdentifiableObject implements EmbeddedObject {
+public class TrackedEntityTypeAttribute implements IdentifiableObject, EmbeddedObject {
+
+  @Id
+  @GeneratedValue(strategy = GenerationType.SEQUENCE)
+  @Column(name = "trackedentitytypeattributeid")
+  private long id;
+
+  @AuditAttribute
+  @Column(name = "uid", unique = true, nullable = false, length = 11)
+  private String uid;
+
+  @AuditAttribute
+  @Column(name = "code", unique = true, length = 50)
+  private String code;
+
+  @Column(name = "created", nullable = false, updatable = false)
+  @Temporal(TemporalType.TIMESTAMP)
+  private Date created;
+
+  @Column(name = "lastupdated", nullable = false)
+  @Temporal(TemporalType.TIMESTAMP)
+  private Date lastUpdated;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "lastupdatedby")
+  private User lastUpdatedBy;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "trackedentitytypeid")
   private TrackedEntityType trackedEntityType;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "trackedentityattributeid", nullable = false)
   private TrackedEntityAttribute trackedEntityAttribute;
 
+  @Column(name = "displayinlist")
   private boolean displayInList;
 
+  @Column(name = "mandatory")
   private Boolean mandatory;
 
+  @Column(name = "searchable")
   private Boolean searchable = false;
+
+  /** Link to this object in the API, set when it is rendered by the web layer. */
+  @Transient private transient String href;
+
+  /** Access information for this object. Applies to current user. */
+  @Transient private transient Access access;
 
   // -------------------------------------------------------------------------
   // Constructors
@@ -78,10 +172,24 @@ public class TrackedEntityTypeAttribute extends BaseIdentifiableObject implement
     this.mandatory = mandatory;
   }
 
+  /** The display names of the tracked entity type and the attribute. There is no name column. */
   @Override
   public String getName() {
     return (trackedEntityType != null ? trackedEntityType.getDisplayName() + " " : "")
         + (trackedEntityAttribute != null ? trackedEntityAttribute.getDisplayName() : "");
+  }
+
+  /**
+   * The name: this type has no translations. The annotations are the ones BaseIdentifiableObject
+   * had, kept so the schema property stays the same.
+   */
+  @Override
+  @Sortable(whenPersisted = false)
+  @JsonProperty
+  @JacksonXmlProperty(namespace = DxfNamespaces.DXF_2_0)
+  @Translatable(propertyName = "name", key = "NAME")
+  public String getDisplayName() {
+    return getName();
   }
 
   @JsonProperty
@@ -94,33 +202,6 @@ public class TrackedEntityTypeAttribute extends BaseIdentifiableObject implement
   @JacksonXmlProperty(namespace = DxfNamespaces.DXF_2_0)
   public ValueType getValueType() {
     return trackedEntityAttribute != null ? trackedEntityAttribute.getValueType() : null;
-  }
-
-  @Override
-  public String toString() {
-    return "{"
-        + "\"class\":\""
-        + getClass()
-        + "\", "
-        + "\"id\":\""
-        + id
-        + "\", "
-        + "\"uid\":\""
-        + uid
-        + "\", "
-        + "\"trackedEntityType\":"
-        + trackedEntityType
-        + ", "
-        + "\"trackedEntityAttribute\":"
-        + trackedEntityAttribute
-        + ", "
-        + "\"created\":\""
-        + created
-        + "\", "
-        + "\"lastUpdated\":\""
-        + lastUpdated
-        + "\" "
-        + "}";
   }
 
   // -------------------------------------------------------------------------
@@ -177,5 +258,322 @@ public class TrackedEntityTypeAttribute extends BaseIdentifiableObject implement
 
   public void setSearchable(Boolean searchable) {
     this.searchable = searchable;
+  }
+
+  // -------------------------------------------------------------------------
+  // IdentifiableObject implementation
+  // -------------------------------------------------------------------------
+
+  @Override
+  @JsonIgnore
+  public long getId() {
+    return id;
+  }
+
+  @Override
+  public void setId(long id) {
+    this.id = id;
+  }
+
+  @Override
+  @JsonProperty(value = "id")
+  @JacksonXmlProperty(localName = "id", isAttribute = true)
+  @Description("The Unique Identifier for this Object.")
+  @Property(value = PropertyType.IDENTIFIER, required = Value.FALSE)
+  @PropertyRange(min = 11, max = 11)
+  public String getUid() {
+    return uid;
+  }
+
+  @Override
+  public void setUid(String uid) {
+    this.uid = uid;
+  }
+
+  @Override
+  @JsonProperty
+  @JacksonXmlProperty(isAttribute = true)
+  @Description("The unique code for this Object.")
+  @Property(PropertyType.IDENTIFIER)
+  public String getCode() {
+    return code;
+  }
+
+  @Override
+  public void setCode(String code) {
+    this.code = code;
+  }
+
+  @Override
+  @JsonProperty
+  @JacksonXmlProperty(isAttribute = true)
+  @Description("The date this object was created.")
+  @Property(value = PropertyType.DATE, required = Value.FALSE)
+  public Date getCreated() {
+    return created;
+  }
+
+  @Override
+  public void setCreated(Date created) {
+    this.created = created;
+  }
+
+  @Override
+  @JsonProperty
+  @JacksonXmlProperty(isAttribute = true)
+  @Description("The date this object was last updated.")
+  @Property(value = PropertyType.DATE, required = Value.FALSE)
+  public Date getLastUpdated() {
+    return lastUpdated;
+  }
+
+  @Override
+  public void setLastUpdated(Date lastUpdated) {
+    this.lastUpdated = lastUpdated;
+  }
+
+  @Override
+  @OpenApi.Property(UserPropertyTransformer.UserDto.class)
+  @JsonProperty
+  @JsonSerialize(using = UserPropertyTransformer.JacksonSerialize.class)
+  @JsonDeserialize(using = UserPropertyTransformer.JacksonDeserialize.class)
+  @PropertyTransformer(UserPropertyTransformer.class)
+  @JacksonXmlProperty(namespace = DxfNamespaces.DXF_2_0)
+  public User getLastUpdatedBy() {
+    return lastUpdatedBy;
+  }
+
+  @Override
+  public void setLastUpdatedBy(User lastUpdatedBy) {
+    this.lastUpdatedBy = lastUpdatedBy;
+  }
+
+  @Override
+  @Sortable(value = false)
+  @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+  @JacksonXmlProperty(isAttribute = true)
+  @Property(PropertyType.URL)
+  public String getHref() {
+    return href;
+  }
+
+  @Override
+  public void setHref(String href) {
+    this.href = href;
+  }
+
+  @Override
+  @Sortable(value = false)
+  @Gist(included = Include.FALSE)
+  @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+  @JacksonXmlProperty(localName = "access", namespace = DxfNamespaces.DXF_2_0)
+  public Access getAccess() {
+    return access;
+  }
+
+  @Override
+  public void setAccess(Access access) {
+    this.access = access;
+  }
+
+  @Override
+  public String getPropertyValue(IdScheme idScheme) {
+    if (idScheme.isNull() || idScheme.is(IdentifiableProperty.UID)) {
+      return uid;
+    } else if (idScheme.is(IdentifiableProperty.CODE)) {
+      return code;
+    } else if (idScheme.is(IdentifiableProperty.ID)) {
+      return id > 0 ? String.valueOf(id) : null;
+    }
+    return null;
+  }
+
+  @Override
+  public String getDisplayPropertyValue(IdScheme idScheme) {
+    if (idScheme.is(IdentifiableProperty.NAME)) {
+      return getDisplayName();
+    }
+    return getPropertyValue(idScheme);
+  }
+
+  // -------------------------------------------------------------------------
+  // hashCode, equals and toString
+  // -------------------------------------------------------------------------
+
+  @Override
+  public int hashCode() {
+    int result = getUid() != null ? getUid().hashCode() : 0;
+    result = 31 * result + (getCode() != null ? getCode().hashCode() : 0);
+    result = 31 * result + (getName() != null ? getName().hashCode() : 0);
+    return result;
+  }
+
+  /** Class check uses get-methods to handle proxied objects. */
+  @Override
+  public boolean equals(Object obj) {
+    return this == obj
+        || obj instanceof TrackedEntityTypeAttribute other
+            && getRealClass(this) == getRealClass(obj)
+            && Objects.equals(getUid(), other.getUid())
+            && Objects.equals(getCode(), other.getCode())
+            && Objects.equals(getName(), other.getName());
+  }
+
+  @Override
+  public String toString() {
+    return "{"
+        + "\"class\":\""
+        + getClass()
+        + "\", "
+        + "\"id\":\""
+        + id
+        + "\", "
+        + "\"uid\":\""
+        + uid
+        + "\", "
+        + "\"trackedEntityType\":"
+        + trackedEntityType
+        + ", "
+        + "\"trackedEntityAttribute\":"
+        + trackedEntityAttribute
+        + ", "
+        + "\"created\":\""
+        + created
+        + "\", "
+        + "\"lastUpdated\":\""
+        + lastUpdated
+        + "\" "
+        + "}";
+  }
+
+  // -------------------------------------------------------------------------
+  // Unsupported IdentifiableObject methods
+  // -------------------------------------------------------------------------
+
+  /** TrackedEntityTypeAttribute does not support setting the name, it is derived. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void setName(String name) {
+    // Not supported
+  }
+
+  /** TrackedEntityTypeAttribute does not support translations. */
+  @Override
+  @Deprecated(since = "2.44")
+  @Gist(included = Include.FALSE)
+  @Sortable(value = false)
+  @JsonProperty
+  @JacksonXmlElementWrapper(localName = "translations", namespace = DxfNamespaces.DXF_2_0)
+  @JacksonXmlProperty(localName = "translation", namespace = DxfNamespaces.DXF_2_0)
+  public Set<Translation> getTranslations() {
+    return new HashSet<>();
+  }
+
+  /** TrackedEntityTypeAttribute does not support translations. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void setTranslations(Set<Translation> translations) {
+    // Not supported
+  }
+
+  /** TrackedEntityTypeAttribute does not support created by. */
+  @Override
+  @Deprecated(since = "2.44")
+  @Gist(included = Include.FALSE)
+  @OpenApi.Property(UserPropertyTransformer.UserDto.class)
+  @JsonProperty
+  @JsonSerialize(using = UserPropertyTransformer.JacksonSerialize.class)
+  @JsonDeserialize(using = UserPropertyTransformer.JacksonDeserialize.class)
+  @PropertyTransformer(UserPropertyTransformer.class)
+  @JacksonXmlProperty(namespace = DxfNamespaces.DXF_2_0)
+  public User getCreatedBy() {
+    return null;
+  }
+
+  /** TrackedEntityTypeAttribute does not support created by. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void setCreatedBy(User createdBy) {
+    // Not supported
+  }
+
+  /** TrackedEntityTypeAttribute does not support created by. */
+  @Override
+  @Deprecated(since = "2.44")
+  @OpenApi.Ignore
+  @JsonProperty
+  @JsonSerialize(using = UserPropertyTransformer.JacksonSerialize.class)
+  @JsonDeserialize(using = UserPropertyTransformer.JacksonDeserialize.class)
+  @PropertyTransformer(UserPropertyTransformer.class)
+  @JacksonXmlProperty(namespace = DxfNamespaces.DXF_2_0)
+  public User getUser() {
+    return null;
+  }
+
+  /** TrackedEntityTypeAttribute does not support created by or sharing. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void setUser(User user) {
+    // Not supported
+  }
+
+  /** TrackedEntityTypeAttribute does not support sharing. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void setOwner(String owner) {
+    // Not supported
+  }
+
+  /**
+   * TrackedEntityTypeAttribute does not support sharing: there is no sharing column, so writes
+   * through the returned object are discarded.
+   */
+  @Override
+  @Deprecated(since = "2.44")
+  @Sortable(value = false)
+  @Gist(included = Include.FALSE)
+  @JsonProperty
+  @JacksonXmlProperty(namespace = DxfNamespaces.DXF_2_0)
+  public Sharing getSharing() {
+    return Sharing.empty();
+  }
+
+  /** TrackedEntityTypeAttribute does not support sharing. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void setSharing(Sharing sharing) {
+    // Not supported
+  }
+
+  /** TrackedEntityTypeAttribute does not support attribute values. */
+  @Override
+  @Deprecated(since = "2.44")
+  @OpenApi.Property(BaseIdentifiableObject.AttributeValue[].class)
+  @JsonProperty("attributeValues")
+  @JsonDeserialize(using = AttributeValuesDeserializer.class)
+  @JsonSerialize(using = AttributeValuesSerializer.class)
+  public AttributeValues getAttributeValues() {
+    return AttributeValues.empty();
+  }
+
+  /** TrackedEntityTypeAttribute does not support attribute values. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void setAttributeValues(AttributeValues attributeValues) {
+    // Not supported
+  }
+
+  /** TrackedEntityTypeAttribute does not support attribute values. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void addAttributeValue(String attributeUid, String value) {
+    // Not supported
+  }
+
+  /** TrackedEntityTypeAttribute does not support attribute values. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void removeAttributeValue(String attributeId) {
+    // Not supported
   }
 }
