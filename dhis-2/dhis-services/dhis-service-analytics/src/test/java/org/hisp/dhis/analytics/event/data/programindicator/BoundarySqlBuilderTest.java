@@ -35,16 +35,22 @@ import static org.hisp.dhis.program.AnalyticsPeriodBoundary.DB_INCIDENT_DATE;
 import static org.hisp.dhis.program.AnalyticsPeriodBoundary.DB_SCHEDULED_DATE;
 import static org.hisp.dhis.program.AnalyticsPeriodBoundary.EVENT_DATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Set;
+import org.hisp.dhis.calendar.CalendarService;
+import org.hisp.dhis.calendar.impl.NepaliCalendar;
 import org.hisp.dhis.db.sql.PostgreSqlBuilder;
 import org.hisp.dhis.db.sql.SqlBuilder;
 import org.hisp.dhis.period.Period;
+import org.hisp.dhis.period.PeriodType;
 import org.hisp.dhis.program.AnalyticsPeriodBoundary;
 import org.hisp.dhis.program.AnalyticsPeriodBoundaryType;
 import org.hisp.dhis.program.AnalyticsType;
@@ -325,6 +331,119 @@ class BoundarySqlBuilderTest {
 
     assertTrue(result.contains(" and \"eventdate\" >= '2023-01-01'"));
     assertTrue(result.contains(" and \"eventdate\" < '2024-01-01'"));
+  }
+
+  @Test
+  void shouldRestrictYearPartitionForOccurredDateBoundariesOnEventTable() {
+    String result =
+        BoundarySqlBuilder.buildSql(
+            reportingPeriodBoundaries(),
+            "occurreddate",
+            programIndicator,
+            reportingStartDate,
+            reportingEndDate,
+            sqlBuilder,
+            AnalyticsType.EVENT);
+
+    assertTrue(result.contains(" and \"occurreddate\" >= '2023-01-01'"));
+    assertTrue(result.contains(" and \"occurreddate\" < '2024-01-01'"));
+    assertTrue(result.endsWith(" and \"year\" >= 2023 and \"year\" <= 2023"));
+  }
+
+  @Test
+  void shouldRestrictYearPartitionToAllYearsSpannedByBoundaries() throws ParseException {
+    String result =
+        BoundarySqlBuilder.buildSql(
+            reportingPeriodBoundaries(),
+            "occurreddate",
+            programIndicator,
+            dateFormat.parse("2022-10-01"),
+            dateFormat.parse("2023-03-31"),
+            sqlBuilder,
+            AnalyticsType.EVENT);
+
+    assertTrue(result.endsWith(" and \"year\" >= 2022 and \"year\" <= 2023"));
+  }
+
+  @Test
+  void shouldRestrictYearPartitionUpToLastDayBeforeEndBoundary() {
+    Set<AnalyticsPeriodBoundary> boundaries =
+        Set.of(createEventDateBoundary(AnalyticsPeriodBoundaryType.BEFORE_END_OF_REPORTING_PERIOD));
+
+    String result =
+        BoundarySqlBuilder.buildSql(
+            boundaries,
+            "occurreddate",
+            programIndicator,
+            reportingStartDate,
+            reportingEndDate,
+            sqlBuilder,
+            AnalyticsType.EVENT);
+
+    assertEquals(" and \"occurreddate\" < '2024-01-01' and \"year\" <= 2023", result);
+  }
+
+  @Test
+  void shouldRestrictYearPartitionInSystemCalendarYears() {
+    CalendarService calendarService = mock(CalendarService.class);
+    when(calendarService.getSystemCalendar()).thenReturn(NepaliCalendar.getInstance());
+    PeriodType.setCalendarService(calendarService);
+    try {
+      String result =
+          BoundarySqlBuilder.buildSql(
+              reportingPeriodBoundaries(),
+              "occurreddate",
+              programIndicator,
+              reportingStartDate,
+              reportingEndDate,
+              sqlBuilder,
+              AnalyticsType.EVENT);
+
+      assertTrue(result.endsWith(" and \"year\" >= 2079 and \"year\" <= 2080"));
+    } finally {
+      PeriodType.setCalendarService(null);
+    }
+  }
+
+  @Test
+  void shouldNotRestrictYearPartitionForScheduledDateBoundaryOnEventTable() {
+    Set<AnalyticsPeriodBoundary> boundaries =
+        Set.of(
+            createScheduledDateBoundary(
+                AnalyticsPeriodBoundaryType.AFTER_START_OF_REPORTING_PERIOD));
+
+    String result =
+        BoundarySqlBuilder.buildSql(
+            boundaries,
+            "occurreddate",
+            programIndicator,
+            reportingStartDate,
+            reportingEndDate,
+            sqlBuilder,
+            AnalyticsType.EVENT);
+
+    assertEquals(" and \"" + DB_SCHEDULED_DATE + "\" >= '2023-01-01'", result);
+  }
+
+  @Test
+  void shouldNotRestrictYearPartitionOnEnrollmentTable() {
+    String result =
+        BoundarySqlBuilder.buildSql(
+            reportingPeriodBoundaries(),
+            "occurreddate",
+            programIndicator,
+            reportingStartDate,
+            reportingEndDate,
+            sqlBuilder,
+            AnalyticsType.ENROLLMENT);
+
+    assertFalse(result.contains("year"));
+  }
+
+  private Set<AnalyticsPeriodBoundary> reportingPeriodBoundaries() {
+    return Set.of(
+        createEventDateBoundary(AnalyticsPeriodBoundaryType.AFTER_START_OF_REPORTING_PERIOD),
+        createEventDateBoundary(AnalyticsPeriodBoundaryType.BEFORE_END_OF_REPORTING_PERIOD));
   }
 
   private AnalyticsPeriodBoundary createEventDateBoundary(

@@ -40,9 +40,11 @@ import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
 import org.hisp.dhis.db.sql.SqlBuilder;
 import org.hisp.dhis.period.Period;
+import org.hisp.dhis.period.PeriodType;
 import org.hisp.dhis.program.AnalyticsPeriodBoundary;
 import org.hisp.dhis.program.AnalyticsType;
 import org.hisp.dhis.program.ProgramIndicator;
+import org.joda.time.DateTime;
 
 /**
  * Builds a string containing SQL 'AND' conditions for all applicable period boundaries defined in
@@ -51,6 +53,7 @@ import org.hisp.dhis.program.ProgramIndicator;
 @UtilityClass
 @Slf4j
 public class BoundarySqlBuilder {
+  private static final String YEAR = "year";
 
   /**
    * Returns a String that starts with a single space **or** the empty string. It is already
@@ -104,6 +107,8 @@ public class BoundarySqlBuilder {
 
     StringBuilder sql = new StringBuilder();
     SimpleDateFormat df = new SimpleDateFormat(Period.DEFAULT_DATE_FORMAT);
+    Date latestEventStart = null;
+    Date earliestEventEnd = null;
 
     for (AnalyticsPeriodBoundary boundary : boundaries) {
       if (boundary == null
@@ -130,7 +135,16 @@ public class BoundarySqlBuilder {
       }
 
       // Build operator + clause
-      String op = boundary.getAnalyticsPeriodBoundaryType().isEndBoundary() ? "<" : ">=";
+      boolean endBoundary = boundary.getAnalyticsPeriodBoundaryType().isEndBoundary();
+      if (isPartitionedByColumn(dbColumn, analyticsType)) {
+        if (endBoundary && (earliestEventEnd == null || bd.before(earliestEventEnd))) {
+          earliestEventEnd = bd;
+        } else if (!endBoundary && (latestEventStart == null || bd.after(latestEventStart))) {
+          latestEventStart = bd;
+        }
+      }
+
+      String op = endBoundary ? "<" : ">=";
       sql.append(" and ")
           .append(qb.quote(dbColumn))
           .append(' ')
@@ -138,7 +152,38 @@ public class BoundarySqlBuilder {
           .append(' ')
           .append(qb.singleQuote(df.format(bd)));
     }
+    appendYearSql(sql, latestEventStart, earliestEventEnd, qb);
     return sql.toString();
+  }
+
+  /**
+   * Whether rows that match a boundary on the given column lie in the year partition of the
+   * boundary date. The event analytics table is partitioned on the year of the occurred date for
+   * all events that have one, so only occurred date boundaries on that table qualify.
+   */
+  private boolean isPartitionedByColumn(String dbColumn, AnalyticsType analyticsType) {
+    return analyticsType == AnalyticsType.EVENT
+        && AnalyticsPeriodBoundary.DB_EVENT_DATE.equals(dbColumn);
+  }
+
+  /**
+   * Restricts the year partition column to the years the occurred date boundaries span, so that the
+   * database reads only those partitions. The date boundaries alone do not let the database skip
+   * any partition. The years are in the system calendar, like the {@code year} column. The end
+   * boundary is exclusive, so its last included day decides the last year.
+   */
+  private void appendYearSql(StringBuilder sql, Date start, Date end, SqlBuilder qb) {
+    if (start != null) {
+      sql.append(" and ").append(qb.quote(YEAR)).append(" >= ").append(calendarYear(start));
+    }
+    if (end != null) {
+      Date lastDay = new DateTime(end).minusDays(1).toDate();
+      sql.append(" and ").append(qb.quote(YEAR)).append(" <= ").append(calendarYear(lastDay));
+    }
+  }
+
+  private int calendarYear(Date date) {
+    return PeriodType.getCalendar().fromIso(date).getYear();
   }
 
   private String resolveDbColumn(
