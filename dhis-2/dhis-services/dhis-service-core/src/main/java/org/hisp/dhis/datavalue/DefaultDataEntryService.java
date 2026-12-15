@@ -1122,10 +1122,12 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     public Map<UIDConnection, ? extends Collection<Period>>
         periodsForOrgUnitAttributeOptionComboPairs(Set<String> aocScope) {
       Map<UIDConnection, Set<Period>> res = new HashMap<>();
-      for (DataEntryValue dv : values)
-        res.computeIfAbsent(
-                new UIDConnection(dv.orgUnit(), dv.attributeOptionCombo()), k -> new HashSet<>())
-            .add(dv.period());
+      for (DataEntryValue dv : values) {
+        UID aoc = dv.attributeOptionCombo();
+        if (aocScope.contains(aoc.getValue()))
+          res.computeIfAbsent(new UIDConnection(dv.orgUnit(), aoc), k -> new HashSet<>())
+              .add(dv.period());
+      }
       return res;
     }
   }
