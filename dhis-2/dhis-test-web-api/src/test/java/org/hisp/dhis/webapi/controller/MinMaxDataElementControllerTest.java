@@ -33,8 +33,19 @@ import static org.hisp.dhis.http.HttpAssertions.assertStatus;
 import static org.hisp.dhis.http.HttpStatus.CREATED;
 import static org.hisp.dhis.http.HttpStatus.NOT_FOUND;
 import static org.hisp.dhis.http.HttpStatus.NO_CONTENT;
+import static org.hisp.dhis.http.HttpStatus.OK;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.hisp.dhis.http.HttpStatus;
+import org.hisp.dhis.jsontree.JsonList;
+import org.hisp.dhis.test.webapi.json.domain.JsonMinMaxDataElement;
+import org.hisp.dhis.test.webapi.json.domain.JsonProperty;
+import org.hisp.dhis.test.webapi.json.domain.JsonSchema;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 
@@ -107,5 +118,63 @@ class MinMaxDataElementControllerTest extends AbstractDataValueControllerTest {
         DELETE(
             "/minMaxDataElements/",
             json.formatted(orgUnitId, dataElementId, categoryOptionComboId)));
+  }
+
+  @Test
+  void testGetObjectList_ServesEveryMappedProperty() {
+    postValue(-3, 42, true);
+
+    JsonList<JsonMinMaxDataElement> values =
+        GET("/minMaxDataElements")
+            .content(OK)
+            .getList("minMaxDataElements", JsonMinMaxDataElement.class);
+
+    assertEquals(1, values.size());
+    JsonMinMaxDataElement value = values.get(0);
+    assertEquals(
+        Set.of("min", "max", "generated", "source", "dataElement", "optionCombo"),
+        Set.copyOf(value.names()));
+    assertEquals(-3, value.getMin());
+    assertEquals(42, value.getMax());
+    assertTrue(value.getGenerated().booleanValue());
+    assertEquals(orgUnitId, value.getSource().getId());
+    assertEquals(dataElementId, value.getDataElement().getId());
+    assertEquals(categoryOptionComboId, value.getOptionCombo().getId());
+  }
+
+  @Test
+  void testSchema_AllPropertiesArePersistedAndRequired() {
+    JsonSchema schema = GET("/schemas/minMaxDataElement").content(OK).as(JsonSchema.class);
+    Map<String, JsonProperty> properties =
+        schema.getProperties().stream()
+            .collect(Collectors.toMap(JsonProperty::getName, Function.identity()));
+
+    assertEquals(
+        Set.of("min", "max", "generated", "source", "dataElement", "optionCombo"),
+        properties.keySet());
+    properties.forEach(
+        (name, property) -> {
+          assertTrue(property.isPersisted(), name);
+          assertTrue(property.isRequired(), name);
+        });
+  }
+
+  private void postValue(int min, int max, boolean generated) {
+    @Language("json")
+    String json =
+        """
+        {
+            "source":{"id":"%s"},
+            "dataElement":{"id":"%s"},
+            "optionCombo":{"id":"%s"},
+            "min":%d,
+            "max":%d,
+            "generated":%b
+        }""";
+    assertStatus(
+        CREATED,
+        POST(
+            "/minMaxDataElements/",
+            json.formatted(orgUnitId, dataElementId, categoryOptionComboId, min, max, generated)));
   }
 }
