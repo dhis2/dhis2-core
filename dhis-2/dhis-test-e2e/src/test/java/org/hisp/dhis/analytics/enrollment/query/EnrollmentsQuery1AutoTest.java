@@ -2994,4 +2994,187 @@ public class EnrollmentsQuery1AutoTest extends AnalyticsApiTest {
     validateRowValueByName(response, actualHeaders, 7, "ouname", "Tonkomba MCHP");
     validateRowValueByName(response, actualHeaders, 7, "enrollmentdate", "2022-12-03 12:05:00.0");
   }
+
+  @Test
+  public void pagingFalseReturnsMoreThan5000Enrollments() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("asc=enrollmentdate")
+            .add("headers=enrollmentdate")
+            .add("enrollmentDate=LAST_10_YEARS,THIS_YEAR")
+            .add("paging=false")
+            .add("dimension=ou:ImspTQPwCqd")
+            .add("relativePeriodDate=2022-07-01");
+
+    // When
+    ApiResponse response = actions.query().get("IpHINAT79UW", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        11025,
+        1,
+        1); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // 3. Assert metaData.
+    String expectedMetaData =
+        "{\"items\":{\"IpHINAT79UW\":{\"name\":\"Child Programme\"},\"ZzYYXq4fJie\":{\"name\":\"Baby Postnatal\"},\"ou\":{\"name\":\"Organisation unit\"},\"2012\":{\"name\":\"2012\"},\"THIS_YEAR\":{\"name\":\"This year\"},\"2022\":{\"name\":\"2022\"},\"2021\":{\"name\":\"2021\"},\"2020\":{\"name\":\"2020\"},\"ImspTQPwCqd\":{\"name\":\"Sierra Leone\"},\"2019\":{\"name\":\"2019\"},\"2018\":{\"name\":\"2018\"},\"2017\":{\"name\":\"2017\"},\"LAST_10_YEARS\":{\"name\":\"Last 10 years\"},\"2016\":{\"name\":\"2016\"},\"2015\":{\"name\":\"2015\"},\"pe\":{},\"2014\":{\"name\":\"2014\"},\"2013\":{\"name\":\"2013\"},\"A03MvHHogjR\":{\"name\":\"Birth\"},\"enrollmentdate\":{\"name\":\"Date of enrollment\"}},\"dimensions\":{\"pe\":[],\"ou\":[\"ImspTQPwCqd\"],\"enrollmentdate\":[\"2012\",\"2013\",\"2014\",\"2015\",\"2016\",\"2017\",\"2018\",\"2019\",\"2020\",\"2021\",\"2022\"]}}";
+    String actualMetaData = new JSONObject((Map) response.extract("metaData")).toString();
+    assertEquals(expectedMetaData, actualMetaData, false);
+
+    // Dimension values must retain their requested order.
+    assertEquals(
+        new JSONObject(expectedMetaData).getJSONObject("dimensions").toString(),
+        new JSONObject(actualMetaData).getJSONObject("dimensions").toString(),
+        true);
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "enrollmentdate",
+        "Date of enrollment",
+        "DATETIME",
+        "java.time.LocalDateTime",
+        false,
+        true);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row values by name at specific indices (sorted results).
+    // Validate selected values for row index 0
+    validateRowValueByName(response, actualHeaders, 0, "enrollmentdate", "2022-01-01 12:05:00.0");
+
+    // Validate selected values for row index 380
+    validateRowValueByName(response, actualHeaders, 380, "enrollmentdate", "2022-01-13 12:05:00.0");
+
+    // Validate selected values for row index 760
+    validateRowValueByName(response, actualHeaders, 760, "enrollmentdate", "2022-01-26 12:05:00.0");
+
+    // Validate selected values for row index 1140
+    validateRowValueByName(
+        response, actualHeaders, 1140, "enrollmentdate", "2022-02-06 12:05:00.0");
+
+    // Validate selected values for row index 1520
+    validateRowValueByName(
+        response, actualHeaders, 1520, "enrollmentdate", "2022-02-19 12:05:00.0");
+
+    // Validate selected values for row index 1900
+    validateRowValueByName(
+        response, actualHeaders, 1900, "enrollmentdate", "2022-03-04 12:05:00.0");
+
+    // Validate selected values for row index 2280
+    validateRowValueByName(
+        response, actualHeaders, 2280, "enrollmentdate", "2022-03-16 12:05:00.0");
+
+    // Validate selected values for row index 2660
+    validateRowValueByName(
+        response, actualHeaders, 2660, "enrollmentdate", "2022-03-28 12:05:00.0");
+
+    // Validate selected values for row index 3040
+    validateRowValueByName(
+        response, actualHeaders, 3040, "enrollmentdate", "2022-04-09 12:05:00.0");
+
+    // Validate selected values for row index 3420
+    validateRowValueByName(
+        response, actualHeaders, 3420, "enrollmentdate", "2022-04-21 12:05:00.0");
+
+    // Validate selected values for row index 3800
+    validateRowValueByName(
+        response, actualHeaders, 3800, "enrollmentdate", "2022-05-03 12:05:00.0");
+
+    // Validate selected values for row index 4180
+    validateRowValueByName(
+        response, actualHeaders, 4180, "enrollmentdate", "2022-05-17 12:05:00.0");
+
+    // Validate selected values for row index 4560
+    validateRowValueByName(
+        response, actualHeaders, 4560, "enrollmentdate", "2022-05-30 12:05:00.0");
+
+    // Validate selected values for row index 4940
+    validateRowValueByName(
+        response, actualHeaders, 4940, "enrollmentdate", "2022-06-12 12:05:00.0");
+
+    // Validate selected values for row index 5320
+    validateRowValueByName(
+        response, actualHeaders, 5320, "enrollmentdate", "2022-06-24 12:05:00.0");
+
+    // Validate selected values for row index 5700
+    validateRowValueByName(
+        response, actualHeaders, 5700, "enrollmentdate", "2022-07-07 12:05:00.0");
+
+    // Validate selected values for row index 6080
+    validateRowValueByName(
+        response, actualHeaders, 6080, "enrollmentdate", "2022-07-18 12:05:00.0");
+
+    // Validate selected values for row index 6460
+    validateRowValueByName(
+        response, actualHeaders, 6460, "enrollmentdate", "2022-08-01 12:05:00.0");
+
+    // Validate selected values for row index 6840
+    validateRowValueByName(
+        response, actualHeaders, 6840, "enrollmentdate", "2022-08-13 12:05:00.0");
+
+    // Validate selected values for row index 7220
+    validateRowValueByName(
+        response, actualHeaders, 7220, "enrollmentdate", "2022-08-25 12:05:00.0");
+
+    // Validate selected values for row index 7600
+    validateRowValueByName(
+        response, actualHeaders, 7600, "enrollmentdate", "2022-09-07 12:05:00.0");
+
+    // Validate selected values for row index 7980
+    validateRowValueByName(
+        response, actualHeaders, 7980, "enrollmentdate", "2022-09-20 12:05:00.0");
+
+    // Validate selected values for row index 8360
+    validateRowValueByName(
+        response, actualHeaders, 8360, "enrollmentdate", "2022-10-04 12:05:00.0");
+
+    // Validate selected values for row index 8740
+    validateRowValueByName(
+        response, actualHeaders, 8740, "enrollmentdate", "2022-10-17 12:05:00.0");
+
+    // Validate selected values for row index 9120
+    validateRowValueByName(
+        response, actualHeaders, 9120, "enrollmentdate", "2022-10-28 12:05:00.0");
+
+    // Validate selected values for row index 9500
+    validateRowValueByName(
+        response, actualHeaders, 9500, "enrollmentdate", "2022-11-10 12:05:00.0");
+
+    // Validate selected values for row index 9880
+    validateRowValueByName(
+        response, actualHeaders, 9880, "enrollmentdate", "2022-11-21 12:05:00.0");
+
+    // Validate selected values for row index 10260
+    validateRowValueByName(
+        response, actualHeaders, 10260, "enrollmentdate", "2022-12-04 12:05:00.0");
+
+    // Validate selected values for row index 10640
+    validateRowValueByName(
+        response, actualHeaders, 10640, "enrollmentdate", "2022-12-16 12:05:00.0");
+
+    // Validate selected values for row index 11020
+    validateRowValueByName(
+        response, actualHeaders, 11020, "enrollmentdate", "2022-12-29 12:05:00.0");
+
+    // Validate selected values for row index 11024
+    validateRowValueByName(
+        response, actualHeaders, 11024, "enrollmentdate", "2022-12-29 12:05:00.0");
+  }
 }

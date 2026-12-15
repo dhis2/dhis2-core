@@ -580,6 +580,13 @@
       "version": {
         "min": 43
       }
+    },
+    {
+      "name": "pagingFalseReturnsMoreThan5000Events",
+      "query": "/api/analytics/events/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd&headers=eventdate&stage=A03MvHHogjR&eventDate=LAST_10_YEARS,THIS_YEAR&asc=eventdate&paging=false&relativePeriodDate=2022-07-01",
+      "version": {
+        "min": 43
+      }
     }
   ]
 }

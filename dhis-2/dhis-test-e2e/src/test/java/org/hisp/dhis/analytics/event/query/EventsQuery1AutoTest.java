@@ -34,12 +34,14 @@ import static org.hisp.dhis.analytics.ValidationHelper.validateHeader;
 import static org.hisp.dhis.analytics.ValidationHelper.validateHeaderPropertiesByName;
 import static org.hisp.dhis.analytics.ValidationHelper.validateResponseStructure;
 import static org.hisp.dhis.analytics.ValidationHelper.validateRow;
+import static org.hisp.dhis.analytics.ValidationHelper.validateRowValueByName;
 import static org.skyscreamer.jsonassert.JSONAssert.assertEquals;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.hisp.dhis.AnalyticsApiTest;
 import org.hisp.dhis.analytics.ValidationHelper;
 import org.hisp.dhis.test.e2e.actions.analytics.AnalyticsEventActions;
@@ -7707,5 +7709,161 @@ public class EventsQuery1AutoTest extends AnalyticsApiTest {
                 "P038",
                 "B1X4JyH4Mdw"),
             (expectPostgis ? new HashSet<>() : Set.of(10, 11, 12, 13))));
+  }
+
+  @Test
+  public void pagingFalseReturnsMoreThan5000Events() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("asc=eventdate")
+            .add("headers=eventdate")
+            .add("stage=A03MvHHogjR")
+            .add("paging=false")
+            .add("dimension=ou:ImspTQPwCqd")
+            .add("eventDate=LAST_10_YEARS,THIS_YEAR")
+            .add("relativePeriodDate=2022-07-01");
+
+    // When
+    ApiResponse response = actions.query().get("IpHINAT79UW", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        19022,
+        1,
+        1); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // 3. Assert metaData.
+    String expectedMetaData =
+        "{\"items\":{\"IpHINAT79UW\":{\"name\":\"Child Programme\"},\"ou\":{\"name\":\"Organisation unit\"},\"2012\":{\"name\":\"2012\"},\"THIS_YEAR\":{\"name\":\"This year\"},\"2022\":{\"name\":\"2022\"},\"2021\":{\"name\":\"2021\"},\"2020\":{\"name\":\"2020\"},\"eventdate\":{\"name\":\"Event date\"},\"ImspTQPwCqd\":{\"name\":\"Sierra Leone\"},\"2019\":{\"name\":\"2019\"},\"2018\":{\"name\":\"2018\"},\"2017\":{\"name\":\"2017\"},\"LAST_10_YEARS\":{\"name\":\"Last 10 years\"},\"2016\":{\"name\":\"2016\"},\"2015\":{\"name\":\"2015\"},\"pe\":{},\"2014\":{\"name\":\"2014\"},\"2013\":{\"name\":\"2013\"},\"A03MvHHogjR\":{\"name\":\"Birth\"}},\"dimensions\":{\"pe\":[],\"eventdate\":[\"2012\",\"2013\",\"2014\",\"2015\",\"2016\",\"2017\",\"2018\",\"2019\",\"2020\",\"2021\",\"2022\"],\"ou\":[\"ImspTQPwCqd\"]}}";
+    String actualMetaData = new JSONObject((Map) response.extract("metaData")).toString();
+    assertEquals(expectedMetaData, actualMetaData, false);
+
+    // Dimension values must retain their requested order.
+    assertEquals(
+        new JSONObject(expectedMetaData).getJSONObject("dimensions").toString(),
+        new JSONObject(actualMetaData).getJSONObject("dimensions").toString(),
+        true);
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "eventdate",
+        "Report date",
+        "DATETIME",
+        "java.time.LocalDateTime",
+        false,
+        true);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row values by name at specific indices (sorted results).
+    // Validate selected values for row index 0
+    validateRowValueByName(response, actualHeaders, 0, "eventdate", "2021-01-01 00:00:00.0");
+
+    // Validate selected values for row index 655
+    validateRowValueByName(response, actualHeaders, 655, "eventdate", "2021-01-22 00:00:00.0");
+
+    // Validate selected values for row index 1310
+    validateRowValueByName(response, actualHeaders, 1310, "eventdate", "2021-02-12 00:00:00.0");
+
+    // Validate selected values for row index 1965
+    validateRowValueByName(response, actualHeaders, 1965, "eventdate", "2021-03-06 00:00:00.0");
+
+    // Validate selected values for row index 2620
+    validateRowValueByName(response, actualHeaders, 2620, "eventdate", "2021-03-27 00:00:00.0");
+
+    // Validate selected values for row index 3275
+    validateRowValueByName(response, actualHeaders, 3275, "eventdate", "2021-04-16 00:00:00.0");
+
+    // Validate selected values for row index 3930
+    validateRowValueByName(response, actualHeaders, 3930, "eventdate", "2021-05-08 00:00:00.0");
+
+    // Validate selected values for row index 4585
+    validateRowValueByName(response, actualHeaders, 4585, "eventdate", "2021-05-31 00:00:00.0");
+
+    // Validate selected values for row index 5240
+    validateRowValueByName(response, actualHeaders, 5240, "eventdate", "2021-06-22 00:00:00.0");
+
+    // Validate selected values for row index 5895
+    validateRowValueByName(response, actualHeaders, 5895, "eventdate", "2021-07-13 00:00:00.0");
+
+    // Validate selected values for row index 6550
+    validateRowValueByName(response, actualHeaders, 6550, "eventdate", "2021-08-04 00:00:00.0");
+
+    // Validate selected values for row index 7205
+    validateRowValueByName(response, actualHeaders, 7205, "eventdate", "2021-08-25 00:00:00.0");
+
+    // Validate selected values for row index 7860
+    validateRowValueByName(response, actualHeaders, 7860, "eventdate", "2021-09-17 00:00:00.0");
+
+    // Validate selected values for row index 8515
+    validateRowValueByName(response, actualHeaders, 8515, "eventdate", "2021-10-09 00:00:00.0");
+
+    // Validate selected values for row index 9170
+    validateRowValueByName(response, actualHeaders, 9170, "eventdate", "2021-10-30 00:00:00.0");
+
+    // Validate selected values for row index 9825
+    validateRowValueByName(response, actualHeaders, 9825, "eventdate", "2021-11-19 00:00:00.0");
+
+    // Validate selected values for row index 10480
+    validateRowValueByName(response, actualHeaders, 10480, "eventdate", "2021-12-11 00:00:00.0");
+
+    // Validate selected values for row index 11135
+    validateRowValueByName(response, actualHeaders, 11135, "eventdate", "2022-01-06 00:00:00.0");
+
+    // Validate selected values for row index 11790
+    validateRowValueByName(response, actualHeaders, 11790, "eventdate", "2022-02-04 00:00:00.0");
+
+    // Validate selected values for row index 12445
+    validateRowValueByName(response, actualHeaders, 12445, "eventdate", "2022-03-05 00:00:00.0");
+
+    // Validate selected values for row index 13100
+    validateRowValueByName(response, actualHeaders, 13100, "eventdate", "2022-04-03 00:00:00.0");
+
+    // Validate selected values for row index 13755
+    validateRowValueByName(response, actualHeaders, 13755, "eventdate", "2022-05-03 00:00:00.0");
+
+    // Validate selected values for row index 14410
+    validateRowValueByName(response, actualHeaders, 14410, "eventdate", "2022-06-01 00:00:00.0");
+
+    // Validate selected values for row index 15065
+    validateRowValueByName(response, actualHeaders, 15065, "eventdate", "2022-07-03 00:00:00.0");
+
+    // Validate selected values for row index 15720
+    validateRowValueByName(response, actualHeaders, 15720, "eventdate", "2022-08-03 00:00:00.0");
+
+    // Validate selected values for row index 16375
+    validateRowValueByName(response, actualHeaders, 16375, "eventdate", "2022-08-31 00:00:00.0");
+
+    // Validate selected values for row index 17030
+    validateRowValueByName(response, actualHeaders, 17030, "eventdate", "2022-10-01 00:00:00.0");
+
+    // Validate selected values for row index 17685
+    validateRowValueByName(response, actualHeaders, 17685, "eventdate", "2022-10-31 00:00:00.0");
+
+    // Validate selected values for row index 18340
+    validateRowValueByName(response, actualHeaders, 18340, "eventdate", "2022-11-30 00:00:00.0");
+
+    // Validate selected values for row index 18995
+    validateRowValueByName(response, actualHeaders, 18995, "eventdate", "2022-12-28 00:00:00.0");
+
+    // Validate selected values for row index 19021
+    validateRowValueByName(response, actualHeaders, 19021, "eventdate", "2022-12-29 00:00:00.0");
   }
 }

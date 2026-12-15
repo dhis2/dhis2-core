@@ -398,6 +398,13 @@
       "version": {
         "min": 43
       }
+    },
+    {
+      "name": "pagingFalseReturnsMoreThan5000Enrollments",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd&headers=enrollmentdate&enrollmentDate=LAST_10_YEARS,THIS_YEAR&asc=enrollmentdate&paging=false&relativePeriodDate=2022-07-01",
+      "version": {
+        "min": 43
+      }
     }
   ]
 }

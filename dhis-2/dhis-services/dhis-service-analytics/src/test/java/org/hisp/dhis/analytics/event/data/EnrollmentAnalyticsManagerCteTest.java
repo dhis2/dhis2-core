@@ -30,6 +30,7 @@
 package org.hisp.dhis.analytics.event.data;
 
 import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.CoreMatchers.endsWith;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.CoreMatchers.startsWith;
@@ -345,6 +346,24 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     // But outer SELECT should NOT alias them with stage UID prefix
     assertThat(generatedSql, not(containsString(programStage.getUid() + ".ouname")));
     assertThat(generatedSql, not(containsString(programStage.getUid() + ".oucode")));
+  }
+
+  @Test
+  void verifyGetEnrollmentsWithoutPagingIsLimitedByMaxLimit() {
+    subject.getEnrollments(createRequestParamsBuilder().build(), new ListGrid(), 200000);
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+
+    assertThat(sql.getValue(), endsWith(" limit 200001"));
+  }
+
+  @Test
+  void verifyGetEnrollmentsWithoutPagingAndWithoutMaxLimitIsUnlimited() {
+    subject.getEnrollments(createRequestParamsBuilder().build(), new ListGrid(), 0);
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+
+    String generatedSql = sql.getValue();
+    String outerStatementTail = generatedSql.substring(generatedSql.lastIndexOf(" where "));
+    assertThat(outerStatementTail, not(containsString(" limit ")));
   }
 
   /**
