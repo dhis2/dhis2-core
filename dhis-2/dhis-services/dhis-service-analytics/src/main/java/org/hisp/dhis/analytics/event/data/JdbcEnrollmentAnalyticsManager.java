@@ -115,7 +115,6 @@ import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.period.PeriodDimension;
 import org.hisp.dhis.program.AnalyticsType;
-import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramIndicatorService;
 import org.hisp.dhis.setting.SystemSettingsService;
 import org.hisp.dhis.system.util.ListBuilder;
@@ -479,21 +478,6 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
         continue;
       }
 
-      // A stage prefix makes a category refer to events, which a category of the enrollment
-      // category combo only cannot do
-      if (type == DimensionType.CATEGORY
-          && dim.getProgramStage() != null
-          && isEnrollmentOnlyCategory(params.getProgram(), dimName)) {
-        throwIllegalQueryEx(ErrorCode.E7272, dimName);
-      }
-
-      // Skip attribute categories of the (event) category combo for enrollments
-      /*
-      if (type == DimensionType.CATEGORY && isAttributeCategory(dim)) {
-        continue;
-      }
-      */
-
       String col =
           piDisagDimension
               ? piDisagQueryGenerator.getColumnForWhereClause(params, dimName)
@@ -745,17 +729,6 @@ public class JdbcEnrollmentAnalyticsManager extends AbstractJdbcEventAnalyticsMa
     return params.isCategoryConstraintDimension(dim.getDimensionName())
         ? "and (" + col + " in (" + items + ") or " + col + " is null) "
         : "and " + col + " in (" + items + ") ";
-  }
-
-  /**
-   * Checks if the category with the given uid belongs to the enrollment category combo of the given
-   * program, and not to its (event) category combo.
-   */
-  private static boolean isEnrollmentOnlyCategory(Program program, String categoryUid) {
-    return getEnrollmentCategoryUids(program).contains(categoryUid)
-        && !(program.hasNonDefaultCategoryCombo()
-            && program.getCategoryCombo().getDataDimensionCategories().stream()
-                .anyMatch(category -> categoryUid.equals(category.getUid())));
   }
 
   /**

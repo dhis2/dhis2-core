@@ -69,7 +69,6 @@ import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramIndicatorService;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.setting.SystemSettingsService;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -297,9 +296,8 @@ class JdbcEnrollmentAnalyticsManagerTest {
   }
 
   @Test
-  @Disabled
-  void testGetWhereClauseSkipsEventCategory() {
-    // Arrange: attribute categories of the (event) category combo don't apply to enrollments
+  void testGetWhereClauseHasEventCategory() {
+    // Arrange
     when(timeFieldSqlRenderer.renderPeriodTimeFieldSql(any())).thenReturn("");
 
     EventQueryParams params =
@@ -309,7 +307,7 @@ class JdbcEnrollmentAnalyticsManagerTest {
     String whereClause = jdbcEnrollmentAnalyticsManager.getWhereClause(params);
 
     // Assert
-    assertEquals("", whereClause);
+    assertTrue(whereClause.contains("in ('evtOptUid1') "));
   }
 
   @Test
