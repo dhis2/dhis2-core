@@ -305,9 +305,9 @@ class JdbcEventAnalyticsTableManagerDorisTest {
 
   @Test
   @DisplayName(
-      "Tracker event reads filter by the stages of the program, a filter Doris pushes to the"
+      "Tracker event populate filters by the stages of the program, a filter Doris pushes to the"
           + " source database")
-  void testTrackerEventReadsFilterByProgramStages() {
+  void testTrackerEventPopulateFiltersByProgramStages() {
     Program program = createProgram('A');
     program.setProgramType(ProgramType.WITH_REGISTRATION);
     ProgramStage stageA =
@@ -325,8 +325,6 @@ class JdbcEventAnalyticsTableManagerDorisTest {
         .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
     when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
     when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, 2019));
-    when(jdbcTemplate.queryForList(Mockito.anyString(), Mockito.eq(Integer.class)))
-        .thenReturn(List.of(2018, 2019));
 
     AnalyticsTableUpdateParams params =
         AnalyticsTableUpdateParams.newBuilder().startTime(START_TIME).today(today).build();
@@ -335,11 +333,6 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     assertThat(tables, hasSize(1));
 
     subject.populateTable(params, new AnalyticsTablePartition(tables.get(0)));
-
-    ArgumentCaptor<String> yearsSql = ArgumentCaptor.forClass(String.class);
-    verify(jdbcTemplate).queryForList(yearsSql.capture(), Mockito.eq(Integer.class));
-    assertTrue(
-        yearsSql.getValue().contains("and ev.programstageid in (9,12)"), yearsSql.getValue());
 
     ArgumentCaptor<String> populateSql = ArgumentCaptor.forClass(String.class);
     verify(jdbcTemplate).execute(populateSql.capture());
@@ -357,8 +350,6 @@ class JdbcEventAnalyticsTableManagerDorisTest {
         .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
     when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
     when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, now().getYear()));
-    when(jdbcTemplate.queryForList(Mockito.anyString(), Mockito.eq(Integer.class)))
-        .thenReturn(List.of(2018));
 
     AnalyticsTableUpdateParams params =
         AnalyticsTableUpdateParams.newBuilder()

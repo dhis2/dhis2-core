@@ -55,6 +55,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -193,9 +194,16 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
     Integer firstDataYear = availableDataYears.get(0);
     Integer latestDataYear = availableDataYears.get(availableDataYears.size() - 1);
 
+    Map<Long, Set<Integer>> yearsByStage =
+        getDataYearsByStage(params, programs, firstDataYear, latestDataYear);
+
     for (Program program : programs) {
-      List<Integer> yearsForPartitionTables =
-          getYearsForPartitionTable(getDataYears(params, program, firstDataYear, latestDataYear));
+      List<Integer> dataYears =
+          program.getProgramStages().stream()
+              .flatMap(stage -> yearsByStage.getOrDefault(stage.getId(), Set.of()).stream())
+              .distinct()
+              .toList();
+      List<Integer> yearsForPartitionTables = getYearsForPartitionTable(dataYears);
 
       Collections.sort(yearsForPartitionTables);
 
@@ -1135,135 +1143,127 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
   }
 
   /**
-   * Returns a list of years for which data exist.
+   * Returns the years for which events exist, by program stage. One query for each event table
+   * reads the events of all programs, as a query for each program repeats the read of the event
+   * table when the database cannot limit the read to the rows of the program.
    *
    * @param params the {@link AnalyticsTableUpdateParams}.
-   * @param program the {@link Program}.
+   * @param programs the programs to get the years for.
    * @param firstYear the first year to include.
    * @param lastYear the last data year to include.
-   * @return a list of years for which data exists.
+   * @return the years for which data exists, by program stage identifier.
    */
-  private List<Integer> getDataYears(
-      AnalyticsTableUpdateParams params, Program program, Integer firstYear, Integer lastYear) {
-    Set<Integer> distinctYears = new HashSet<>();
-    String fromDate = toMediumDate(params.getFromDate());
-    String dateExpression = eventDateExpression;
+  private Map<Long, Set<Integer>> getDataYearsByStage(
+      AnalyticsTableUpdateParams params,
+      List<Program> programs,
+      Integer firstYear,
+      Integer lastYear) {
+    Map<Long, Set<Integer>> yearsByStage = new HashMap<>();
+    String fromDate = params.getFromDate() != null ? toMediumDate(params.getFromDate()) : null;
 
-    if (program.isWithoutRegistration()) {
-      dateExpression = "ev.occurreddate";
+    List<Program> trackerPrograms = programs.stream().filter(Program::isRegistration).toList();
+    List<Program> singleEventPrograms =
+        programs.stream().filter(Program::isWithoutRegistration).toList();
+
+    if (!trackerPrograms.isEmpty()) {
+      // The CASE date expression cannot limit the rows read, so the filter on the plain date
+      // columns, which matches every row the exact filter matches, goes along with it
+      String fromDateClause =
+          fromDate != null
+              ? replace(
+                  """
+                  and (${eventDateExpression}) >= '${fromDate}' \
+                  and (ev.occurreddate >= '${fromDate}' or ev.scheduleddate >= '${fromDate}')\
+                  """,
+                  Map.of("eventDateExpression", eventDateExpression, "fromDate", fromDate))
+              : EMPTY;
+      addDataYearsByStage(
+          yearsByStage,
+          dataYearsByStageQuery(
+              params,
+              "trackerevent",
+              eventDateExpression,
+              getProgramStageFilter(trackerPrograms),
+              fromDateClause,
+              firstYear,
+              lastYear));
     }
 
-    String fromDateClause =
-        params.getFromDate() != null
-            ? replace(
-                "and (${eventDateExpression}) >= '${fromDate}'",
-                Map.of(
-                    "eventDateExpression", dateExpression,
-                    "fromDate", fromDate))
-            : EMPTY;
-
-    if (program.isRegistration()) {
-      String sqlTrackerEvents =
-          trackerEventsYearsQuery(params, program, firstYear, lastYear, fromDateClause);
-      distinctYears.addAll(jdbcTemplate.queryForList(sqlTrackerEvents, Integer.class));
-    } else {
-      String sqlSingleEvents =
-          singleEventsYearsQuery(params, program, firstYear, lastYear, fromDateClause);
-      distinctYears.addAll(jdbcTemplate.queryForList(sqlSingleEvents, Integer.class));
+    if (!singleEventPrograms.isEmpty()) {
+      String fromDateClause =
+          fromDate != null
+              ? replace("and ev.occurreddate >= '${fromDate}'", Map.of("fromDate", fromDate))
+              : EMPTY;
+      addDataYearsByStage(
+          yearsByStage,
+          dataYearsByStageQuery(
+              params,
+              "singleevent",
+              "ev.occurreddate",
+              getProgramStageFilter(singleEventPrograms),
+              fromDateClause,
+              firstYear,
+              lastYear));
     }
 
-    return distinctYears.stream().toList();
+    return yearsByStage;
+  }
+
+  private void addDataYearsByStage(Map<Long, Set<Integer>> yearsByStage, String sql) {
+    jdbcTemplate.query(
+        sql,
+        rs -> {
+          yearsByStage
+              .computeIfAbsent(rs.getLong("programstageid"), id -> new HashSet<>())
+              .add(rs.getInt("supportedyear"));
+        });
   }
 
   /**
-   * Generates a query statement to retrieve all years that have a single event registered within
-   * the range of years informed.
+   * Generates a query statement to retrieve the years with events within the given range, by
+   * program stage.
    *
    * @param params the {@link AnalyticsTableUpdateParams}.
-   * @param program {@link Program}.
+   * @param table the name of the event table.
+   * @param dateExpression the event date expression.
+   * @param programStageFilter the filter on the stages of the included programs.
+   * @param fromDateClause the filter on the from date, or empty.
    * @param firstYear the initial year of the range.
    * @param lastYear the end year of the range.
-   * @param fromDateClause the respectice event date clause.
    * @return the SQL statement.
    */
-  private String singleEventsYearsQuery(
+  private String dataYearsByStageQuery(
       AnalyticsTableUpdateParams params,
-      Program program,
+      String table,
+      String dateExpression,
+      String programStageFilter,
+      String fromDateClause,
       Integer firstYear,
-      Integer lastYear,
-      String fromDateClause) {
-    String programStageId =
-        String.valueOf(
-            program.isSingleProgramStage()
-                ? program.getProgramStages().stream().toList().get(0).getId()
-                : EMPTY);
+      Integer lastYear) {
     return replaceQualify(
         sqlBuilder,
         """
-                select temp.supportedyear from \
-                (select distinct extract(year from ${eventDateExpression}) as supportedyear \
-                from ${singleevent} ev \
-                inner join ${programstage} ps on ev.programstageid=ps.programstageid \
-                where ev.lastupdated <= '${startTime}' \
-                and (${eventDateExpression}) is not null \
-                and (${eventDateExpression}) > '1000-01-01' \
-                and ev.programstageid = ${programStageId} \
-                and ${evDeletedClause} \
-                ${fromDateClause}) as temp \
-                where temp.supportedyear >= ${firstYear} \
-                and temp.supportedyear <= ${latestYear}""",
+            select temp.programstageid, temp.supportedyear from \
+            (select distinct ev.programstageid as programstageid, \
+            extract(year from ${eventDateExpression}) as supportedyear \
+            from ${%s} ev \
+            where ev.lastupdated <= '${startTime}' \
+            and ${programStageFilter} \
+            and (${eventDateExpression}) is not null \
+            and (${eventDateExpression}) > '1000-01-01' \
+            and ${evDeletedClause} \
+            ${fromDateClause}) as temp \
+            where temp.supportedyear >= ${firstYear} \
+            and temp.supportedyear <= ${latestYear}"""
+            .formatted(table),
         Map.of(
-            "eventDateExpression", "ev.occurreddate",
+            "eventDateExpression", dateExpression,
+            "programStageFilter", programStageFilter,
+            "evDeletedClause", sqlBuilder.isFalse("ev", "deleted"),
             "startTime", toLongDate(params.getStartTime()),
-            "programStageId", programStageId,
             "fromDateClause", fromDateClause,
             "firstYear", String.valueOf(firstYear),
-            "evDeletedClause", sqlBuilder.isFalse("ev", "deleted"),
             "latestYear", String.valueOf(lastYear)));
-  }
-
-  /**
-   * Generates a query statement to retrieve all years that have a tracker event registered within
-   * the range of years informed.
-   *
-   * @param params the {@link AnalyticsTableUpdateParams}.
-   * @param program {@link Program}.
-   * @param firstYear the initial year of the range.
-   * @param lastYear the end year of the range.
-   * @param fromDateClause the respectice event date clause.
-   * @return the SQL statement.
-   */
-  private String trackerEventsYearsQuery(
-      AnalyticsTableUpdateParams params,
-      Program program,
-      Integer firstYear,
-      Integer lastYear,
-      String fromDateClause) {
-    return qualifyResourceTables(
-        replaceQualify(
-            sqlBuilder,
-            """
-                select temp.supportedyear from \
-                (select distinct extract(year from ${eventDateExpression}) as supportedyear \
-                from ${trackerevent} ev \
-                inner join ${enrollment} en on ev.enrollmentid = en.enrollmentid \
-                where ev.lastupdated <= '${startTime}' and en.programid = ${programId} \
-                and ${programStageFilter} \
-                and (${eventDateExpression}) is not null \
-                and (${eventDateExpression}) > '1000-01-01' \
-                and ${evDeletedClause} \
-                ${fromDateClause}) as temp \
-                where temp.supportedyear >= ${firstYear} \
-                and temp.supportedyear <= ${latestYear}""",
-            Map.of(
-                "eventDateExpression", eventDateExpression,
-                "evDeletedClause", sqlBuilder.isFalse("ev", "deleted"),
-                "startTime", toLongDate(params.getStartTime()),
-                "programId", String.valueOf(program.getId()),
-                "programStageFilter", getProgramStageFilter(program),
-                "fromDateClause", fromDateClause,
-                "firstYear", String.valueOf(firstYear),
-                "latestYear", String.valueOf(lastYear))));
   }
 
   /**
@@ -1278,12 +1278,24 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
    * @return a filter on {@code ev.programstageid}.
    */
   private String getProgramStageFilter(Program program) {
-    if (program.getProgramStages().isEmpty()) {
+    return getProgramStageFilter(List.of(program));
+  }
+
+  /**
+   * Returns a filter on the stage of an event, for the stages of the given programs. Programs
+   * without stages add no stage, and if no program has a stage, the filter matches no row.
+   *
+   * @param programs the programs.
+   * @return the filter.
+   */
+  private String getProgramStageFilter(List<Program> programs) {
+    if (programs.stream().allMatch(p -> p.getProgramStages().isEmpty())) {
       return "1 = 0";
     }
 
     String ids =
-        program.getProgramStages().stream()
+        programs.stream()
+            .flatMap(p -> p.getProgramStages().stream())
             .mapToLong(ProgramStage::getId)
             .sorted()
             .mapToObj(String::valueOf)
