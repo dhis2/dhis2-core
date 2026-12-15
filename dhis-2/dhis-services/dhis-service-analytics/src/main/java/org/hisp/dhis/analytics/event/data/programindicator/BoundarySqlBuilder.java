@@ -36,6 +36,8 @@ import static org.hisp.dhis.program.AnalyticsPeriodBoundary.getIncidentDateColum
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
 import org.hisp.dhis.db.sql.SqlBuilder;
@@ -54,6 +56,8 @@ import org.joda.time.DateTime;
 @Slf4j
 public class BoundarySqlBuilder {
   private static final String YEAR = "year";
+
+  private static final String YEARLY = "yearly";
 
   /**
    * Returns a String that starts with a single space **or** the empty string. It is already
@@ -167,18 +171,31 @@ public class BoundarySqlBuilder {
   }
 
   /**
-   * Restricts the year partition column to the years the occurred date boundaries span, so that the
-   * database reads only those partitions. The date boundaries alone do not let the database skip
-   * any partition. The years are in the system calendar, like the {@code year} column. The end
-   * boundary is exclusive, so its last included day decides the last year.
+   * Restricts the partitions to the years the occurred date boundaries span, so that the database
+   * reads only those partitions. The date boundaries alone do not let the database skip any
+   * partition. Databases with declarative partitioning partition on the {@code year} column. On
+   * PostgreSQL, each partition has a check constraint on the {@code yearly} column, which needs a
+   * list of years for constraint exclusion, so it is restricted only when both boundaries exist.
+   * The years are in the system calendar, like both columns. The end boundary is exclusive, so its
+   * last included day decides the last year.
    */
   private void appendYearSql(StringBuilder sql, Date start, Date end, SqlBuilder qb) {
-    if (start != null) {
-      sql.append(" and ").append(qb.quote(YEAR)).append(" >= ").append(calendarYear(start));
-    }
-    if (end != null) {
-      Date lastDay = new DateTime(end).minusDays(1).toDate();
-      sql.append(" and ").append(qb.quote(YEAR)).append(" <= ").append(calendarYear(lastDay));
+    Integer firstYear = start != null ? calendarYear(start) : null;
+    Integer lastYear = end != null ? calendarYear(new DateTime(end).minusDays(1).toDate()) : null;
+
+    if (qb.supportsDeclarativePartitioning()) {
+      if (firstYear != null) {
+        sql.append(" and ").append(qb.quote(YEAR)).append(" >= ").append(firstYear);
+      }
+      if (lastYear != null) {
+        sql.append(" and ").append(qb.quote(YEAR)).append(" <= ").append(lastYear);
+      }
+    } else if (firstYear != null && lastYear != null && firstYear <= lastYear) {
+      String years =
+          IntStream.rangeClosed(firstYear, lastYear)
+              .mapToObj(year -> qb.singleQuote(String.valueOf(year)))
+              .collect(Collectors.joining(","));
+      sql.append(" and ").append(qb.quote(YEARLY)).append(" in (").append(years).append(")");
     }
   }
 

@@ -47,6 +47,7 @@ import java.util.HashSet;
 import java.util.Set;
 import org.hisp.dhis.calendar.CalendarService;
 import org.hisp.dhis.calendar.impl.NepaliCalendar;
+import org.hisp.dhis.db.sql.DorisSqlBuilder;
 import org.hisp.dhis.db.sql.PostgreSqlBuilder;
 import org.hisp.dhis.db.sql.SqlBuilder;
 import org.hisp.dhis.period.Period;
@@ -65,6 +66,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class BoundarySqlBuilderTest {
 
   private final SqlBuilder sqlBuilder = new PostgreSqlBuilder();
+
+  private final SqlBuilder dorisSqlBuilder = new DorisSqlBuilder("pg_dhis", "postgresql.jar");
 
   @Mock private ProgramIndicator programIndicator;
 
@@ -347,7 +350,7 @@ class BoundarySqlBuilderTest {
 
     assertTrue(result.contains(" and \"occurreddate\" >= '2023-01-01'"));
     assertTrue(result.contains(" and \"occurreddate\" < '2024-01-01'"));
-    assertTrue(result.endsWith(" and \"year\" >= 2023 and \"year\" <= 2023"));
+    assertTrue(result.endsWith(" and \"yearly\" in ('2023')"));
   }
 
   @Test
@@ -362,11 +365,44 @@ class BoundarySqlBuilderTest {
             sqlBuilder,
             AnalyticsType.EVENT);
 
-    assertTrue(result.endsWith(" and \"year\" >= 2022 and \"year\" <= 2023"));
+    assertTrue(result.endsWith(" and \"yearly\" in ('2022','2023')"));
   }
 
   @Test
-  void shouldRestrictYearPartitionUpToLastDayBeforeEndBoundary() {
+  void shouldRestrictYearPartitionUpToLastDayBeforeEndBoundaryOnDoris() {
+    Set<AnalyticsPeriodBoundary> boundaries =
+        Set.of(createEventDateBoundary(AnalyticsPeriodBoundaryType.BEFORE_END_OF_REPORTING_PERIOD));
+
+    String result =
+        BoundarySqlBuilder.buildSql(
+            boundaries,
+            "occurreddate",
+            programIndicator,
+            reportingStartDate,
+            reportingEndDate,
+            dorisSqlBuilder,
+            AnalyticsType.EVENT);
+
+    assertEquals(" and `occurreddate` < '2024-01-01' and `year` <= 2023", result);
+  }
+
+  @Test
+  void shouldRestrictYearPartitionRangeOnDoris() throws ParseException {
+    String result =
+        BoundarySqlBuilder.buildSql(
+            reportingPeriodBoundaries(),
+            "occurreddate",
+            programIndicator,
+            dateFormat.parse("2022-10-01"),
+            dateFormat.parse("2023-03-31"),
+            dorisSqlBuilder,
+            AnalyticsType.EVENT);
+
+    assertTrue(result.endsWith(" and `year` >= 2022 and `year` <= 2023"));
+  }
+
+  @Test
+  void shouldNotRestrictYearlyPartitionForOneSidedBoundaryOnPostgres() {
     Set<AnalyticsPeriodBoundary> boundaries =
         Set.of(createEventDateBoundary(AnalyticsPeriodBoundaryType.BEFORE_END_OF_REPORTING_PERIOD));
 
@@ -380,7 +416,7 @@ class BoundarySqlBuilderTest {
             sqlBuilder,
             AnalyticsType.EVENT);
 
-    assertEquals(" and \"occurreddate\" < '2024-01-01' and \"year\" <= 2023", result);
+    assertEquals(" and \"occurreddate\" < '2024-01-01'", result);
   }
 
   @Test
@@ -399,7 +435,7 @@ class BoundarySqlBuilderTest {
               sqlBuilder,
               AnalyticsType.EVENT);
 
-      assertTrue(result.endsWith(" and \"year\" >= 2079 and \"year\" <= 2080"));
+      assertTrue(result.endsWith(" and \"yearly\" in ('2079','2080')"));
     } finally {
       PeriodType.setCalendarService(null);
     }
