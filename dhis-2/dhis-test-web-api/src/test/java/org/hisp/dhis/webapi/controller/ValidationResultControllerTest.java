@@ -148,6 +148,21 @@ class ValidationResultControllerTest extends H2ControllerIntegrationTestBase {
   }
 
   @Test
+  void testGetObjectList_OwnerAndPersistedPresetsServeEveryMappedProperty() {
+    saveResult(4, true);
+
+    for (String preset : List.of(":owner", ":persisted")) {
+      JsonObject json =
+          GET("/validationResults?fields=" + preset)
+              .content(OK)
+              .getList("validationResults", JsonObject.class)
+              .get(0);
+
+      assertEquals(MAPPED_PROPERTIES, Set.copyOf(json.names()), preset);
+    }
+  }
+
+  @Test
   void testGetObject_ServesTheResultWithIdentifiableReferences() {
     ValidationResult result = saveResult(4, false);
 
