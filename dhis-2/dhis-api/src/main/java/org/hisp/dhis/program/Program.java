@@ -1295,7 +1295,7 @@ public class Program extends BaseMetadataObject
   }
 
   @JsonProperty("programTrackedEntityAttributes")
-  @JsonSerialize(contentAs = BaseIdentifiableObject.class)
+  @JsonSerialize(contentAs = IdentifiableObject.class)
   @JacksonXmlElementWrapper(
       localName = "programTrackedEntityAttributes",
       namespace = DxfNamespaces.DXF_2_0)
