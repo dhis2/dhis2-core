@@ -40,12 +40,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.common.scheme.SchemeInfo;
 import org.hisp.dhis.analytics.common.scheme.SchemeInfo.Data;
 import org.hisp.dhis.analytics.common.scheme.SchemeInfo.Settings;
 import org.hisp.dhis.analytics.data.handler.SchemeIdResponseMapper;
 import org.hisp.dhis.analytics.event.EventQueryParams;
+import org.hisp.dhis.analytics.event.data.OrganisationUnitResolver;
 import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.IdScheme;
@@ -71,21 +73,20 @@ public class SchemeIdHandler {
 
     if (!params.isSkipMeta()) {
       Settings settings = schemeSettings(params);
-      SchemeInfo schemeInfo =
-          new SchemeInfo(settings, schemeData(params, registrationOuItems(params, grid, settings)));
-      schemeIdResponseMapper.applyCustomIdScheme(schemeInfo, grid);
+      applyReturnedOrgUnitScheme(grid, params, settings);
+      schemeIdResponseMapper.applyCustomIdScheme(
+          new SchemeInfo(settings, schemeData(params)), grid);
     }
   }
 
   /** Returns the mapping for resolved request items, used to match aggregate export cells. */
   public Map<String, String> getSchemeIdResponseMap(EventQueryParams params) {
     return schemeIdResponseMapper.getSchemeIdResponseMap(
-        new SchemeInfo(
-            schemeSettings(params),
-            schemeData(params, new LinkedHashSet<>(params.getAllRegistrationOuItems()))));
+        new SchemeInfo(schemeSettings(params), schemeData(params)));
   }
 
-  private Data schemeData(EventQueryParams params, Set<OrganisationUnit> registrationOus) {
+  private Data schemeData(EventQueryParams params) {
+    List<OrganisationUnit> registrationOus = params.getAllRegistrationOuItems();
     Set<DimensionalItemObject> dimensionalItems =
         new LinkedHashSet<>(params.getAllDimensionItems());
     dimensionalItems.addAll(registrationOus);
@@ -106,31 +107,59 @@ public class SchemeIdHandler {
         .build();
   }
 
-  private Set<OrganisationUnit> registrationOuItems(
-      EventQueryParams params, Grid grid, Settings settings) {
-    Set<OrganisationUnit> registrationOus = new LinkedHashSet<>(params.getAllRegistrationOuItems());
-    if (!hasRegistrationOuColumn(params, grid) || !orgUnitSchemeChangesOutput(settings)) {
-      return registrationOus;
+  /**
+   * Maps the org units returned in the registration and stage org unit columns. These org units are
+   * query results, not request items, so the mapping changes only these columns. A global mapping
+   * would also change other org unit columns, but only for the units that the page happens to
+   * return.
+   */
+  private void applyReturnedOrgUnitScheme(Grid grid, EventQueryParams params, Settings settings) {
+    List<Integer> columns = returnedOrgUnitColumnIndexes(params, grid);
+    if (columns.isEmpty() || !orgUnitSchemeChangesOutput(settings)) {
+      return;
     }
 
+    List<DimensionalItemObject> orgUnits =
+        List.copyOf(resolveReturnedOrgUnits(grid, columns, knownOrgUnits(params)));
+    Data data =
+        Data.builder()
+            .dimensionalItemObjects(new LinkedHashSet<>(orgUnits))
+            .organizationUnits(orgUnits)
+            .build();
+    Map<String, String> map =
+        schemeIdResponseMapper.getSchemeIdResponseMap(new SchemeInfo(settings, data));
+    columns.forEach(index -> grid.substituteMetaData(index, index, map));
+  }
+
+  /** Org units of the request: the ordinary org unit items and the registration org unit items. */
+  private static Map<String, OrganisationUnit> knownOrgUnits(EventQueryParams params) {
     Map<String, OrganisationUnit> known = new LinkedHashMap<>();
     params.getAllDimensionItems().stream()
         .filter(OrganisationUnit.class::isInstance)
         .map(OrganisationUnit.class::cast)
         .forEach(ou -> known.put(ou.getUid(), ou));
-    registrationOus.forEach(ou -> known.put(ou.getUid(), ou));
-
-    List<Object> values = grid.getColumn(grid.getIndexOfHeader(REGISTRATION_OU.getItem()));
-    registrationOus.addAll(resolveReturnedOrgUnits(values, known));
-    return registrationOus;
+    params.getAllRegistrationOuItems().forEach(ou -> known.put(ou.getUid(), ou));
+    return known;
   }
 
   /**
-   * The grid has registration OU values only when the dimension is requested and the corresponding
-   * header is present.
+   * Indexes of the grid columns holding org unit UIDs of query items rather than dimensions. The
+   * grid has registration OU values only when the dimension is requested and the corresponding
+   * header is present. A stage scoped org unit ({@code stageUid.ou}) is a query item, so its column
+   * is keyed by the item UID.
    */
-  private static boolean hasRegistrationOuColumn(EventQueryParams params, Grid grid) {
-    return params.hasRegistrationOuDimension() && grid.headerExists(REGISTRATION_OU.getItem());
+  private static List<Integer> returnedOrgUnitColumnIndexes(EventQueryParams params, Grid grid) {
+    Stream<String> registrationOu =
+        params.hasRegistrationOuDimension() ? Stream.of(REGISTRATION_OU.getItem()) : Stream.empty();
+    Stream<String> stageOu =
+        params.getItems().stream()
+            .filter(OrganisationUnitResolver::isStageOuDimension)
+            .map(ResponseHelper::getItemUid);
+
+    return Stream.concat(registrationOu, stageOu)
+        .filter(grid::headerExists)
+        .map(grid::getIndexOfHeader)
+        .toList();
   }
 
   /**
@@ -156,21 +185,22 @@ public class SchemeIdHandler {
   }
 
   /**
-   * Query results contain the actual registration facilities, not necessarily the requested
-   * ancestors. Org units already known from the request are reused, the rest are fetched in one
-   * batch.
+   * Query results contain the actual facilities, not necessarily the requested ancestors. Org units
+   * already known from the request are reused, the rest are fetched in one batch.
    */
   private Set<OrganisationUnit> resolveReturnedOrgUnits(
-      List<Object> values, Map<String, OrganisationUnit> known) {
+      Grid grid, List<Integer> columns, Map<String, OrganisationUnit> known) {
     Set<OrganisationUnit> resolved = new LinkedHashSet<>();
     Set<String> missing = new LinkedHashSet<>();
-    for (Object value : values) {
-      if (value instanceof String uid) {
-        OrganisationUnit ou = known.get(uid);
-        if (ou != null) {
-          resolved.add(ou);
-        } else {
-          missing.add(uid);
+    for (List<Object> row : grid.getRows()) {
+      for (int column : columns) {
+        if (row.get(column) instanceof String uid) {
+          OrganisationUnit ou = known.get(uid);
+          if (ou != null) {
+            resolved.add(ou);
+          } else {
+            missing.add(uid);
+          }
         }
       }
     }

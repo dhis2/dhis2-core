@@ -916,6 +916,13 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "stageOrgUnitRowsUseOutputIdScheme",
+      "query": "/api/analytics/events/aggregate/IpHINAT79UW.json?dimension=pe:2022,A03MvHHogjR.ou:LEVEL-2&outputIdScheme=NAME&totalPages=false",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }
