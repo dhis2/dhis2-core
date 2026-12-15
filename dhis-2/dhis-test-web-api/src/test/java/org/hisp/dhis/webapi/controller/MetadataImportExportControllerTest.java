@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -48,8 +48,11 @@ import org.geojson.GeoJsonObject;
 import org.geojson.Polygon;
 import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.common.IdProperty;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementService;
+import org.hisp.dhis.dataexchange.aggregate.AggregateDataExchange;
+import org.hisp.dhis.dataexchange.aggregate.Api;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonArray;
@@ -559,6 +562,60 @@ class MetadataImportExportControllerTest extends H2ControllerIntegrationTestBase
     JsonObject object =
         GET("/aggregateDataExchanges/PnWccbwCJLQ").content(HttpStatus.OK).as(JsonObject.class);
     assertEquals("External basic auth data exchange updated", object.getString("name").string());
+  }
+
+  @Test
+  @DisplayName("Should keep the target access token when PUT an AggregateDataExchange without it")
+  void testPutAggregateDataExchangeKeepsAccessToken() {
+    POST("/metadata/", Path.of("metadata/aggregate_data_exchange.json")).content(HttpStatus.OK);
+    JsonObject exchange =
+        GET("/aggregateDataExchanges/VpQ4qVEseyM").content(HttpStatus.OK).as(JsonObject.class);
+    assertFalse(exchange.getObject("target").getObject("api").has("accessToken"));
+
+    String body =
+        exchange.toJson().replace("\"orgUnitIdScheme\":\"UID\"", "\"orgUnitIdScheme\":\"CODE\"");
+    PUT("/aggregateDataExchanges/VpQ4qVEseyM", body).content(HttpStatus.OK);
+
+    AggregateDataExchange updated = manager.get(AggregateDataExchange.class, "VpQ4qVEseyM");
+    assertEquals(IdProperty.CODE, updated.getTarget().getRequest().getOrgUnitIdScheme());
+    assertTrue(updated.getTarget().getApi().isAccessTokenAuth(), "update removed the token");
+  }
+
+  @Test
+  @DisplayName("Should require the access token when PUT changes the AggregateDataExchange URL")
+  void testPutAggregateDataExchangeWithNewUrlRequiresAccessToken() {
+    POST("/metadata/", Path.of("metadata/aggregate_data_exchange.json")).content(HttpStatus.OK);
+    String body =
+        GET("/aggregateDataExchanges/VpQ4qVEseyM")
+            .content(HttpStatus.OK)
+            .toJson()
+            .replace("https://play.dhis2.org/2.38.1", "https://other.example.org");
+
+    JsonImportSummary report =
+        PUT("/aggregateDataExchanges/VpQ4qVEseyM", body)
+            .content(HttpStatus.CONFLICT)
+            .get("response")
+            .as(JsonImportSummary.class);
+    assertNotNull(report.findErrorReport(ErrorCode.E6305));
+
+    Api api = manager.get(AggregateDataExchange.class, "VpQ4qVEseyM").getTarget().getApi();
+    assertEquals("https://play.dhis2.org/2.38.1", api.getUrl());
+    assertTrue(api.isAccessTokenAuth());
+  }
+
+  @Test
+  @DisplayName("Should keep the target password when PATCH an AggregateDataExchange")
+  void testPatchAggregateDataExchangeKeepsPassword() {
+    POST("/metadata/", Path.of("metadata/aggregate_data_exchange.json")).content(HttpStatus.OK);
+    PATCH(
+            "/aggregateDataExchanges/PnWccbwCJLQ",
+            Body("[{'op': 'replace', 'path': '/name', 'value': 'Renamed exchange'}]"))
+        .content(HttpStatus.OK);
+
+    Api api = manager.get(AggregateDataExchange.class, "PnWccbwCJLQ").getTarget().getApi();
+    assertEquals(
+        "Renamed exchange", manager.get(AggregateDataExchange.class, "PnWccbwCJLQ").getName());
+    assertTrue(api.isBasicAuth(), "update removed the password");
   }
 
   @Test
