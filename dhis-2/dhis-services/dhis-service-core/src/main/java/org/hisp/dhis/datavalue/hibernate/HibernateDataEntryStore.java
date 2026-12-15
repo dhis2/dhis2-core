@@ -1122,13 +1122,14 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
         SELECT i.ou_uid, i.aoc_uid, array_agg(DISTINCT pe.iso)
         FROM input i
         JOIN dataset ds ON ds.uid = :ds
+        JOIN organisationunit ou_in ON ou_in.uid = i.ou_uid
         JOIN dataapproval da ON ds.workflowid = da.workflowid
         JOIN categoryoptioncombo aoc ON da.attributeoptioncomboid = aoc.categoryoptioncomboid
-         AND aoc.uid = i.aoc_uid
+          AND aoc.uid = i.aoc_uid
         JOIN organisationunit approved_ou ON da.organisationunitid = approved_ou.organisationunitid
-         AND approved_ou.uid = i.ou_uid
+          AND (approved_ou.uid = ou_in.uid OR approved_ou.uid = ANY(ou_in.patharray))
         JOIN period pe ON da.periodid = pe.periodid
-        GROUP BY i.aoc_uid, i.ou_uid""";
+        GROUP BY i.ou_uid, i.aoc_uid""";
 
     Map<UIDConnection, Set<String>> result = new HashMap<>();
     createNativeRawQuery(sql)
