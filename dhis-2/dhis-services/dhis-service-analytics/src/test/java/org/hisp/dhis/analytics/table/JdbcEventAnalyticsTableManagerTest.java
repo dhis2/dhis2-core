@@ -62,13 +62,20 @@ import static org.hisp.dhis.test.TestBase.createProgramStage;
 import static org.hisp.dhis.test.TestBase.createProgramTrackedEntityAttribute;
 import static org.hisp.dhis.test.TestBase.createTrackedEntityAttribute;
 import static org.hisp.dhis.test.TestBase.getDate;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.time.Year;
 import java.time.ZoneId;
@@ -125,6 +132,7 @@ import org.mockito.Mockito;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 
 /**
  * @author Luciano Fiandesio
@@ -158,8 +166,6 @@ class JdbcEventAnalyticsTableManagerTest {
   private JdbcEventAnalyticsTableManager subject;
 
   private Date today;
-
-  private static final String NO_STAGE = "1 = 0";
 
   private static final Date START_TIME = new DateTime(2019, 8, 1, 0, 0).toDate();
 
@@ -281,13 +287,7 @@ class JdbcEventAnalyticsTableManagerTest {
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
     whenConfigurationPeriodSettings();
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                program, NO_STAGE, true, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(program, List.of(2018, 2019));
 
     AnalyticsTableUpdateParams params =
         AnalyticsTableUpdateParams.newBuilder()
@@ -327,13 +327,7 @@ class JdbcEventAnalyticsTableManagerTest {
     when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                program, NO_STAGE, true, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(program, List.of(2018, 2019));
     when(configurationService.getConfiguration()).thenReturn(configuration);
     when(configuration.getDataOutputPeriodTypes())
         .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
@@ -372,13 +366,7 @@ class JdbcEventAnalyticsTableManagerTest {
     when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
     mockPeriodYears(List.of(2021, 2022, 2023, 2024, 2025));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                program, NO_STAGE, true, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of());
+    mockDataYears(program, List.of());
     whenConfigurationPeriodSettings();
 
     AnalyticsTableUpdateParams params =
@@ -464,13 +452,7 @@ class JdbcEventAnalyticsTableManagerTest {
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                program, "ev.programstageid in (0)", true, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(program, List.of(2018, 2019));
     whenConfigurationPeriodSettings();
 
     List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
@@ -573,13 +555,7 @@ class JdbcEventAnalyticsTableManagerTest {
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                program, "ev.programstageid in (0)", true, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(program, List.of(2018, 2019));
 
     List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
 
@@ -636,13 +612,7 @@ class JdbcEventAnalyticsTableManagerTest {
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                program, "ev.programstageid in (0)", true, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(program, List.of(2018, 2019));
 
     List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
 
@@ -683,13 +653,7 @@ class JdbcEventAnalyticsTableManagerTest {
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                programA, "ev.programstageid in (0)", true, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(programA, List.of(2018, 2019));
 
     List<AnalyticsTable> analyticsTables = subject.getAnalyticsTables(params);
     assertFalse(analyticsTables.isEmpty());
@@ -733,8 +697,6 @@ class JdbcEventAnalyticsTableManagerTest {
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
     AnalyticsTableUpdateParams params =
         AnalyticsTableUpdateParams.newBuilder()
             .lastYears(2)
@@ -742,11 +704,7 @@ class JdbcEventAnalyticsTableManagerTest {
             .today(today)
             .build();
 
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                programA, NO_STAGE, true, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(programA, List.of(2018, 2019));
 
     List<AnalyticsTable> analyticsTables = subject.getAnalyticsTables(params);
     assertFalse(analyticsTables.isEmpty());
@@ -793,8 +751,6 @@ class JdbcEventAnalyticsTableManagerTest {
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
     AnalyticsTableUpdateParams params =
         AnalyticsTableUpdateParams.newBuilder()
             .lastYears(2)
@@ -802,11 +758,7 @@ class JdbcEventAnalyticsTableManagerTest {
             .today(today)
             .build();
 
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                programA, NO_STAGE, true, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(programA, List.of(2018, 2019));
 
     List<AnalyticsTable> analyticsTables = subject.getAnalyticsTables(params);
     assertFalse(analyticsTables.isEmpty());
@@ -838,30 +790,9 @@ class JdbcEventAnalyticsTableManagerTest {
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-    int startYear = availableDataYears.get(0);
-    int latestYear = availableDataYears.get(availableDataYears.size() - 1);
-
     when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(programA));
     when(organisationUnitService.getFilledOrganisationUnitLevels()).thenReturn(ouLevels);
-    when(jdbcTemplate.queryForList(
-            "select temp.supportedyear from (select distinct extract(year from "
-                + DATE_CLAUSE
-                + ") as supportedyear "
-                + "from \"trackerevent\" ev inner join \"enrollment\" en on ev.enrollmentid = en.enrollmentid "
-                + "where ev.lastupdated <= '2019-08-01T00:00:00' and en.programid = 0 "
-                + "and ev.programstageid in (123456) and ("
-                + DATE_CLAUSE
-                + ") is not null "
-                + "and ("
-                + DATE_CLAUSE
-                + ") > '1000-01-01' and ev.\"deleted\" = false ) "
-                + "as temp where temp.supportedyear >= "
-                + startYear
-                + " and temp.supportedyear <= "
-                + latestYear,
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(programA, List.of(2018, 2019));
     whenConfigurationPeriodSettings();
 
     AnalyticsTableUpdateParams params =
@@ -909,15 +840,10 @@ class JdbcEventAnalyticsTableManagerTest {
     whenConfigurationPeriodSettings();
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
-
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
+    mockDataYears(programA, List.of(2018, 2019));
 
     AnalyticsTableUpdateParams params =
         AnalyticsTableUpdateParams.newBuilder().startTime(START_TIME).build();
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithoutRegistration(availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
 
     List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
 
@@ -958,13 +884,7 @@ class JdbcEventAnalyticsTableManagerTest {
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-
-    when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(
-                programA, "ev.programstageid in (123456)", false, availableDataYears),
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(programA, List.of(2018, 2019));
 
     AnalyticsTableUpdateParams params =
         AnalyticsTableUpdateParams.newBuilder().startTime(START_TIME).build();
@@ -1049,32 +969,7 @@ class JdbcEventAnalyticsTableManagerTest {
 
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
 
-    List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
-    int startYear = availableDataYears.get(0);
-    int latestYear = availableDataYears.get(availableDataYears.size() - 1);
-
-    when(jdbcTemplate.queryForList(
-            "select temp.supportedyear from (select distinct extract(year from "
-                + DATE_CLAUSE
-                + ") as supportedyear "
-                + "from \"trackerevent\" ev "
-                + "inner join \"enrollment\" en on ev.enrollmentid = en.enrollmentid "
-                + "where ev.lastupdated <= '2019-08-01T00:00:00' and en.programid = 0 "
-                + "and 1 = 0 "
-                + "and ("
-                + DATE_CLAUSE
-                + ") is not null "
-                + "and ("
-                + DATE_CLAUSE
-                + ") > '1000-01-01' and ev.\"deleted\" = false and ("
-                + DATE_CLAUSE
-                + ") >= '2018-01-01') "
-                + "as temp where temp.supportedyear >= "
-                + startYear
-                + " and temp.supportedyear <= "
-                + latestYear,
-            Integer.class))
-        .thenReturn(List.of(2018, 2019));
+    mockDataYears(programA, List.of(2018, 2019));
 
     AnalyticsTableUpdateParams params =
         AnalyticsTableUpdateParams.newBuilder()
@@ -1181,12 +1076,124 @@ class JdbcEventAnalyticsTableManagerTest {
   }
 
   @Test
+  @DisplayName("Data years come from one query for each event table, by program stage")
+  void dataYearsComeFromOneQueryForEachEventTable() {
+    ProgramStage stageA1 = createProgramStage('A', Set.of());
+    stageA1.setId(11);
+    ProgramStage stageA2 = createProgramStage('B', Set.of());
+    stageA2.setId(12);
+    Program programA = createProgram('A');
+    programA.setProgramStages(Set.of(stageA1, stageA2));
+    ProgramStage stageB = createProgramStage('C', Set.of());
+    stageB.setId(21);
+    Program programB = createProgram('B');
+    programB.setProgramStages(Set.of(stageB));
+    ProgramStage stageC = createProgramStage('D', Set.of());
+    stageC.setId(31);
+    Program programC = createProgram('C');
+    programC.setProgramType(WITHOUT_REGISTRATION);
+    programC.setProgramStages(Set.of(stageC));
+
+    when(idObjectManager.getAllNoAcl(Program.class))
+        .thenReturn(List.of(programA, programB, programC));
+    whenConfigurationPeriodSettings();
+    mockPeriodYears(List.of(2018, 2019, 2020));
+    doAnswer(
+            invocation -> {
+              RowCallbackHandler handler = invocation.getArgument(1);
+              String sql = invocation.getArgument(0);
+              List<long[]> rows =
+                  sql.contains("trackerevent")
+                      ? List.of(new long[] {11, 2018}, new long[] {12, 2019}, new long[] {21, 2020})
+                      : List.<long[]>of(new long[] {31, 2019});
+              for (long[] row : rows) {
+                ResultSet rs = mock(ResultSet.class);
+                when(rs.getLong("programstageid")).thenReturn(row[0]);
+                when(rs.getInt("supportedyear")).thenReturn((int) row[1]);
+                handler.processRow(rs);
+              }
+              return null;
+            })
+        .when(jdbcTemplate)
+        .query(anyString(), any(RowCallbackHandler.class));
+
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder().startTime(START_TIME).build();
+
+    List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
+
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate, times(2)).query(sql.capture(), any(RowCallbackHandler.class));
+    assertEquals(
+        "select temp.programstageid, temp.supportedyear from "
+            + "(select distinct ev.programstageid as programstageid, extract(year from "
+            + DATE_CLAUSE
+            + ") as supportedyear "
+            + "from \"trackerevent\" ev "
+            + "where ev.lastupdated <= '2019-08-01T00:00:00' "
+            + "and ev.programstageid in (11,12,21) and ("
+            + DATE_CLAUSE
+            + ") is not null and ("
+            + DATE_CLAUSE
+            + ") > '1000-01-01' and ev.\"deleted\" = false ) as temp "
+            + "where temp.supportedyear >= 2018 and temp.supportedyear <= 2020",
+        sql.getAllValues().get(0));
+    assertEquals(
+        "select temp.programstageid, temp.supportedyear from "
+            + "(select distinct ev.programstageid as programstageid, "
+            + "extract(year from ev.occurreddate) as supportedyear "
+            + "from \"singleevent\" ev "
+            + "where ev.lastupdated <= '2019-08-01T00:00:00' and ev.programstageid in (31) "
+            + "and (ev.occurreddate) is not null "
+            + "and (ev.occurreddate) > '1000-01-01' and ev.\"deleted\" = false ) as temp "
+            + "where temp.supportedyear >= 2018 and temp.supportedyear <= 2020",
+        sql.getAllValues().get(1));
+
+    assertEquals(List.of(2018, 2019), partitionYears(tables, programA));
+    assertEquals(List.of(2020), partitionYears(tables, programB));
+    assertEquals(List.of(2019), partitionYears(tables, programC));
+  }
+
+  @Test
+  @DisplayName("Tracker event data years filter the from date on the plain date columns too")
+  void trackerEventDataYearsFilterFromDateOnPlainColumns() {
+    Program programA = createProgram('A');
+
+    when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(programA));
+    whenConfigurationPeriodSettings();
+    mockPeriodYears(List.of(2018, 2019, now().getYear()));
+
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder()
+            .lastYears(2)
+            .startTime(START_TIME)
+            .today(today)
+            .build();
+
+    subject.getAnalyticsTables(params);
+
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate).query(sql.capture(), any(RowCallbackHandler.class));
+    assertThat(
+        sql.getValue(),
+        containsString(
+            "and ("
+                + DATE_CLAUSE
+                + ") >= '2018-01-01' and (ev.occurreddate >= '2018-01-01'"
+                + " or ev.scheduleddate >= '2018-01-01')"));
+  }
+
+  @Test
   @DisplayName("getRegularAnalyticsTables excludes programs listed in skipPrograms")
   void getRegularAnalyticsTablesExcludesSkippedPrograms() {
     Program prA = createProgram('A');
     Program prB = createProgram('B');
     Program prC = createProgram('C');
     Program prD = createProgram('D');
+    addStage(prA, 'A', 101);
+    addStage(prB, 'B', 102);
+    addStage(prC, 'C', 103);
+    addStage(prD, 'D', 104);
 
     Set<String> skipPrograms = new HashSet<>();
     skipPrograms.add(prC.getUid());
@@ -1203,8 +1210,6 @@ class JdbcEventAnalyticsTableManagerTest {
     when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(prA, prB, prC, prD));
     mockPeriodYears(List.of(2018, 2019, now().getYear()));
     whenConfigurationPeriodSettings();
-    when(jdbcTemplate.queryForList(Mockito.anyString(), Mockito.eq(Integer.class)))
-        .thenReturn(List.of(2018, 2019));
 
     List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
 
@@ -1213,6 +1218,16 @@ class JdbcEventAnalyticsTableManagerTest {
     List<String> programUids = tables.stream().map(t -> t.getProgram().getUid()).toList();
     assertThat(programUids, not(hasItem(prC.getUid())));
     assertThat(programUids, not(hasItem(prD.getUid())));
+
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate).query(sql.capture(), any(RowCallbackHandler.class));
+    assertThat(sql.getValue(), containsString("and ev.programstageid in (101,102) "));
+  }
+
+  private void addStage(Program program, char uniqueCharacter, long id) {
+    ProgramStage stage = createProgramStage(uniqueCharacter, Set.of());
+    stage.setId(id);
+    program.setProgramStages(Set.of(stage));
   }
 
   private String toSelectExpression(String template, String uid) {
@@ -1223,73 +1238,39 @@ class JdbcEventAnalyticsTableManagerTest {
     program.setCategoryCombo(categoryCombo);
   }
 
-  private String getYearQueryForCurrentYearProgramWithoutRegistration(
-      List<Integer> availableDataYears) {
-    int startYear = availableDataYears.get(0);
-    int latestYear = availableDataYears.get(availableDataYears.size() - 1);
-    String dataClause = "ev.occurreddate";
-
-    String sql =
-        "select temp.supportedyear from (select distinct "
-            + "extract(year from "
-            + dataClause
-            + ") as supportedyear "
-            + "from \"singleevent\" ev "
-            + "inner join \"programstage\" ps on ev.programstageid=ps.programstageid "
-            + "where ev.lastupdated <= '2019-08-01T00:00:00' "
-            + "and ("
-            + dataClause
-            + ") is not null and ("
-            + dataClause
-            + ") > '1000-01-01' "
-            + "and ev.programstageid = 123456 "
-            + "and ev.\"deleted\" = false "
-            + ") as temp where temp.supportedyear >= "
-            + startYear
-            + " and temp.supportedyear <= "
-            + latestYear;
-
-    return sql;
+  /** Makes the data years queries return the given years for each stage of the given program. */
+  private void mockDataYears(Program program, List<Integer> years) {
+    mockDataYears(Map.of(program, years));
   }
 
-  private String getYearQueryForCurrentYearProgramWithRegistration(
-      Program program,
-      String programStageFilter,
-      boolean withExecutionDate,
-      List<Integer> availableDataYears) {
-    int startYear = availableDataYears.get(0);
-    int latestYear = availableDataYears.get(availableDataYears.size() - 1);
+  /** Makes the data years queries return the given years for each stage of each given program. */
+  private void mockDataYears(Map<Program, List<Integer>> yearsByProgram) {
+    doAnswer(
+            invocation -> {
+              RowCallbackHandler handler = invocation.getArgument(1);
+              for (Map.Entry<Program, List<Integer>> entry : yearsByProgram.entrySet()) {
+                for (ProgramStage stage : entry.getKey().getProgramStages()) {
+                  for (Integer year : entry.getValue()) {
+                    ResultSet rs = mock(ResultSet.class);
+                    when(rs.getLong("programstageid")).thenReturn(stage.getId());
+                    when(rs.getInt("supportedyear")).thenReturn(year);
+                    handler.processRow(rs);
+                  }
+                }
+              }
+              return null;
+            })
+        .when(jdbcTemplate)
+        .query(anyString(), any(RowCallbackHandler.class));
+  }
 
-    String sql =
-        "select temp.supportedyear from (select distinct "
-            + "extract(year from "
-            + DATE_CLAUSE
-            + ") as supportedyear "
-            + "from \"trackerevent\" ev "
-            + "inner join \"enrollment\" en on ev.enrollmentid = en.enrollmentid "
-            + "where ev.lastupdated <= '2019-08-01T00:00:00'"
-            + " and en.programid = "
-            + program.getId()
-            + " and "
-            + programStageFilter
-            + " and ("
-            + DATE_CLAUSE
-            + ") is not null and ("
-            + DATE_CLAUSE
-            + ") > '1000-01-01'"
-            + " and ev.\"deleted\" = false ";
-
-    if (withExecutionDate) {
-      sql += "and (" + DATE_CLAUSE + ") >= '2018-01-01'";
-    }
-
-    sql +=
-        ") as temp where temp.supportedyear >= "
-            + startYear
-            + " and temp.supportedyear <= "
-            + latestYear;
-
-    return sql;
+  private List<Integer> partitionYears(List<AnalyticsTable> tables, Program program) {
+    return tables.stream()
+        .filter(t -> t.getProgram().equals(program))
+        .flatMap(t -> t.getTablePartitions().stream())
+        .map(AnalyticsTablePartition::getYear)
+        .sorted()
+        .toList();
   }
 
   private void mockPeriodYears(List<Integer> years) {
