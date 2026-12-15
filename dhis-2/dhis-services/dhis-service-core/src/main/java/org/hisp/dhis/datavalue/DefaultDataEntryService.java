@@ -34,7 +34,6 @@ import static java.util.Comparator.comparingInt;
 import static java.util.Comparator.comparingLong;
 import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.groupingBy;
-import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
 import static org.hisp.dhis.common.IdCoder.ObjectType.COC;
@@ -1192,8 +1191,9 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     @Override
     public Map<UIDConnection, ? extends Collection<Period>>
         periodsForOrgUnitAttributeOptionComboPairs(Set<String> aocScope) {
-      return orgUnitAttributeOptionComboPairs(aocScope)
-          .collect(toMap(Function.identity(), e -> scope.periods()));
+      Map<UIDConnection, List<Period>> res = new HashMap<>();
+      orgUnitAttributeOptionComboPairs(aocScope).forEach(e -> res.put(e, scope.periods()));
+      return res;
     }
 
     @Override
