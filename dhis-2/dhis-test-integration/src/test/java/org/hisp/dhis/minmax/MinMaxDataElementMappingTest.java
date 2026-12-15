@@ -157,13 +157,13 @@ class MinMaxDataElementMappingTest extends PostgresIntegrationTestBase {
   @DisplayName("all six mapped properties are not-null")
   void testAllPropertiesAreNotNull() {
     EntityPersister persister = persister();
+    String[] names = persister.getPropertyNames();
     boolean[] nullable = persister.getPropertyNullability();
 
     assertEquals(
-        Set.of("dataElement", "source", "optionCombo", "min", "max", "generated"),
-        Set.of(persister.getPropertyNames()));
-    for (String property : persister.getPropertyNames()) {
-      assertFalse(nullable[propertyIndex(persister, property)], property);
+        Set.of("dataElement", "source", "optionCombo", "min", "max", "generated"), Set.of(names));
+    for (int i = 0; i < names.length; i++) {
+      assertFalse(nullable[i], names[i]);
     }
   }
 
@@ -252,9 +252,5 @@ class MinMaxDataElementMappingTest extends PostgresIntegrationTestBase {
         .unwrap(SessionFactoryImplementor.class)
         .getMetamodel()
         .entityPersister(MinMaxDataElement.class);
-  }
-
-  private static int propertyIndex(EntityPersister persister, String property) {
-    return persister.getEntityMetamodel().getPropertyIndex(property);
   }
 }

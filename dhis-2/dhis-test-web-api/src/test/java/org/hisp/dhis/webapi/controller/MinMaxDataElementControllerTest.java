@@ -41,7 +41,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonList;
 import org.hisp.dhis.test.webapi.json.domain.JsonMinMaxDataElement;
 import org.hisp.dhis.test.webapi.json.domain.JsonProperty;
@@ -58,39 +57,12 @@ class MinMaxDataElementControllerTest extends AbstractDataValueControllerTest {
 
   @Test
   void testPostJsonObject() {
-    String ou = orgUnitId;
-    String de = dataElementId;
-    String coc = categoryOptionComboId;
-    @Language("json")
-    String json =
-        """
-        {
-        "source":{"id":"%s"},
-        "dataElement":{"id":"%s"},
-        "optionCombo":{"id":"%s"},
-        "min":1,
-        "max":42
-        }
-        """;
-    assertStatus(CREATED, POST("/minMaxDataElements/", json.formatted(ou, de, coc)));
+    postValue(1, 42, false);
   }
 
   @Test
   void testDeleteObject() {
-    String ou = orgUnitId;
-    String de = dataElementId;
-    String coc = categoryOptionComboId;
-    @Language("json")
-    String value =
-        """
-        {
-            "source":{"id":"%s"},
-            "dataElement":{"id":"%s"},
-            "optionCombo":{"id":"%s"},
-            "min":1,
-            "max":42
-        }""";
-    assertStatus(HttpStatus.CREATED, POST("/minMaxDataElements/", value.formatted(ou, de, coc)));
+    postValue(1, 42, false);
 
     @Language("json")
     String key =
@@ -100,7 +72,11 @@ class MinMaxDataElementControllerTest extends AbstractDataValueControllerTest {
             "dataElement":{"id":"%s"},
             "optionCombo":{"id":"%s"}
         }""";
-    assertStatus(NO_CONTENT, DELETE("/minMaxDataElements/", key.formatted(ou, de, coc)));
+    assertStatus(
+        NO_CONTENT,
+        DELETE(
+            "/minMaxDataElements/",
+            key.formatted(orgUnitId, dataElementId, categoryOptionComboId)));
   }
 
   @Test
