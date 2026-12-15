@@ -237,6 +237,9 @@ class ProgramTrackedEntityAttributeControllerTest extends PostgresControllerInte
     assertTrue((Boolean) rowB.get("allowfuturedate"));
     assertTrue((Boolean) rowB.get("searchable"));
     assertEquals("{\"DESKTOP\": {\"type\": \"SLIDER\"}}", rowB.get("rendertype"));
+    assertEquals(Boolean.FALSE, rowB.get("mandatory"));
+    assertEquals(2, rowB.get("sort_order"));
+    assertEquals(1, row("pteaElemAA1").get("sort_order"));
     assertEquals(List.of("pteaElemAA1", "pteaElemBB1"), attributeRowUids());
   }
 
