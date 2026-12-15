@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.sqlview;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -40,6 +41,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.hisp.dhis.common.Locale;
+import org.hisp.dhis.translation.Translation;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -112,6 +115,18 @@ class SqlViewTest {
     subclass.setName("View");
 
     assertNotEquals(sqlView, subclass);
+  }
+
+  @Test
+  void testTranslationsAreNotKept() {
+    SqlView sqlView = sqlView("SqlViewUi01", "CODE", "Name");
+
+    sqlView.setTranslations(Set.of(new Translation(Locale.of("fr"), "NAME", "x")));
+    sqlView.getTranslations().add(new Translation(Locale.of("fr"), "NAME", "y"));
+
+    assertTrue(sqlView.getTranslations().isEmpty());
+    // callers clear the returned set, so it must be mutable
+    assertDoesNotThrow(() -> sqlView.getTranslations().clear());
   }
 
   private static SqlView sqlView(String uid, String code, String name) {

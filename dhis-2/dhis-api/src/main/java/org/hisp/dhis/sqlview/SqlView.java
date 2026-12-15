@@ -181,12 +181,6 @@ public class SqlView extends BaseMetadataObject implements IdentifiableObject, C
    */
   @Transient private transient String updateJobId;
 
-  /**
-   * Not persisted, there is no translations column. Kept in memory so that the translations check
-   * still rejects translations on this non-translatable type (E1107) instead of dropping them.
-   */
-  @Transient private transient Set<Translation> translations = new HashSet<>();
-
   // -------------------------------------------------------------------------
   // Constructors
   // -------------------------------------------------------------------------
@@ -445,23 +439,26 @@ public class SqlView extends BaseMetadataObject implements IdentifiableObject, C
     this.attributeValues = getAttributeValues().removed(attributeId);
   }
 
+  /**
+   * SqlView does not support translations: there is no translations column, so the returned set is
+   * always empty. It is a new mutable set as callers clear it.
+   */
   @Override
+  @Deprecated(since = "2.44")
   @Gist(included = Include.FALSE)
   @Sortable(value = false)
   @JsonProperty
   @JacksonXmlElementWrapper(localName = "translations", namespace = DxfNamespaces.DXF_2_0)
   @JacksonXmlProperty(localName = "translation", namespace = DxfNamespaces.DXF_2_0)
   public Set<Translation> getTranslations() {
-    if (translations == null) {
-      translations = new HashSet<>();
-    }
-
-    return translations;
+    return new HashSet<>();
   }
 
+  /** SqlView does not support translations. */
   @Override
+  @Deprecated(since = "2.44")
   public void setTranslations(Set<Translation> translations) {
-    this.translations = translations;
+    // Not supported
   }
 
   @Override

@@ -32,7 +32,6 @@ package org.hisp.dhis.webapi.controller;
 import static org.hisp.dhis.http.HttpAssertions.assertStatus;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -41,13 +40,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManagerFactory;
 import java.util.Set;
 import java.util.TreeSet;
-import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonArray;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
-import org.hisp.dhis.test.webapi.json.domain.JsonErrorReport;
-import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
@@ -129,17 +125,16 @@ class SqlViewMetadataControllerTest extends PostgresControllerIntegrationTestBas
   }
 
   @Test
-  void testImportWithTranslationsIsRejectedAsNotTranslatable() {
-    JsonErrorReport error =
-        POST(
-                "/metadata",
-                ("{'sqlViews':[{'id':'%s','name':'View A','sqlQuery':'select 1',"
-                        + "'translations':[{'locale':'fr','property':'NAME','value':'Vue'}]}]}")
-                    .formatted(VIEW_UID))
-            .content(HttpStatus.CONFLICT)
-            .as(JsonWebMessage.class)
-            .findErrorReport(ErrorCode.E1107);
-    assertNotNull(error);
+  void testImportWithTranslationsDropsTranslations() {
+    importMetadata(
+        ("{'sqlViews':[{'id':'%s','name':'View A','sqlQuery':'select 1',"
+                + "'translations':[{'locale':'fr','property':'NAME','value':'Vue'}]}]}")
+            .formatted(VIEW_UID));
+
+    JsonObject sqlView = getSqlView();
+    assertEquals("View A", sqlView.getString("name").string());
+    assertEquals("View A", sqlView.getString("displayName").string());
+    assertTrue(sqlView.getArray("translations").isEmpty());
   }
 
   @Test
