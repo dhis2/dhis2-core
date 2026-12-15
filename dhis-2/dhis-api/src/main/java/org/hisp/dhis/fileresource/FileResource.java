@@ -93,9 +93,9 @@ import org.springframework.util.MimeTypeUtils;
  *
  * <p>FileResource is not metadata, so it implements {@link IdentifiableObject} directly instead of
  * extending {@code BaseMetadataObject} (which would make it a {@code MetadataObject}). The
- * fileresource table has no sharing, translations or attributevalues column: sharing and
- * translations are kept in memory only, as before (the store sets sharing on save and the upload
- * endpoint returns it), and attribute values are no-op stubs at the end of the class.
+ * fileresource table has no sharing, translations or attributevalues column: sharing is kept in
+ * memory only, as before (the store sets sharing on save and the upload endpoint returns it), and
+ * translations and attribute values are no-op stubs at the end of the class.
  *
  * @author Halvdan Hoem Grelland
  */
@@ -199,9 +199,6 @@ public class FileResource implements IdentifiableObject {
 
   /** Sharing of this file resource. Not persisted, set by the store on save. */
   @Transient private Sharing sharing = new Sharing();
-
-  /** Translations of this file resource. Not persisted. */
-  @Transient private Set<Translation> translations = new HashSet<>();
 
   /** Link to this object in the API, set when it is rendered by the web layer. */
   @Transient private transient String href;
@@ -533,30 +530,6 @@ public class FileResource implements IdentifiableObject {
     this.sharing = sharing;
   }
 
-  /**
-   * Translations are held in memory only (there is no column). The field stays live so that a
-   * request carrying translations is rejected by the non-translatable schema checks instead of
-   * silently dropping them.
-   */
-  @Override
-  @Gist(included = Include.FALSE)
-  @Sortable(value = false)
-  @JsonProperty
-  @JacksonXmlElementWrapper(localName = "translations", namespace = DxfNamespaces.DXF_2_0)
-  @JacksonXmlProperty(localName = "translation", namespace = DxfNamespaces.DXF_2_0)
-  public Set<Translation> getTranslations() {
-    if (translations == null) {
-      translations = new HashSet<>();
-    }
-
-    return translations;
-  }
-
-  @Override
-  public void setTranslations(Set<Translation> translations) {
-    this.translations = translations;
-  }
-
   @Override
   @Sortable(value = false)
   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
@@ -661,6 +634,28 @@ public class FileResource implements IdentifiableObject {
   // -------------------------------------------------------------------------
   // Unsupported IdentifiableObject methods
   // -------------------------------------------------------------------------
+
+  /**
+   * FileResource does not support translations: there is no translations column, so the returned
+   * set is always empty. It is a new mutable set as callers clear it.
+   */
+  @Override
+  @Deprecated(since = "2.44")
+  @Gist(included = Include.FALSE)
+  @Sortable(value = false)
+  @JsonProperty
+  @JacksonXmlElementWrapper(localName = "translations", namespace = DxfNamespaces.DXF_2_0)
+  @JacksonXmlProperty(localName = "translation", namespace = DxfNamespaces.DXF_2_0)
+  public Set<Translation> getTranslations() {
+    return new HashSet<>();
+  }
+
+  /** FileResource does not support translations. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void setTranslations(Set<Translation> translations) {
+    // Not supported
+  }
 
   /** FileResource does not support attribute values. */
   @Override

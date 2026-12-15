@@ -29,12 +29,17 @@
  */
 package org.hisp.dhis.fileresource;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Set;
 import org.hisp.dhis.common.IdScheme;
+import org.hisp.dhis.common.Locale;
+import org.hisp.dhis.translation.Translation;
 import org.hisp.dhis.user.User;
 import org.junit.jupiter.api.Test;
 
@@ -129,6 +134,18 @@ class FileResourceTest {
     User user = new User();
     user.setUid(uid);
     return user;
+  }
+
+  @Test
+  void translationsAreNotKept() {
+    FileResource fileResource = fileResource();
+
+    fileResource.setTranslations(Set.of(new Translation(Locale.of("fr"), "NAME", "x")));
+    fileResource.getTranslations().add(new Translation(Locale.of("fr"), "NAME", "y"));
+
+    assertTrue(fileResource.getTranslations().isEmpty());
+    // callers clear the returned set, so it must be mutable
+    assertDoesNotThrow(() -> fileResource.getTranslations().clear());
   }
 
   private static FileResource fileResource() {
