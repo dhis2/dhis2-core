@@ -44,10 +44,8 @@ import jakarta.persistence.EntityManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -367,13 +365,11 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   public UIDConnection getOrgUnitsNotInAocHierarchy(Stream<UIDConnection> ouAocPairs) {
     List<String> ouFlat = new ArrayList<>();
     List<String> aocFlat = new ArrayList<>();
-    ouAocPairs
-        .distinct()
-        .forEach(
-            pair -> {
-              ouFlat.add(pair.from().getValue());
-              aocFlat.add(pair.to().getValue());
-            });
+    ouAocPairs.forEach(
+        pair -> {
+          ouFlat.add(pair.from().getValue());
+          aocFlat.add(pair.to().getValue());
+        });
 
     String sql =
         """
@@ -437,14 +433,12 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
     // input we test with
     List<String> deFlat = new ArrayList<>();
     List<String> cocFlat = new ArrayList<>();
-    deCocPairs
-        .distinct()
-        .forEach(
-            pair -> {
-              deFlat.add(pair.from().getValue());
-              UID coc = pair.to();
-              cocFlat.add(coc.getValue());
-            });
+    deCocPairs.forEach(
+        pair -> {
+          deFlat.add(pair.from().getValue());
+          UID coc = pair.to();
+          cocFlat.add(coc.getValue());
+        });
 
     String sql =
         """
@@ -1105,18 +1099,16 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
   }
 
   @Override
-  public Map<String, Map<String, Set<String>>> getApprovedIsoPeriodsByAocAndOrgUnit(
+  public Map<UIDConnection, Set<String>> getApprovedIsoPeriodsByOrgUnitAocPairs(
       UID dataSet, Stream<UIDConnection> ouAocPairs) {
 
     List<String> ouFlat = new ArrayList<>();
     List<String> aocFlat = new ArrayList<>();
-    ouAocPairs
-        .distinct()
-        .forEach(
-            pair -> {
-              ouFlat.add(pair.from().getValue());
-              aocFlat.add(pair.to().getValue());
-            });
+    ouAocPairs.forEach(
+        pair -> {
+          ouFlat.add(pair.from().getValue());
+          aocFlat.add(pair.to().getValue());
+        });
 
     String sql =
         """
@@ -1127,19 +1119,18 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
              CAST(:ou_flat  AS varchar(11)[])
          )
         )
-        SELECT i.aoc_uid, i.ou_uid, array_agg(DISTINCT pe.iso)
+        SELECT i.ou_uid, i.aoc_uid, array_agg(DISTINCT pe.iso)
         FROM input i
         JOIN dataset ds ON ds.uid = :ds
-        JOIN organisationunit ou_in ON ou_in.uid = i.ou_uid
         JOIN dataapproval da ON ds.workflowid = da.workflowid
         JOIN categoryoptioncombo aoc ON da.attributeoptioncomboid = aoc.categoryoptioncomboid
          AND aoc.uid = i.aoc_uid
         JOIN organisationunit approved_ou ON da.organisationunitid = approved_ou.organisationunitid
-         AND (approved_ou.uid = ou_in.uid OR approved_ou.uid = ANY(ou_in.patharray))
+         AND approved_ou.uid = i.ou_uid
         JOIN period pe ON da.periodid = pe.periodid
         GROUP BY i.aoc_uid, i.ou_uid""";
 
-    Map<String, Map<String, Set<String>>> result = new HashMap<>();
+    Map<UIDConnection, Set<String>> result = new HashMap<>();
     createNativeRawQuery(sql)
         .setParameter("ds", dataSet.getValue())
         .setParameter("aoc_flat", aocFlat.toArray(String[]::new))
@@ -1147,10 +1138,9 @@ public class HibernateDataEntryStore extends HibernateGenericStore<DataValue>
         .stream()
         .forEach(
             row ->
-                result
-                    .computeIfAbsent((String) row[0], k -> new HashMap<>())
-                    .computeIfAbsent((String) row[1], k -> new HashSet<>())
-                    .addAll(Arrays.asList((String[]) row[2])));
+                result.put(
+                    new UIDConnection(UID.of((String) row[0]), UID.of((String) row[1])),
+                    Set.of((String[]) row[2])));
     return result;
   }
 
