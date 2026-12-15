@@ -139,8 +139,8 @@ public interface DataEntryStore {
    *
    * @param dataElement DE key
    * @param orgUnit OU key
-   * @param categoryOptionCombo COC key (null => default)
-   * @param attributeOptionCombo AOC key (null => default)
+   * @param categoryOptionCombo COC key
+   * @param attributeOptionCombo AOC key
    * @param period ISO period value
    * @return the current value for the given key or null if no such value exists
    */
@@ -148,8 +148,8 @@ public interface DataEntryStore {
   DataEntryValue getPartialDataValue(
       @Nonnull UID dataElement,
       @Nonnull UID orgUnit,
-      @CheckForNull UID categoryOptionCombo,
-      @CheckForNull UID attributeOptionCombo,
+      @Nonnull UID categoryOptionCombo,
+      @Nonnull UID attributeOptionCombo,
       @Nonnull Period period);
 
   /**
@@ -222,7 +222,7 @@ public interface DataEntryStore {
    * <p>This sharing checked is those of all CO connected to the AOC/COC. The AOC/COC is only usable
    * if all connected CO allow writing.
    *
-   * @param optionCombos AOC or COC UIDs to include in the check
+   * @param optionCombos AOC or COC UIDs to include in the check (must not contain nulls)
    * @return the provided IDs that the current user does not have data write access to. Meaning in a
    *     successful check the result is empty.
    */
@@ -329,6 +329,12 @@ public interface DataEntryStore {
    * @return for each DE using comment options all the valid comment options (codes)
    */
   Map<String, Set<String>> getCommentOptionsByDataElements(Stream<UID> dataElements);
+
+  /**
+   * @return ID of the default AOC/COC
+   */
+  @Nonnull
+  UID getDefaultCategoryOptionComboUid();
 
   /**
    * @param dataSet the DS to look up
