@@ -35,6 +35,7 @@ import static org.hisp.dhis.common.IdScheme.ID;
 import static org.hisp.dhis.common.IdScheme.NAME;
 import static org.hisp.dhis.common.IdScheme.UID;
 
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -73,9 +74,10 @@ public class SchemeIdHandler {
 
     if (!params.isSkipMeta()) {
       Settings settings = schemeSettings(params);
-      applyReturnedOrgUnitScheme(grid, params, settings);
+      Map<Integer, List<Object>> returnedOrgUnits = returnedOrgUnitColumns(params, grid, settings);
       schemeIdResponseMapper.applyCustomIdScheme(
           new SchemeInfo(settings, schemeData(params)), grid);
+      applyReturnedOrgUnitScheme(grid, returnedOrgUnits, params, settings);
     }
   }
 
@@ -108,27 +110,50 @@ public class SchemeIdHandler {
   }
 
   /**
+   * The registration and stage org unit columns, with their values before any scheme conversion.
+   * Empty when the scheme does not change the org unit output.
+   */
+  private static Map<Integer, List<Object>> returnedOrgUnitColumns(
+      EventQueryParams params, Grid grid, Settings settings) {
+    Map<Integer, List<Object>> columns = new LinkedHashMap<>();
+    if (orgUnitSchemeChangesOutput(settings)) {
+      returnedOrgUnitColumnIndexes(params, grid)
+          .forEach(index -> columns.put(index, grid.getColumn(index)));
+    }
+    return columns;
+  }
+
+  /**
    * Maps the org units returned in the registration and stage org unit columns. These org units are
    * query results, not request items, so the mapping changes only these columns. A global mapping
    * would also change other org unit columns, but only for the units that the page happens to
-   * return.
+   * return. Each cell is written from its value before the global mapping, so it is converted only
+   * once: a converted name must not match an option code of the global mapping.
    */
-  private void applyReturnedOrgUnitScheme(Grid grid, EventQueryParams params, Settings settings) {
-    List<Integer> columns = returnedOrgUnitColumnIndexes(params, grid);
-    if (columns.isEmpty() || !orgUnitSchemeChangesOutput(settings)) {
+  private void applyReturnedOrgUnitScheme(
+      Grid grid, Map<Integer, List<Object>> columns, EventQueryParams params, Settings settings) {
+    if (columns.isEmpty()) {
       return;
     }
 
     List<DimensionalItemObject> orgUnits =
-        List.copyOf(resolveReturnedOrgUnits(grid, columns, knownOrgUnits(params)));
+        List.copyOf(resolveReturnedOrgUnits(columns.values(), knownOrgUnits(params)));
     Data data =
         Data.builder()
             .dimensionalItemObjects(new LinkedHashSet<>(orgUnits))
             .organizationUnits(orgUnits)
             .build();
-    Map<String, String> map =
+    Map<String, String> outputIdByUid =
         schemeIdResponseMapper.getSchemeIdResponseMap(new SchemeInfo(settings, data));
-    columns.forEach(index -> grid.substituteMetaData(index, index, map));
+    columns.forEach(
+        (index, values) -> {
+          for (int row = 0; row < values.size(); row++) {
+            Object value = values.get(row);
+            if (value != null) {
+              grid.getRows().get(row).set(index, firstNonNull(outputIdByUid.get(value), value));
+            }
+          }
+        });
   }
 
   /** Org units of the request: the ordinary org unit items and the registration org unit items. */
@@ -189,12 +214,12 @@ public class SchemeIdHandler {
    * already known from the request are reused, the rest are fetched in one batch.
    */
   private Set<OrganisationUnit> resolveReturnedOrgUnits(
-      Grid grid, List<Integer> columns, Map<String, OrganisationUnit> known) {
+      Collection<List<Object>> columns, Map<String, OrganisationUnit> known) {
     Set<OrganisationUnit> resolved = new LinkedHashSet<>();
     Set<String> missing = new LinkedHashSet<>();
-    for (List<Object> row : grid.getRows()) {
-      for (int column : columns) {
-        if (row.get(column) instanceof String uid) {
+    for (List<Object> column : columns) {
+      for (Object value : column) {
+        if (value instanceof String uid) {
           OrganisationUnit ou = known.get(uid);
           if (ou != null) {
             resolved.add(ou);

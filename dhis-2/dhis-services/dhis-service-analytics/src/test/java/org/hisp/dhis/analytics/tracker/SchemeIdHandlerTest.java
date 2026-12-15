@@ -56,6 +56,8 @@ import org.hisp.dhis.common.GridHeader;
 import org.hisp.dhis.common.IdScheme;
 import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.i18n.I18nManager;
+import org.hisp.dhis.option.Option;
+import org.hisp.dhis.option.OptionSet;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.program.ProgramStage;
@@ -292,11 +294,7 @@ class SchemeIdHandlerTest {
     Set<String> uids = Set.of(stageFacility.getUid(), registrationFacility.getUid());
     when(organisationUnitService.getOrganisationUnitsByUid(uids))
         .thenReturn(List.of(stageFacility, registrationFacility));
-    Grid grid =
-        new ListGrid()
-            .addHeader(stageOuHeader(stageOu))
-            .addHeader(
-                new GridHeader("registrationou", "Registration org unit", TEXT, false, true));
+    Grid grid = new ListGrid().addHeader(stageOuHeader(stageOu)).addHeader(registrationOuHeader());
     grid.addRow().addValue(stageFacility.getUid()).addValue(registrationFacility.getUid());
 
     handler.applyScheme(grid, params);
@@ -365,15 +363,43 @@ class SchemeIdHandlerTest {
             .build();
     when(organisationUnitService.getOrganisationUnitsByUid(Set.of(facility.getUid())))
         .thenReturn(List.of(facility));
-    Grid grid =
-        new ListGrid()
-            .addHeader(new GridHeader("registrationou", "Registration org unit", TEXT, false, true))
-            .addHeader(enrollmentOuHeader());
+    Grid grid = new ListGrid().addHeader(registrationOuHeader()).addHeader(enrollmentOuHeader());
     grid.addRow().addValue(facility.getUid()).addValue(facility.getUid());
 
     handler.applyScheme(grid, params);
 
     assertEquals(List.of(List.of("Bo", facility.getUid())), grid.getRows());
+  }
+
+  @Test
+  void convertsReturnedOrgUnitsOnceWhenTheNameMatchesAnOptionCode() {
+    OrganisationUnit facility = registrationOu();
+    QueryItem stageOu = stageOuItem();
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addItem(stageOu)
+            .addItemFilter(optionItemWithCode(facility.getName()))
+            .withRegistrationOuDimension(List.of())
+            .withOutputIdScheme(NAME)
+            .build();
+    when(organisationUnitService.getOrganisationUnitsByUid(Set.of(facility.getUid())))
+        .thenReturn(List.of(facility));
+    Grid grid = new ListGrid().addHeader(stageOuHeader(stageOu)).addHeader(registrationOuHeader());
+    grid.addRow().addValue(facility.getUid()).addValue(facility.getUid());
+
+    handler.applyScheme(grid, params);
+
+    assertEquals(List.of(List.of("Bo", "Bo")), grid.getRows());
+  }
+
+  private QueryItem optionItemWithCode(String code) {
+    OptionSet optionSet =
+        new OptionSet("Districts", TEXT, List.of(new Option("Bo district", code)));
+    return new QueryItem(new BaseDimensionalItemObject("districtDe1"), null, TEXT, null, optionSet);
+  }
+
+  private GridHeader registrationOuHeader() {
+    return new GridHeader("registrationou", "Registration org unit", TEXT, false, true);
   }
 
   private GridHeader enrollmentOuHeader() {
@@ -414,10 +440,7 @@ class SchemeIdHandlerTest {
   }
 
   private Grid registrationGrid(String... uids) {
-    Grid grid =
-        new ListGrid()
-            .addHeader(
-                new GridHeader("registrationou", "Registration org unit", TEXT, false, true));
+    Grid grid = new ListGrid().addHeader(registrationOuHeader());
     for (String uid : uids) grid.addRow().addValue(uid);
     return grid;
   }
