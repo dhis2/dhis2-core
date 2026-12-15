@@ -29,12 +29,14 @@
  */
 package org.hisp.dhis.sms.incoming;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
 import org.hisp.dhis.common.Locale;
@@ -106,13 +108,15 @@ class IncomingSmsTest {
   }
 
   @Test
-  void testTranslationsAreKeptInMemory() {
+  void testTranslationsAreNotKept() {
     IncomingSms sms = sms("inSmsUidA01", "Text");
-    Set<Translation> translations = Set.of(new Translation(Locale.of("fr"), "NAME", "x"));
 
-    sms.setTranslations(translations);
+    sms.setTranslations(Set.of(new Translation(Locale.of("fr"), "NAME", "x")));
+    sms.getTranslations().add(new Translation(Locale.of("fr"), "NAME", "y"));
 
-    assertEquals(translations, sms.getTranslations());
+    assertTrue(sms.getTranslations().isEmpty());
+    // callers clear the returned set, so it must be mutable
+    assertDoesNotThrow(() -> sms.getTranslations().clear());
   }
 
   private static IncomingSms sms(String uid, String text) {

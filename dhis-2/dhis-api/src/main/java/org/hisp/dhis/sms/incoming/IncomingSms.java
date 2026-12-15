@@ -161,12 +161,6 @@ public class IncomingSms implements IdentifiableObject {
   /** Access information for this object. Applies to current user. */
   @Transient private transient Access access;
 
-  /**
-   * Not persisted, there is no translations column. Kept in memory so that a translations check
-   * still sees translations set on this non-translatable type instead of dropping them.
-   */
-  @Transient private transient Set<Translation> translations = new HashSet<>();
-
   public IncomingSms() {
     setAutoFields();
   }
@@ -453,24 +447,6 @@ public class IncomingSms implements IdentifiableObject {
   }
 
   @Override
-  @Gist(included = Include.FALSE)
-  @Sortable(value = false)
-  @JsonProperty
-  @JacksonXmlElementWrapper(localName = "translations", namespace = DxfNamespaces.DXF_2_0)
-  @JacksonXmlProperty(localName = "translation", namespace = DxfNamespaces.DXF_2_0)
-  public Set<Translation> getTranslations() {
-    if (translations == null) {
-      translations = new HashSet<>();
-    }
-    return translations;
-  }
-
-  @Override
-  public void setTranslations(Set<Translation> translations) {
-    this.translations = translations;
-  }
-
-  @Override
   public String getPropertyValue(IdScheme idScheme) {
     if (idScheme.isNull() || idScheme.is(IdentifiableProperty.UID)) {
       return uid;
@@ -581,6 +557,28 @@ public class IncomingSms implements IdentifiableObject {
   @Override
   @Deprecated(since = "2.44")
   public void setSharing(Sharing sharing) {
+    // Not supported
+  }
+
+  /**
+   * IncomingSms does not support translations: there is no translations column, so the returned set
+   * is always empty. It is a new mutable set as callers clear it.
+   */
+  @Override
+  @Deprecated(since = "2.44")
+  @Gist(included = Include.FALSE)
+  @Sortable(value = false)
+  @JsonProperty
+  @JacksonXmlElementWrapper(localName = "translations", namespace = DxfNamespaces.DXF_2_0)
+  @JacksonXmlProperty(localName = "translation", namespace = DxfNamespaces.DXF_2_0)
+  public Set<Translation> getTranslations() {
+    return new HashSet<>();
+  }
+
+  /** IncomingSms does not support translations. */
+  @Override
+  @Deprecated(since = "2.44")
+  public void setTranslations(Set<Translation> translations) {
     // Not supported
   }
 
