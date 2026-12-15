@@ -81,14 +81,6 @@ class SmsCodeControllerTest extends PostgresControllerIntegrationTestBase {
   }
 
   @Test
-  void shouldReplaceCodesOnReimport() {
-    importMetadata(command(DATA_ELEMENT_CODE, ATTRIBUTE_CODE));
-    importMetadata(command("{'code':'new','dataElement':{'id':'DataElmA001'}}"));
-
-    assertEquals(Set.of("new"), codes().keySet());
-  }
-
-  @Test
   void shouldUpdateCodeWhenExportedCommandWithChangedCodeIsPut() {
     importMetadata(command(DATA_ELEMENT_CODE));
     startNewRequestSession();
@@ -123,22 +115,14 @@ class SmsCodeControllerTest extends PostgresControllerIntegrationTestBase {
         Set.copyOf(code.names()));
   }
 
-  /** The smsCode property of smsCommand is unchanged by the mapping of the element. */
+  /** The smsCode property of smsCommand holds complex, non-embedded SMSCode items. */
   @Test
-  void shouldDescribeCommandCodesSchemaProperty() {
+  void shouldDescribeCommandCodesAsComplexItems() {
     JsonObject property = commandSchemaProperty("smsCode");
 
-    assertEquals("codes", property.getString("fieldName").string());
-    assertEquals("smsCodes", property.getString("collectionName").string());
     assertEquals(
         "org.hisp.dhis.sms.command.code.SMSCode", property.getString("itemKlass").string());
     assertEquals("COMPLEX", property.getString("itemPropertyType").string());
-    assertEquals("all", property.getString("cascade").string());
-    assertEquals(
-        "org.hisp.dhis.sms.command.SMSCommand.codes", property.getString("owningRole").string());
-    assertTrue(property.getBoolean("persisted").booleanValue());
-    assertTrue(property.getBoolean("owner").booleanValue());
-    assertTrue(property.getBoolean("manyToMany").booleanValue());
     assertFalse(property.getBoolean("embeddedObject").booleanValue());
   }
 

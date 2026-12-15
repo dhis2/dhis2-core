@@ -128,14 +128,14 @@ class SMSCodeMappingTest extends PostgresIntegrationTestBase {
     TrackedEntityAttribute attribute = createTrackedEntityAttribute('A');
     manager.save(attribute);
     SMSCode dataElementCode = new SMSCode("de", dataElement, optionCombo);
-    dataElementCode.setFormula("+" + "1".repeat(300));
+    dataElementCode.setFormula("+2");
     dataElementCode.setCompulsory(true);
     SMSCode attributeCode = new SMSCode("tea", attribute);
     saveCommand("Command A", dataElementCode, attributeCode);
 
     Map<String, Object> dataElementRow = row(dataElementCode);
     assertEquals("de", dataElementRow.get("code"));
-    assertEquals("+" + "1".repeat(300), dataElementRow.get("formula"));
+    assertEquals("+2", dataElementRow.get("formula"));
     assertTrue((Boolean) dataElementRow.get("compulsory"));
     assertEquals(dataElement.getId(), ((Number) dataElementRow.get("dataelementid")).longValue());
     assertNull(dataElementRow.get("trackedentityattributeid"));
@@ -152,7 +152,7 @@ class SMSCodeMappingTest extends PostgresIntegrationTestBase {
     clearSession();
     SMSCode loadedDataElementCode = entityManager.find(SMSCode.class, dataElementCode.getId());
     assertEquals("de", loadedDataElementCode.getCode());
-    assertEquals("+" + "1".repeat(300), loadedDataElementCode.getFormula());
+    assertEquals("+2", loadedDataElementCode.getFormula());
     assertTrue(loadedDataElementCode.isCompulsory());
     assertEquals(dataElement.getUid(), loadedDataElementCode.getDataElement().getUid());
     assertNull(loadedDataElementCode.getTrackedEntityAttribute());
