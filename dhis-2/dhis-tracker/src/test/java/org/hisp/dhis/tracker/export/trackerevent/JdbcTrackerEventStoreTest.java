@@ -42,6 +42,7 @@ import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.SortDirection;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.tracker.test.TrackerTestBase;
@@ -70,7 +71,8 @@ class JdbcTrackerEventStoreTest extends TrackerTestBase {
 
   private final NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
 
-  private final JdbcTrackerEventStore store = new JdbcTrackerEventStore(jdbcTemplate);
+  private final JdbcTrackerEventStore store =
+      new JdbcTrackerEventStore(jdbcTemplate, mock(DhisConfigurationProvider.class));
 
   private final UserDetails user = UserDetails.fromUser(new User());
 

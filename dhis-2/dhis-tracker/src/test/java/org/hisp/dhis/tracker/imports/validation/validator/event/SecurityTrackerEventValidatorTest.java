@@ -54,6 +54,7 @@ import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.event.EventStatus;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.EnrollmentStatus;
 import org.hisp.dhis.program.Program;
@@ -113,6 +114,8 @@ class SecurityTrackerEventValidatorTest extends TrackerTestBase {
 
   @Mock private TrackerProgramService trackerProgramService;
 
+  @Mock private DhisConfigurationProvider config;
+
   private TrackerAccessManager trackerAccessManager;
 
   private final UserDetails user = UserDetails.fromUser(makeUser("A"));
@@ -161,7 +164,7 @@ class SecurityTrackerEventValidatorTest extends TrackerTestBase {
     trackerAccessManager =
         spy(
             new DefaultTrackerAccessManager(
-                aclService, ownershipAccessManager, trackerProgramService));
+                aclService, ownershipAccessManager, trackerProgramService, config));
 
     validator = new SecurityTrackerEventValidator(trackerAccessManager);
 

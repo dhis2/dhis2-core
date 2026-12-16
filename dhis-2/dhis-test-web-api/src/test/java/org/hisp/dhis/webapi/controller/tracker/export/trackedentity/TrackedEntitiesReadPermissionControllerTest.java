@@ -1,0 +1,423 @@
+/*
+ * Copyright (c) 2004-2026, University of Oslo
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its contributors 
+ * may be used to endorse or promote products derived from this software without
+ * specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ * ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package org.hisp.dhis.webapi.controller.tracker.export.trackedentity;
+
+import static org.hisp.dhis.test.utils.Assertions.assertContains;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.io.IOException;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.hisp.dhis.external.conf.ConfigurationKey;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
+import org.hisp.dhis.http.HttpStatus;
+import org.hisp.dhis.jsontree.JsonObject;
+import org.hisp.dhis.relationship.RelationshipType;
+import org.hisp.dhis.security.Authorities;
+import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
+import org.hisp.dhis.tracker.model.TrackedEntity;
+import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserRole;
+import org.hisp.dhis.webapi.controller.tracker.JsonImportReport;
+import org.hisp.dhis.webapi.controller.tracker.TestSetup;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/**
+ * Tests granular read permission of tracked entities, enabled by the {@code
+ * tracker.granular.access.enabled} dhis.conf key.
+ */
+class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerIntegrationTestBase {
+  private static final String TE_TYPE = "ja8NY4PW7Xm";
+
+  /** Tracked entity readable by {@link #USER} without granular access control. */
+  private static final String TE = "mHWCacsGYYn";
+
+  /** Second tracked entity of the same type and org unit, left without read permission. */
+  private static final String OTHER_TE = "QesgJkTyTCk";
+
+  /**
+   * Program with an enrollment of {@link #TE} and one of another tracked entity, and a single event
+   * in the enrollment of {@link #TE}.
+   */
+  private static final String PROGRAM = "shPjYNifvMK";
+
+  /** Enrollment of {@link #TE} in {@link #PROGRAM}. */
+  private static final String TE_ENROLLMENT = "JuioKiICQqI";
+
+  /** Event in {@link #TE_ENROLLMENT}. */
+  private static final String TE_EVENT = "jxgFyJEMUPf";
+
+  /** Relationship type between two tracked entities of {@link #TE_TYPE}. */
+  private static final String TE_TO_TE_RELATIONSHIP_TYPE = "m1575931405";
+
+  /** Relationship from {@link #TE} to an event. */
+  private static final String TE_RELATIONSHIP = "x8919212736";
+
+  private static final String SUPERUSER = "tTgjgobT1oS";
+
+  private static final String USER = "Z7870757a75";
+
+  /** User group "not-used-user-group", which {@link #USER} is a member of. */
+  private static final String USER_GROUP = "ruTop9IZjHu";
+
+  /** User role "Basic", the only role of {@link #USER}. */
+  private static final String BASIC_ROLE = "UbhT3bXWUyb";
+
+  @Autowired private TestSetup testSetup;
+
+  @Autowired private DhisConfigurationProvider config;
+
+  private User user;
+
+  @BeforeEach
+  void setUp() throws IOException {
+    testSetup.importMetadata();
+    User importUser = userService.getUser(SUPERUSER);
+    injectSecurityContextUser(importUser);
+    testSetup.importTrackerData();
+    manager.flush();
+    manager.clear();
+
+    user = userService.getUser(USER);
+  }
+
+  @AfterEach
+  void tearDown() {
+    config.getProperties().remove(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED.getKey());
+  }
+
+  @Test
+  void shouldGetTrackedEntityWhenGranularAccessIsDisabledAndReadPermissionIsEmpty() {
+    switchContextToUser(user);
+
+    GET("/tracker/trackedEntities/{id}", TE).content(HttpStatus.OK);
+    assertEquals(List.of(TE, OTHER_TE), getTrackedEntities());
+  }
+
+  @Test
+  void shouldNotGetTrackedEntityWhenGranularAccessIsEnabledAndUserHasNoToken() {
+    setReadPermission(TE, "u_someoneElse", "g_someGroup");
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/trackedEntities/{id}", TE).content(HttpStatus.NOT_FOUND);
+    assertEquals(List.of(), getTrackedEntities());
+    assertEquals(0, getTotal());
+  }
+
+  @Test
+  void shouldGetTrackedEntityWhenGranularAccessIsEnabledAndUserHasUserToken() {
+    setReadPermission(TE, "u_" + USER);
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/trackedEntities/{id}", TE).content(HttpStatus.OK);
+    assertEquals(List.of(TE), getTrackedEntities());
+    assertEquals(1, getTotal());
+  }
+
+  @Test
+  void shouldGetTrackedEntityWhenGranularAccessIsEnabledAndUserHasUserGroupToken() {
+    setReadPermission(TE, "g_" + USER_GROUP);
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/trackedEntities/{id}", TE).content(HttpStatus.OK);
+    assertEquals(List.of(TE), getTrackedEntities());
+  }
+
+  @Test
+  void shouldGetTrackedEntityWhenGranularAccessIsEnabledAndReadPermissionIsPublic() {
+    setReadPermission(TE, "p");
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/trackedEntities/{id}", TE).content(HttpStatus.OK);
+    assertEquals(List.of(TE), getTrackedEntities());
+  }
+
+  @Test
+  void shouldGetTrackedEntityWhenGranularAccessIsEnabledAndUserIsSuperuser() {
+    enableGranularAccess();
+    switchContextToUser(userService.getUser(SUPERUSER));
+
+    GET("/tracker/trackedEntities/{id}", TE).content(HttpStatus.OK);
+    assertEquals(List.of(TE, OTHER_TE), getTrackedEntities());
+  }
+
+  @Test
+  void shouldNotGetRelationshipsOfTrackedEntityWhenGranularAccessIsEnabledAndUserHasNoToken() {
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/relationships?trackedEntity={id}", TE).content(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void shouldGetRelationshipsOfTrackedEntityWhenGranularAccessIsEnabledAndUserHasToken() {
+    setReadPermission(TE, "u_" + USER);
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/relationships?trackedEntity={id}", TE).content(HttpStatus.OK);
+  }
+
+  @Test
+  void shouldNotGetRelationshipsOfEnrollmentWhenGranularAccessIsEnabledAndUserHasNoToken() {
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/relationships?enrollment={id}", TE_ENROLLMENT).content(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void shouldGetRelationshipsOfEnrollmentWhenGranularAccessIsEnabledAndUserHasToken() {
+    setReadPermission(TE, "u_" + USER);
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/relationships?enrollment={id}", TE_ENROLLMENT).content(HttpStatus.OK);
+  }
+
+  @Test
+  void shouldNotGetRelationshipsOfEventWhenGranularAccessIsEnabledAndUserHasNoToken() {
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/relationships?event={id}", TE_EVENT).content(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void shouldGetRelationshipsOfEventWhenGranularAccessIsEnabledAndUserHasToken() {
+    setReadPermission(TE, "u_" + USER);
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/relationships?event={id}", TE_EVENT).content(HttpStatus.OK);
+  }
+
+  @Test
+  void shouldReturnReadPermissionWhenUserHasManageTrackedEntityAccessAuthority() {
+    setReadPermission(TE, "u_" + USER);
+    grantManageTrackedEntityAccessAuthority();
+    switchContextToUser(user);
+
+    JsonObject trackedEntity =
+        GET("/tracker/trackedEntities/{id}?fields=trackedEntity,readPermission", TE)
+            .content(HttpStatus.OK);
+
+    assertEquals(List.of("u_" + USER), trackedEntity.getArray("readPermission").stringValues());
+  }
+
+  @Test
+  void
+      shouldReturnReadPermissionInTrackedEntityListWhenUserHasManageTrackedEntityAccessAuthority() {
+    setReadPermission(TE, "u_" + USER);
+    grantManageTrackedEntityAccessAuthority();
+    switchContextToUser(user);
+
+    Map<String, List<String>> readPermissions =
+        GET(
+                "/tracker/trackedEntities?trackedEntityType={type}&trackedEntities={te},{other}&fields=trackedEntity,readPermission",
+                TE_TYPE,
+                TE,
+                OTHER_TE)
+            .content(HttpStatus.OK)
+            .getList("trackedEntities", JsonObject.class)
+            .stream()
+            .collect(
+                Collectors.toMap(
+                    te -> te.getString("trackedEntity").string(),
+                    te -> te.getArray("readPermission").stringValues()));
+
+    assertEquals(Map.of(TE, List.of("u_" + USER), OTHER_TE, List.of()), readPermissions);
+  }
+
+  @Test
+  void shouldNotReturnReadPermissionWhenUserLacksManageTrackedEntityAccessAuthority() {
+    setReadPermission(TE, "u_" + USER);
+    switchContextToUser(user);
+
+    JsonObject trackedEntity =
+        GET("/tracker/trackedEntities/{id}?fields=trackedEntity,readPermission", TE)
+            .content(HttpStatus.OK);
+
+    assertFalse(trackedEntity.has("readPermission"));
+  }
+
+  @Test
+  void shouldReturnReadPermissionInRelationshipWhenUserHasManageTrackedEntityAccessAuthority() {
+    setReadPermission(TE, "u_" + USER);
+    // the superuser has every authority, and can read the event the relationship points to
+    switchContextToUser(userService.getUser(SUPERUSER));
+
+    JsonObject relationship =
+        GET(
+                "/tracker/relationships?trackedEntity={id}&fields=relationship,from[trackedEntity[trackedEntity,readPermission]]",
+                TE)
+            .content(HttpStatus.OK)
+            .getList("relationships", JsonObject.class)
+            .stream()
+            .filter(r -> TE_RELATIONSHIP.equals(r.getString("relationship").string()))
+            .findFirst()
+            .orElseThrow();
+
+    assertEquals(
+        List.of("u_" + USER),
+        relationship.getArray("from.trackedEntity.readPermission").stringValues());
+  }
+
+  @Test
+  void shouldFailToImportRelationshipToTrackedEntityWhenGranularAccessIsEnabledAndUserHasNoToken() {
+    RelationshipType relationshipType =
+        manager.get(RelationshipType.class, TE_TO_TE_RELATIONSHIP_TYPE);
+    relationshipType.setBidirectional(false);
+    relationshipType.getSharing().setPublicAccess("rwrw----");
+    manager.update(relationshipType);
+    setReadPermission(TE, "u_" + USER);
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    JsonImportReport report =
+        POST(
+                "/tracker?async=false",
+                """
+                {
+                  "relationships": [
+                    {
+                      "relationshipType": "%s",
+                      "from": {"trackedEntity": {"trackedEntity": "%s"}},
+                      "to": {"trackedEntity": {"trackedEntity": "%s"}}
+                    }
+                  ]
+                }
+                """
+                    .formatted(TE_TO_TE_RELATIONSHIP_TYPE, TE, OTHER_TE))
+            .content(HttpStatus.CONFLICT)
+            .as(JsonImportReport.class);
+
+    String message =
+        report.getList("validationReport.errorReports", JsonObject.class).stream()
+            .filter(e -> "E1327".equals(e.getString("errorCode").string()))
+            .map(e -> e.getString("message").string())
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("expected E1327 in " + report));
+    assertContains(OTHER_TE, message);
+  }
+
+  @Test
+  void shouldCountOnlyReadableEnrollmentsWhenGranularAccessIsEnabled() {
+    setReadPermission(TE, "u_" + USER);
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    JsonObject response =
+        GET("/tracker/enrollments?program={program}&totalPages=true&fields=enrollment", PROGRAM)
+            .content(HttpStatus.OK);
+
+    assertEquals(List.of(TE_ENROLLMENT), getUids(response, "enrollments", "enrollment"));
+    assertEquals(1, response.getObject("pager").getNumber("total").intValue());
+  }
+
+  @Test
+  void shouldCountNoEventsWhenGranularAccessIsEnabledAndUserHasNoToken() {
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    JsonObject response =
+        GET("/tracker/events?program={program}&totalPages=true&fields=event", PROGRAM)
+            .content(HttpStatus.OK);
+
+    assertEquals(List.of(), getUids(response, "events", "event"));
+    assertEquals(0, response.getObject("pager").getNumber("total").intValue());
+  }
+
+  private static List<String> getUids(JsonObject response, String collection, String uidField) {
+    return response.getList(collection, JsonObject.class).stream()
+        .map(o -> o.getString(uidField).string())
+        .toList();
+  }
+
+  private void grantManageTrackedEntityAccessAuthority() {
+    UserRole role = new UserRole();
+    role.setName("Manage tracked entity access");
+    role.setAuthorities(new HashSet<>(List.of(Authorities.F_MANAGE_TRACKED_ENTITY_ACCESS.name())));
+    manager.save(role);
+    user.setUserRoles(new HashSet<>(List.of(manager.get(UserRole.class, BASIC_ROLE), role)));
+    manager.update(user);
+    manager.flush();
+  }
+
+  private void enableGranularAccess() {
+    config
+        .getProperties()
+        .setProperty(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED.getKey(), "on");
+  }
+
+  private void setReadPermission(String trackedEntity, String... tokens) {
+    TrackedEntity te = manager.get(TrackedEntity.class, trackedEntity);
+    te.setReadPermission(tokens);
+    manager.update(te);
+    manager.flush();
+    manager.clear();
+  }
+
+  private List<String> getTrackedEntities() {
+    return GET(
+            "/tracker/trackedEntities?trackedEntityType={type}&trackedEntities={te},{other}&fields=trackedEntity&order=createdAt",
+            TE_TYPE,
+            TE,
+            OTHER_TE)
+        .content(HttpStatus.OK)
+        .getList("trackedEntities", JsonObject.class)
+        .stream()
+        .map(te -> te.getString("trackedEntity").string())
+        .sorted((a, b) -> a.equals(TE) ? -1 : b.equals(TE) ? 1 : a.compareTo(b))
+        .toList();
+  }
+
+  private int getTotal() {
+    return GET(
+            "/tracker/trackedEntities?trackedEntityType={type}&trackedEntities={te},{other}&totalPages=true",
+            TE_TYPE,
+            TE,
+            OTHER_TE)
+        .content(HttpStatus.OK)
+        .getObject("pager")
+        .getNumber("total")
+        .intValue();
+  }
+}

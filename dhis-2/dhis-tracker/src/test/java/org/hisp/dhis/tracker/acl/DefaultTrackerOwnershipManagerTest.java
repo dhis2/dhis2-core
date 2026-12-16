@@ -33,6 +33,8 @@ import static org.hisp.dhis.test.TestBase.createOrganisationUnit;
 import static org.hisp.dhis.test.TestBase.createProgram;
 import static org.hisp.dhis.test.TestBase.createTrackedEntityType;
 import static org.hisp.dhis.tracker.test.TrackerTestBase.createTrackedEntity;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
@@ -47,6 +49,8 @@ import org.hisp.dhis.cache.CacheProvider;
 import org.hisp.dhis.common.AccessLevel;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.IdentifiableObjectStore;
+import org.hisp.dhis.external.conf.ConfigurationKey;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.feedback.NotFoundException;
@@ -101,6 +105,8 @@ class DefaultTrackerOwnershipManagerTest {
 
   @Mock private AclService aclService;
 
+  @Mock private DhisConfigurationProvider config;
+
   @InjectMocks private DefaultTrackerOwnershipManager trackerOwnershipManager;
 
   private Program program;
@@ -128,7 +134,8 @@ class DefaultTrackerOwnershipManagerTest {
             trackerProgramService,
             organisationUnitService,
             manager,
-            aclService);
+            aclService,
+            config);
 
     orgUnit = createOrganisationUnit("org unit");
     orgUnit.setPath(orgUnit.getUid());
@@ -183,6 +190,45 @@ class DefaultTrackerOwnershipManagerTest {
 
     verify(programTempOwnershipAuditStore, never())
         .addProgramTempOwnershipAudit(any(ProgramTempOwnershipAudit.class));
+  }
+
+  @Test
+  void shouldThrowNotFoundWhenGrantingTemporaryOwnershipAndUserHasNoReadPermission() {
+    TrackedEntity trackedEntity = createTrackedEntityWithAuditLog(true);
+    trackedEntity.setReadPermission(new String[] {"u_someoneElse"});
+    when(manager.get(TrackedEntity.class, trackedEntity.getUid())).thenReturn(trackedEntity);
+    when(config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED)).thenReturn(true);
+
+    NotFoundException exception =
+        assertThrows(
+            NotFoundException.class,
+            () ->
+                trackerOwnershipManager.grantTemporaryOwnership(
+                    trackedEntity.getUID(), program.getUID(), reason));
+
+    assertEquals(
+        "Temporary ownership not created. Tracked entity supplied does not exist.",
+        exception.getMessage());
+    verify(programTempOwnerStore, never()).addProgramTempOwner(any());
+    verify(programTempOwnershipAuditStore, never())
+        .addProgramTempOwnershipAudit(any(ProgramTempOwnershipAudit.class));
+  }
+
+  @Test
+  void shouldGrantTemporaryOwnershipWhenUserHasReadPermission()
+      throws ForbiddenException, BadRequestException, NotFoundException {
+    TrackedEntity trackedEntity = createTrackedEntityWithAuditLog(true);
+    trackedEntity.setReadPermission(new String[] {"p"});
+    when(manager.get(TrackedEntity.class, trackedEntity.getUid())).thenReturn(trackedEntity);
+    when(config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED)).thenReturn(true);
+    when(ownerCache.get(anyString(), any())).thenReturn(orgUnit);
+    when(aclService.canDataRead(userDetails, trackedEntity.getTrackedEntityType()))
+        .thenReturn(true);
+
+    trackerOwnershipManager.grantTemporaryOwnership(
+        trackedEntity.getUID(), program.getUID(), reason);
+
+    verify(programTempOwnerStore, times(1)).addProgramTempOwner(any());
   }
 
   private TrackedEntity createTrackedEntityWithAuditLog(boolean isAllowAuditLog) {

@@ -30,6 +30,8 @@
 package org.hisp.dhis.tracker.export.enrollment;
 
 import static org.hisp.dhis.common.IdentifiableObjectUtils.getIdentifiers;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.getTokens;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.isReadRestricted;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOrgUnitModeClause;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOwnershipClause;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
@@ -58,6 +60,7 @@ import org.hisp.dhis.common.AccessLevel;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.commons.util.SqlHelper;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.hibernate.jsonb.type.JsonBinaryType;
 import org.hisp.dhis.note.Note;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
@@ -106,6 +109,8 @@ class JdbcEnrollmentStore {
 
   @Qualifier(TrackerExportTimeoutConfig.TRACKER_EXPORT_JDBC_TEMPLATE)
   private final NamedParameterJdbcTemplate jdbcTemplate;
+
+  private final DhisConfigurationProvider config;
 
   public List<Enrollment> getEnrollments(EnrollmentQueryParams enrollmentParams) {
     // A te which is not enrolled can only be accessed by a user that is able to enroll it into a
@@ -440,6 +445,12 @@ class JdbcEnrollmentStore {
       sqlParams.addValue(
           "trackedEntityUids", params.getTrackedEntities().stream().map(UID::getValue).toList());
     }
+
+    if (isReadRestricted(getCurrentUserDetails(), config)) {
+      sql.append(hlp.whereAnd())
+          .append("te.readpermission && array[:readPermissionTokens]::text[] ");
+      sqlParams.addValue("readPermissionTokens", getTokens(getCurrentUserDetails()));
+    }
   }
 
   private void addAttributeOptionComboConditions(
@@ -590,6 +601,13 @@ class JdbcEnrollmentStore {
               "e.trackedentityid in (select trackedentityid from trackedentity where uid in (:trackedEntityUids))");
       sqlParams.addValue(
           "trackedEntityUids", params.getTrackedEntities().stream().map(UID::getValue).toList());
+    }
+
+    if (isReadRestricted(getCurrentUserDetails(), config)) {
+      sql.append(hlp.whereAnd())
+          .append(
+              "e.trackedentityid in (select trackedentityid from trackedentity where readpermission && array[:readPermissionTokens]::text[]) ");
+      sqlParams.addValue("readPermissionTokens", getTokens(getCurrentUserDetails()));
     }
   }
 

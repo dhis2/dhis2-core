@@ -32,11 +32,14 @@ package org.hisp.dhis.tracker.export.trackedentity;
 import static java.util.Map.entry;
 import static org.hisp.dhis.common.IdentifiableObjectUtils.getIdentifiers;
 import static org.hisp.dhis.system.util.SqlUtils.quote;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.getTokens;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.isReadRestricted;
 import static org.hisp.dhis.tracker.export.FilterJdbcPredicate.addPredicates;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOrgUnitModeClause;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOwnershipClause;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
 
+import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -53,6 +56,7 @@ import org.hisp.dhis.common.IllegalQueryException;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.commons.util.SqlHelper;
 import org.hisp.dhis.event.EventStatus;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.query.JpaQueryUtils;
 import org.hisp.dhis.security.acl.AclService;
@@ -67,6 +71,7 @@ import org.hisp.dhis.tracker.export.OrderJdbcClause;
 import org.hisp.dhis.tracker.export.UserInfoSnapshots;
 import org.hisp.dhis.tracker.export.timeout.TrackerExportTimeoutConfig;
 import org.hisp.dhis.tracker.model.TrackedEntity;
+import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.util.DateUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.SqlParameterValue;
@@ -117,6 +122,7 @@ class JdbcTrackedEntityStore {
       te_data.createdbyuserinfo, te_data.lastupdated, te_data.lastupdatedatclient, \
       te_data.lastupdatedbyuserinfo, te_data.inactive, te_data.deleted, \
       te_data.potentialduplicate, ST_AsBinary(te_data.geometry) as geometry, \
+      te_data.readpermission, \
       tet.trackedentitytypeid as tet_id, tet.uid as tet_uid, tet.code as tet_code, \
       tet.name as tet_name, tet.attributevalues as tet_attributevalues, \
       tet.allowauditlog as tet_allowauditlog, tet.enablechangelog as tet_enablechangelog, \
@@ -138,6 +144,8 @@ class JdbcTrackedEntityStore {
           entry("inactive", "inactive"));
 
   private final SystemSettingsProvider settingsProvider;
+
+  private final DhisConfigurationProvider config;
 
   /** Export reads. Enforces the tracker export deadline. */
   @Qualifier(TrackerExportTimeoutConfig.TRACKER_EXPORT_JDBC_TEMPLATE)
@@ -230,6 +238,9 @@ class JdbcTrackedEntityStore {
     te.setDeleted(rs.getBoolean("deleted"));
     te.setPotentialDuplicate(rs.getBoolean("potentialduplicate"));
     te.setGeometry(Geometries.fromWkb(rs.getBytes("geometry")));
+    Array readPermission = rs.getArray("readpermission");
+    te.setReadPermission(
+        readPermission == null ? new String[0] : (String[]) readPermission.getArray());
 
     return te;
   }
@@ -406,6 +417,7 @@ class JdbcTrackedEntityStore {
     SqlHelper sqlHelper = new SqlHelper(true);
     addAttributeFilterConditions(sql, sqlParameters, params, sqlHelper);
     addTrackedEntityConditions(sql, sqlParameters, params, sqlHelper);
+    addReadPermissionCondition(sql, sqlParameters, sqlHelper);
     addEnrollmentAndEventExistsCondition(sql, sqlParameters, params, sqlHelper);
   }
 
@@ -873,6 +885,21 @@ class JdbcTrackedEntityStore {
     if (params.hasPotentialDuplicateFilter()) {
       sql.append(whereAnd.whereAnd()).append("te.potentialduplicate = :potentialDuplicate ");
       sqlParameters.addValue("potentialDuplicate", params.getPotentialDuplicate());
+    }
+  }
+
+  /**
+   * Restricts the result to tracked entities the user was granted read permission to, if granular
+   * access control of tracker data is enabled. The overlap ({@code &&}) of the {@code
+   * readpermission} array with the user's tokens can use the GIN index on {@code readpermission}.
+   */
+  private void addReadPermissionCondition(
+      StringBuilder sql, MapSqlParameterSource sqlParameters, SqlHelper whereAnd) {
+    UserDetails user = getCurrentUserDetails();
+    if (isReadRestricted(user, config)) {
+      sql.append(whereAnd.whereAnd())
+          .append("te.readpermission && array[:readPermissionTokens]::text[] ");
+      sqlParameters.addValue("readPermissionTokens", getTokens(user));
     }
   }
 

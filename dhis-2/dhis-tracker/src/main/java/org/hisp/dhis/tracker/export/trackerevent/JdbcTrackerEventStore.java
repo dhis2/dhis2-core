@@ -33,9 +33,12 @@ import static java.util.Map.entry;
 import static org.hisp.dhis.common.IdentifiableObjectUtils.getIdentifiers;
 import static org.hisp.dhis.system.util.SqlUtils.lower;
 import static org.hisp.dhis.system.util.SqlUtils.quote;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.getTokens;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.isReadRestricted;
 import static org.hisp.dhis.tracker.export.FilterJdbcPredicate.addPredicates;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOrgUnitModeClause;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOwnershipClause;
+import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectReader;
@@ -62,6 +65,7 @@ import org.hisp.dhis.commons.util.SqlHelper;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.event.EventStatus;
 import org.hisp.dhis.eventdatavalue.EventDataValue;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.hibernate.jsonb.type.JsonBinaryType;
 import org.hisp.dhis.hibernate.jsonb.type.JsonEventDataValueSetBinaryType;
 import org.hisp.dhis.jsontree.JsonMixed;
@@ -147,6 +151,8 @@ class JdbcTrackerEventStore {
 
   @Qualifier(TrackerExportTimeoutConfig.TRACKER_EXPORT_JDBC_TEMPLATE)
   private final NamedParameterJdbcTemplate jdbcTemplate;
+
+  private final DhisConfigurationProvider config;
 
   public List<TrackerEvent> getEvents(TrackerEventQueryParams queryParams) {
     return fetchEvents(queryParams, null);
@@ -674,6 +680,13 @@ left join dataelement de on de.uid = eventdatavalue.dataelement_uid
       sqlParams.addValue("trackedentityid", params.getTrackedEntity().getId());
       sql.append(hlp.whereAnd()).append(" en.trackedentityid = :trackedentityid ");
     }
+
+    if (isReadRestricted(getCurrentUserDetails(), config)) {
+      sql.append(hlp.whereAnd())
+          .append(
+              "en.trackedentityid in (select trackedentityid from trackedentity where readpermission && array[:readPermissionTokens]::text[]) ");
+      sqlParams.addValue("readPermissionTokens", getTokens(getCurrentUserDetails()));
+    }
   }
 
   private void addSelect(StringBuilder sql, TrackerEventQueryParams params) {
@@ -926,6 +939,12 @@ left join dataelement de on de.uid = eventdatavalue.dataelement_uid
     if (params.getTrackedEntity() != null) {
       sqlParams.addValue("trackedentityid", params.getTrackedEntity().getId());
       sql.append(hlp.whereAnd()).append(" te.trackedentityid= ").append(":trackedentityid ");
+    }
+
+    if (isReadRestricted(getCurrentUserDetails(), config)) {
+      sql.append(hlp.whereAnd())
+          .append("te.readpermission && array[:readPermissionTokens]::text[] ");
+      sqlParams.addValue("readPermissionTokens", getTokens(getCurrentUserDetails()));
     }
   }
 
