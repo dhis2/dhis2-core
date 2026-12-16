@@ -32,6 +32,7 @@ package org.hisp.dhis.db.setting;
 import static org.hisp.dhis.commons.util.TextUtils.format;
 import static org.hisp.dhis.external.conf.ConfigurationKey.ANALYTICS_CONNECTION_URL;
 import static org.hisp.dhis.external.conf.ConfigurationKey.ANALYTICS_DATABASE;
+import static org.hisp.dhis.external.conf.ConfigurationKey.ANALYTICS_DATABASE_BUCKETS;
 import static org.hisp.dhis.external.conf.ConfigurationKey.ANALYTICS_DATABASE_CATALOG;
 import static org.hisp.dhis.external.conf.ConfigurationKey.ANALYTICS_DATABASE_DRIVER_FILENAME;
 import static org.hisp.dhis.util.ObjectUtils.isNull;
@@ -98,6 +99,44 @@ public class SqlBuilderSettings {
    */
   public String getAnalyticsDatabaseDriverFilename() {
     return config.getProperty(ANALYTICS_DATABASE_DRIVER_FILENAME);
+  }
+
+  /**
+   * Returns the number of hash buckets for each analytics table partition.
+   *
+   * @return the number of buckets.
+   * @throws IllegalArgumentException if the value is not a positive integer.
+   */
+  public int getAnalyticsDatabaseBuckets() {
+    return getAndValidateBuckets(config.getProperty(ANALYTICS_DATABASE_BUCKETS));
+  }
+
+  /**
+   * Returns the number of buckets matching the given value.
+   *
+   * @param value the string value.
+   * @return the number of buckets.
+   * @throws IllegalArgumentException if the value is not a positive integer.
+   */
+  int getAndValidateBuckets(String value) {
+    int buckets;
+
+    try {
+      buckets = Integer.parseInt(StringUtils.trimToEmpty(value));
+    } catch (NumberFormatException ex) {
+      buckets = 0;
+    }
+
+    if (buckets < 1) {
+      String message =
+          format(
+              "Property '{}' has illegal value: '{}', must be a positive integer",
+              ANALYTICS_DATABASE_BUCKETS.getKey(),
+              value);
+      throw new IllegalArgumentException(message);
+    }
+
+    return buckets;
   }
 
   /**

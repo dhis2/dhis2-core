@@ -44,6 +44,10 @@ public class DorisAnalyticsSqlBuilder extends DorisSqlBuilder implements Analyti
     super(catalog, driverFilename);
   }
 
+  public DorisAnalyticsSqlBuilder(String catalog, String driverFilename, int buckets) {
+    super(catalog, driverFilename, buckets);
+  }
+
   @Override
   public String getEventDataValues() {
     return "ev.eventdatavalues";
