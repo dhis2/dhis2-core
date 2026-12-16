@@ -332,6 +332,52 @@ Available properties:
 | `fields` | `id,name,users[id,name,userRoles[id,name]]` | `fields` query param (the DHIS2-21867 repro) |
 | `iterations` | `3` | Requests to run |
 
+### DataEntryMetadataPerformanceTest
+
+Tests `GET /api/dataEntry/metadata`, the request with which the aggregate Data Entry app loads all
+data sets, data elements, category combos, categories, category options and option sets the user
+can enter data for. Two scenarios run one after the other: a superuser, and a data entry user
+whose data capture org unit is one district (created in `before()`). HTTP caching is off, so
+every request computes the document.
+
+The platform-perf DB has ~250k org units and ~250k users, but no data sets.
+`scripts/populate-dataentry-metadata.sh` adds synthetic aggregate metadata: data sets assigned to
+all facilities of a region, disaggregations of up to 100 option combos, option sets, and a partner
+attribute category on every data set. Pass it as `POPULATE_SCRIPT`:
+
+```sh
+POPULATE_SCRIPT=scripts/populate-dataentry-metadata.sh \
+DB_DIR=dev DB_TYPE=platform-perf DB_VERSION=44-2026-06-30 \
+DHIS2_IMAGE=dhis2/core-dev:latest \
+SIMULATION_CLASS=org.hisp.dhis.test.platform.DataEntryMetadataPerformanceTest \
+./run-simulation.sh
+```
+
+| Variable | Default | Description |
+|:---|:---|:---|
+| `POPULATE_PROFILE` | `regression` | `regression`: 20 data sets x 50 data elements, 50 partners without org unit restrictions. `worst-case`: as `regression`, but every partner restricted to the facilities of 5 districts (250k restrictions) |
+| `POPULATE_DATA_SETS` | from profile | Number of data sets; data set n is assigned to all facilities of region n |
+| `POPULATE_DATA_ELEMENTS_PER_DATA_SET` | from profile | Data elements per data set |
+| `POPULATE_SECTIONS_PER_DATA_SET` | `5` | Sections per data set |
+| `POPULATE_PARTNERS` | from profile | Options of the partner attribute category |
+| `POPULATE_DISTRICTS_PER_PARTNER` | from profile | Districts whose facilities every partner option is restricted to; `0` for none |
+| `POPULATE_OPTION_SETS` | `20` | Option sets; every 5th data element uses one |
+| `POPULATE_OPTIONS_PER_OPTION_SET` | `25` | Options per option set |
+
+Category option org unit restrictions are rare in practice, so `regression` has none. Use
+`worst-case` to measure them: the export loads the restricted org units of every category option,
+for every user.
+
+Available properties:
+
+| Property | Default | Description |
+|:---|:---|:---|
+| `baseUrl` | `http://localhost:8080` | DHIS2 base URL |
+| `username` | `admin` | Superuser username |
+| `password` | `district` | Superuser password |
+| `dataEntryOrgUnit` | first level 3 org unit by name | Data capture org unit of the data entry user |
+| `iterations` | `5` | Requests per scenario |
+
 ## Tracker Tests
 
 The `tracker` package (`org.hisp.dhis.test.tracker`) tests the Tracker API using three Sierra Leone
