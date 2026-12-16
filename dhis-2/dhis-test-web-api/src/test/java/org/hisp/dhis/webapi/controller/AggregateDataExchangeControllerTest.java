@@ -29,6 +29,7 @@ package org.hisp.dhis.webapi.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import org.hisp.dhis.jsontree.JsonMixed;
 import org.hisp.dhis.web.HttpStatus;
 import org.hisp.dhis.webapi.DhisControllerConvenienceTest;
 import org.junit.jupiter.api.Test;
@@ -57,12 +58,16 @@ class AggregateDataExchangeControllerTest extends DhisControllerConvenienceTest 
   @Test
   void testTransientExchangeAllowedWithPublicAddAuthority() {
     switchToNewUser("publicAdd", "F_AGGREGATE_DATA_EXCHANGE_PUBLIC_ADD");
-    POST("/aggregateDataExchanges/exchange", TRANSIENT_EXCHANGE).content(HttpStatus.OK);
+    JsonMixed response =
+        POST("/aggregateDataExchanges/exchange", TRANSIENT_EXCHANGE).content(HttpStatus.OK);
+    assertEquals("OK", response.getString("httpStatus").string());
   }
 
   @Test
   void testTransientExchangeAllowedWithPrivateAddAuthority() {
     switchToNewUser("privateAdd", "F_AGGREGATE_DATA_EXCHANGE_PRIVATE_ADD");
-    POST("/aggregateDataExchanges/exchange", TRANSIENT_EXCHANGE).content(HttpStatus.OK);
+    JsonMixed response =
+        POST("/aggregateDataExchanges/exchange", TRANSIENT_EXCHANGE).content(HttpStatus.OK);
+    assertEquals("OK", response.getString("httpStatus").string());
   }
 }
