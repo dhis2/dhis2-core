@@ -33,6 +33,7 @@ import static java.util.stream.Collectors.joining;
 
 import java.text.MessageFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -59,7 +60,7 @@ public record DataEntrySummary(
 
   public static DataEntryError error(
       @Nonnull DataEntryValue value, @Nonnull ErrorCode code, Object... args) {
-    return new DataEntryError(value, code, List.of(args));
+    return new DataEntryError(value, code, Arrays.asList(args));
   }
 
   /**

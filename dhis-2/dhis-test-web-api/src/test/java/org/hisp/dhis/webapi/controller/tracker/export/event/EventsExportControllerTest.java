@@ -645,6 +645,16 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
   }
 
   @Test
+  void getEventByIdIfUserDoesNotHaveReadAccessToTrackedEntity() {
+    TrackerEvent event = event(enrollment(trackedEntityNotInSearchScope()));
+    switchContextToUser(user);
+
+    assertEquals(
+        "Event with id " + event.getUid() + " could not be found.",
+        GET("/tracker/events/{id}", event.getUid()).error(HttpStatus.NOT_FOUND).getMessage());
+  }
+
+  @Test
   void getDataValuesFileByDataElement() throws ConflictException {
     DataElement de = dataElement(ValueType.FILE_RESOURCE);
     FileResource file = storeFile("text/plain", "file content");

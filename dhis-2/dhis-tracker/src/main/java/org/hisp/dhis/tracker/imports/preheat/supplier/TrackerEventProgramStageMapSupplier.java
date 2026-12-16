@@ -31,6 +31,7 @@ package org.hisp.dhis.tracker.imports.preheat.supplier;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.tracker.imports.domain.Event;
@@ -94,10 +95,13 @@ public class TrackerEventProgramStageMapSupplier extends JdbcAbstractPreheatSupp
             .distinct()
             .toList();
 
+    Set<UID> generated = trackerObjects.getGeneratedUids();
     List<UID> enrollmentUids =
         trackerObjects.getEvents().stream()
             .map(TrackerEvent::getEnrollment)
             .filter(Objects::nonNull)
+            // an enrollment with a generated UID is new, it has no saved events
+            .filter(uid -> !generated.contains(uid))
             .distinct()
             .toList();
 
