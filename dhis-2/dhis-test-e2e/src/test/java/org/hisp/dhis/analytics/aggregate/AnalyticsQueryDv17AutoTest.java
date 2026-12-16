@@ -310,7 +310,7 @@ public class AnalyticsQueryDv17AutoTest extends AnalyticsApiTest {
     QueryParamsBuilder params =
         new QueryParamsBuilder()
             .add("skipMeta=true")
-            .add("dimension=dx:nOmzZHWGizN,pe:202201,ou:ImspTQPwCqd,LFsZ8v5v7rq:RkbOhHwiOgW");
+            .add("dimension=dx:nOmzZHWGizN,pe:2022,ou:ImspTQPwCqd,LFsZ8v5v7rq:RkbOhHwiOgW");
 
     // When
     ApiResponse response = actions.get(params);
