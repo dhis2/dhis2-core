@@ -35,6 +35,7 @@ import static java.util.stream.Collectors.toSet;
 import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
+import static org.hisp.dhis.analytics.AnalyticsConstants.KEY_USER_ORGUNIT;
 import static org.hisp.dhis.analytics.OrgUnitFieldType.ATTRIBUTE;
 import static org.hisp.dhis.analytics.SortOrder.ASC;
 import static org.hisp.dhis.analytics.SortOrder.DESC;
@@ -64,6 +65,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -672,6 +674,19 @@ public class EventQueryParams extends DataQueryParams {
     return item instanceof OrganisationUnit ou ? ou.getUid() + ":" + ou.getLevel() : item.getUid();
   }
 
+  /**
+   * Returns true if a query item or item filter has a filter with a user org unit keyword
+   * (USER_ORGUNIT, USER_ORGUNIT_CHILDREN, USER_ORGUNIT_GRANDCHILDREN), for example a stage.ou or an
+   * org unit data element filter.
+   */
+  private boolean hasUserOrgUnitItemFilter() {
+    return Stream.concat(items.stream(), itemFilters.stream())
+        .flatMap(item -> item.getFilters().stream())
+        .map(QueryFilter::getFilter)
+        .filter(Objects::nonNull)
+        .anyMatch(filter -> filter.contains(KEY_USER_ORGUNIT));
+  }
+
   /** Returns a unique key representing this query. The key is suitable for caching. */
   @Override
   public String getKey() {
@@ -705,6 +720,15 @@ public class EventQueryParams extends DataQueryParams {
           ou -> key.add("enrollmentOuDimension", getOrgUnitKeyComponent(ou)));
       enrollmentOuFilterItems.forEach(
           ou -> key.add("enrollmentOuFilter", getOrgUnitKeyComponent(ou)));
+    }
+
+    // Item filters such as stage.ou:USER_ORGUNIT are resolved against the user org units only when
+    // the SQL is built, so the result depends on the user and the key must say for which.
+    if (hasUserOrgUnitItemFilter()) {
+      userOrgUnits.stream()
+          .map(OrganisationUnit::getUid)
+          .sorted()
+          .forEach(uid -> key.add("userOrgUnit", uid));
     }
 
     return key.addIgnoreNull("value", value, () -> value.getUid())
