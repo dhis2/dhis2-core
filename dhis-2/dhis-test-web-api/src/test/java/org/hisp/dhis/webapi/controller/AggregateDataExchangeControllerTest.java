@@ -72,13 +72,17 @@ class AggregateDataExchangeControllerTest extends H2ControllerIntegrationTestBas
   @DisplayName("Transient exchange passes the authority gate with a public-add authority")
   void testTransientExchangeAllowedWithPublicAddAuthority() {
     switchToNewUser("publicAdd", "F_AGGREGATE_DATA_EXCHANGE_PUBLIC_ADD");
-    POST("/aggregateDataExchanges/exchange", TRANSIENT_EXCHANGE).content(HttpStatus.OK);
+    JsonMixed response =
+        POST("/aggregateDataExchanges/exchange", TRANSIENT_EXCHANGE).content(HttpStatus.OK);
+    assertEquals("OK", response.getString("httpStatus").string());
   }
 
   @Test
   @DisplayName("Transient exchange passes the authority gate with a private-add authority")
   void testTransientExchangeAllowedWithPrivateAddAuthority() {
     switchToNewUser("privateAdd", "F_AGGREGATE_DATA_EXCHANGE_PRIVATE_ADD");
-    POST("/aggregateDataExchanges/exchange", TRANSIENT_EXCHANGE).content(HttpStatus.OK);
+    JsonMixed response =
+        POST("/aggregateDataExchanges/exchange", TRANSIENT_EXCHANGE).content(HttpStatus.OK);
+    assertEquals("OK", response.getString("httpStatus").string());
   }
 }
