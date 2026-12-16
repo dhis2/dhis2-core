@@ -74,6 +74,7 @@ class DefaultDataEntryServiceLockStatusTest {
     service = new DefaultDataEntryService(store, idCoder, audit);
     when(store.getDataSetAocInApproval(DATA_SET)).thenReturn(List.of());
     when(store.getEntrySpanByAoc(any())).thenReturn(Map.of());
+    when(store.getDefaultCategoryOptionComboUid()).thenReturn(UID.of("cocDefault1"));
   }
 
   private static DataValueKey key() {

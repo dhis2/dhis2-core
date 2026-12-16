@@ -29,9 +29,7 @@
  */
 package org.hisp.dhis.tracker.imports.preheat.supplier.strategy;
 
-import com.google.common.collect.Lists;
 import jakarta.persistence.EntityManager;
-import java.util.ArrayList;
 import java.util.List;
 import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.hibernate.HibernateGenericStore;
@@ -71,23 +69,6 @@ public class RelationshipStrategy extends HibernateGenericStore<Relationship>
     List<String> uids =
         splitList.stream().flatMap(List::stream).filter(CodeGenerator::isValidUid).toList();
 
-    return getIncludingDeleted(uids);
-  }
-
-  private List<Relationship> getIncludingDeleted(List<String> uids) {
-    List<Relationship> relationships = new ArrayList<>();
-    List<List<String>> uidsPartitions = Lists.partition(uids, 20000);
-
-    for (List<String> uidsPartition : uidsPartitions) {
-      if (!uidsPartition.isEmpty()) {
-        relationships.addAll(
-            getSession()
-                .createQuery("from Relationship as r where r.uid in (:uids)", Relationship.class)
-                .setParameter("uids", uidsPartition)
-                .list());
-      }
-    }
-
-    return relationships;
+    return EntitiesByUid.find(getSession(), Relationship.class, "relationship", uids);
   }
 }

@@ -52,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.collect.Lists;
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -89,6 +90,7 @@ import org.hisp.dhis.dataelement.DataElementOperand;
 import org.hisp.dhis.dataelement.DataElementOperand.TotalType;
 import org.hisp.dhis.dataset.DataSet;
 import org.hisp.dhis.db.model.Database;
+import org.hisp.dhis.dxf2.datavalue.DataValue;
 import org.hisp.dhis.dxf2.datavalueset.DataValueSet;
 import org.hisp.dhis.external.conf.ConfigurationKey;
 import org.hisp.dhis.indicator.Indicator;
@@ -434,7 +436,7 @@ class AnalyticsUtilsTest extends TestBase {
     assertEquals("deabcdefghA", grid.getRow(0).get(0));
     assertNull(grid.getRow(0).get(3));
     assertNull(grid.getRow(0).get(4));
-    assertEquals(1, grid.getRow(0).get(5));
+    assertEquals(1L, grid.getRow(0).get(5));
     assertEquals("deabcdefghB", grid.getRow(1).get(0));
     assertNull(grid.getRow(1).get(3));
     assertNull(grid.getRow(1).get(4));
@@ -442,7 +444,7 @@ class AnalyticsUtilsTest extends TestBase {
     assertEquals("deabcdefghC", grid.getRow(2).get(0));
     assertNull(grid.getRow(2).get(3));
     assertEquals("ceabcdefghA", grid.getRow(2).get(4));
-    assertEquals(3, grid.getRow(2).get(5));
+    assertEquals(3L, grid.getRow(2).get(5));
     assertEquals("deabcdefghD", grid.getRow(3).get(0));
     assertEquals("ceabcdefghB", grid.getRow(3).get(3));
     assertNull(grid.getRow(3).get(4));
@@ -450,11 +452,53 @@ class AnalyticsUtilsTest extends TestBase {
     assertEquals("deabcdefghA", grid.getRow(4).get(0));
     assertEquals("ceabcdefghA", grid.getRow(4).get(3));
     assertNull(grid.getRow(4).get(4));
-    assertEquals(5, grid.getRow(4).get(5));
+    assertEquals(5L, grid.getRow(4).get(5));
     assertEquals("deabcdefghB", grid.getRow(5).get(0));
     assertEquals("ceabcdefghA", grid.getRow(5).get(3));
     assertNull(grid.getRow(5).get(4));
     assertEquals(0.01, (Double) grid.getRow(5).get(5), 6d);
+  }
+
+  @Test
+  void testHandleGridForDataValueSetOutsideIntRange() {
+    IndicatorType itA = new IndicatorType();
+    CategoryOptionCombo ocA = createCategoryOptionCombo('A');
+    ocA.setUid("ceabcdefghA");
+    DataElement deA = createDataElement('A');
+    deA.setUid("deabcdefghA");
+    deA.setValueType(ValueType.INTEGER);
+    DataElementOperand deoA = new DataElementOperand(deA, ocA);
+    Indicator inA = createIndicator('C', itA);
+    inA.setUid("inabcdefghA");
+    inA.setDecimals(0);
+    ProgramIndicator piA = new ProgramIndicator();
+    piA.setUid("piabcdefghA");
+    piA.setDimensionItemType(DimensionItemType.PROGRAM_INDICATOR);
+    piA.setDecimals(0);
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .addDimension(
+                new BaseDimensionalObject(
+                    DATA_X_DIM_ID, DimensionType.DATA_X, List.of(deA, deoA, inA, piA)))
+            .build();
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader(DATA_X_DIM_ID));
+    grid.addHeader(new GridHeader(ORGUNIT_DIM_ID));
+    grid.addHeader(new GridHeader(PERIOD_DIM_ID));
+    grid.addHeader(new GridHeader(VALUE_ID, VALUE_HEADER_NAME, ValueType.NUMBER, false, false));
+    grid.addRow().addValuesAsList(Lists.newArrayList("deabcdefghA", "ouA", "peA", 4.0E9));
+    grid.addRow()
+        .addValuesAsList(Lists.newArrayList("deabcdefghA.ceabcdefghA", "ouB", "peB", 2147483648d));
+    grid.addRow().addValuesAsList(Lists.newArrayList("inabcdefghA", "ouC", "peA", 5.0E9));
+    grid.addRow().addValuesAsList(Lists.newArrayList("piabcdefghA", "ouD", "peB", -3.0E9));
+    grid.addRow().addValuesAsList(Lists.newArrayList("deabcdefghA", "ouE", "peA", 2147483647d));
+
+    AnalyticsUtils.handleGridForDataValueSet(params, grid);
+    DataValueSet dvs = AnalyticsUtils.getDataValueSet(params, grid);
+
+    List<String> values = dvs.getDataValues().stream().map(DataValue::getValue).toList();
+    assertEquals(
+        List.of("4000000000", "2147483648", "5000000000", "-3000000000", "2147483647"), values);
   }
 
   @Test
@@ -564,14 +608,14 @@ class AnalyticsUtilsTest extends TestBase {
     assertEquals("peB", dvs.getDataValues().get(1).getPeriod());
     assertNull(dvs.getDataValues().get(1).getCategoryOptionCombo());
     assertNull(dvs.getDataValues().get(1).getAttributeOptionCombo());
-    assertEquals("2.0", dvs.getDataValues().get(1).getValue());
+    assertEquals("2", dvs.getDataValues().get(1).getValue());
 
     assertEquals("dxB", dvs.getDataValues().get(4).getDataElement());
     assertEquals("ouA", dvs.getDataValues().get(4).getOrgUnit());
     assertEquals("peA", dvs.getDataValues().get(4).getPeriod());
     assertEquals("coA", dvs.getDataValues().get(4).getCategoryOptionCombo());
     assertNull(dvs.getDataValues().get(4).getAttributeOptionCombo());
-    assertEquals("5.0", dvs.getDataValues().get(4).getValue());
+    assertEquals("5", dvs.getDataValues().get(4).getValue());
 
     assertEquals("dxC", dvs.getDataValues().get(6).getDataElement());
     assertEquals("ouA", dvs.getDataValues().get(6).getOrgUnit());
@@ -585,7 +629,7 @@ class AnalyticsUtilsTest extends TestBase {
     assertEquals("peA", dvs.getDataValues().get(8).getPeriod());
     assertEquals("coB", dvs.getDataValues().get(8).getCategoryOptionCombo());
     assertNull(dvs.getDataValues().get(8).getAttributeOptionCombo());
-    assertEquals("9.0", dvs.getDataValues().get(8).getValue());
+    assertEquals("9", dvs.getDataValues().get(8).getValue());
 
     assertEquals("dxE", dvs.getDataValues().get(9).getDataElement());
     assertEquals("ouA", dvs.getDataValues().get(9).getOrgUnit());
@@ -593,6 +637,50 @@ class AnalyticsUtilsTest extends TestBase {
     assertNull(dvs.getDataValues().get(9).getCategoryOptionCombo());
     assertNull(dvs.getDataValues().get(9).getAttributeOptionCombo());
     assertEquals("10", dvs.getDataValues().get(9).getValue());
+  }
+
+  @Test
+  void testGetDataValueSetFromGridWritesPlainValues() {
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader(DATA_X_DIM_ID));
+    grid.addHeader(new GridHeader(ORGUNIT_DIM_ID));
+    grid.addHeader(new GridHeader(PERIOD_DIM_ID));
+    grid.addHeader(new GridHeader(CATEGORYOPTIONCOMBO_DIM_ID));
+    grid.addHeader(new GridHeader(ATTRIBUTEOPTIONCOMBO_DIM_ID));
+    grid.addHeader(new GridHeader(VALUE_ID, VALUE_HEADER_NAME, ValueType.NUMBER, false, false));
+    grid.addRow().addValuesAsList(Lists.newArrayList("dxA", "ouA", "peA", null, null, 12345678.9));
+    grid.addRow().addValuesAsList(Lists.newArrayList("dxB", "ouB", "peB", null, null, 0.0005));
+    grid.addRow().addValuesAsList(Lists.newArrayList("dxC", "ouC", "peA", null, null, 72.5));
+    grid.addRow().addValuesAsList(Lists.newArrayList("dxD", "ouD", "peB", null, null, 72869d));
+    grid.addRow().addValuesAsList(Lists.newArrayList("dxE", "ouE", "peA", null, null, 7));
+
+    DataValueSet dvs = AnalyticsUtils.getDataValueSet(DataQueryParams.newBuilder().build(), grid);
+
+    assertEquals("12345678.9", dvs.getDataValues().get(0).getValue());
+    assertEquals("0.0005", dvs.getDataValues().get(1).getValue());
+    assertEquals("72.5", dvs.getDataValues().get(2).getValue());
+    assertEquals("72869", dvs.getDataValues().get(3).getValue());
+    assertEquals("7", dvs.getDataValues().get(4).getValue());
+  }
+
+  @Test
+  void testToPlainString() {
+    assertEquals("72.5", AnalyticsUtils.toPlainString(72.5d));
+    assertEquals("72869", AnalyticsUtils.toPlainString(72869d));
+    assertEquals("9999999.5", AnalyticsUtils.toPlainString(9999999.5));
+    assertEquals("10000000", AnalyticsUtils.toPlainString(1.0E7));
+    assertEquals("12345678.9", AnalyticsUtils.toPlainString(12345678.9));
+    assertEquals("3000000000", AnalyticsUtils.toPlainString(3.0E9));
+    assertEquals("0.001", AnalyticsUtils.toPlainString(0.001));
+    assertEquals("0.0005", AnalyticsUtils.toPlainString(0.0005));
+    assertEquals("-0.00000015", AnalyticsUtils.toPlainString(-1.5E-7));
+    assertEquals("0.3", AnalyticsUtils.toPlainString(0.3));
+    assertEquals("0", AnalyticsUtils.toPlainString(0d));
+    assertEquals("0", AnalyticsUtils.toPlainString(-0d));
+    assertEquals("12345678.9", AnalyticsUtils.toPlainString(new BigDecimal("1.23456789E+7")));
+    assertEquals("7", AnalyticsUtils.toPlainString(7));
+    assertEquals("Male", AnalyticsUtils.toPlainString("Male"));
+    assertEquals("NaN", AnalyticsUtils.toPlainString(Double.NaN));
   }
 
   @Test
@@ -728,7 +816,7 @@ class AnalyticsUtilsTest extends TestBase {
   }
 
   @Test
-  void testGetIntegerOrValue() {
+  void testGetLongOrValue() {
     ProgramIndicator pi = new ProgramIndicator();
     pi.setUid(CodeGenerator.generateUid());
     pi.setDimensionItemType(DimensionItemType.PROGRAM_INDICATOR);
@@ -736,8 +824,9 @@ class AnalyticsUtilsTest extends TestBase {
     DataElement de = new DataElement();
     de.setUid(CodeGenerator.generateUid());
     de.setValueType(ValueType.TEXT);
-    assertEquals(5, AnalyticsUtils.getIntegerOrValue(5d, pi));
-    assertEquals("Male", AnalyticsUtils.getIntegerOrValue("Male", de));
+    assertEquals(5L, AnalyticsUtils.getLongOrValue(5d, pi));
+    assertEquals(4000000000L, AnalyticsUtils.getLongOrValue(4.0E9, pi));
+    assertEquals("Male", AnalyticsUtils.getLongOrValue("Male", de));
   }
 
   @Test

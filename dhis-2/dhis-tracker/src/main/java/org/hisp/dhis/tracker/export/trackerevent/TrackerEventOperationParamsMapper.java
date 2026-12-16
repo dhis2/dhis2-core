@@ -257,7 +257,7 @@ class TrackerEventOperationParamsMapper {
                 attributeFilter.getKey()));
       }
 
-      validateAttributeIsAllowed(tea, "filter", program, null, List.of());
+      validateAttributeIsAllowed(tea, "filter", program, null, List.of(), List.of());
 
       validateAttributeOperators(attributeFilter, tea);
 
@@ -294,7 +294,7 @@ class TrackerEventOperationParamsMapper {
                   + "' as its neither a data element nor a tracked entity attribute. Events can be"
                   + " ordered by event fields, data elements and tracked entity attributes.");
         }
-        validateAttributeIsAllowed(tea, "order by", program, null, List.of());
+        validateAttributeIsAllowed(tea, "order by", program, null, List.of(), List.of());
 
         params.orderBy(tea, order.getDirection());
       } else {
