@@ -365,7 +365,7 @@ public class AnalyticsQueryDv17AutoTest extends AnalyticsApiTest {
         actualHeaders,
         Map.of(
             "dx",
-            "JUDwywDtmEM",
+            "nOmzZHWGizN",
             "pe",
             "2022",
             "ou",
@@ -373,6 +373,6 @@ public class AnalyticsQueryDv17AutoTest extends AnalyticsApiTest {
             "LFsZ8v5v7rq",
             "RkbOhHwiOgW",
             "value",
-            "10.0"));
+            "2.0"));
   }
 }
