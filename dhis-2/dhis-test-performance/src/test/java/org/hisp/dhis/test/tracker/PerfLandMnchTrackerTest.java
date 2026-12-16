@@ -172,8 +172,11 @@ import org.slf4j.LoggerFactory;
  * which drops what the clerk does not own after paging, returns her too. {@code -Dclerks}, {@code
  * -Dchildren} and {@code -Dwomen} read other files.
  *
- * <p>The thresholds are those of the same requests in {@link TrackerTest}, calibrated on Sierra
- * Leone, for EIR and for ANC but its like searches by the ANC ID. The other requests have none yet.
+ * <p>The p95 thresholds are calibrated on 7 runs per profile of this test on master with #26625,
+ * with the formula of {@link TrackerTest}'s (#23623), {@code max(ceil(max_p95 * factor) + 15, 25)}
+ * ms: factor 1.1 in smoke, 1.3 in load, the factors that 7 nightlies before #26625 passed with, as
+ * load's p95s vary more from night to night. Every request has one but the login and those with a
+ * few samples per run in load, too few for a p95.
  *
  * <p>The journeys are built for a {@link TrackerProgram}, {@link #EIR} or {@link #ANC}, with its
  * UIDs: the values of {@code children.csv} belong to EIR's attributes, those of {@code women.csv}
@@ -213,12 +216,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
               new SearchAttribute("ENRjVGxVL6l", "#{familyEq}", "#{familyLike}")),
           // Unique System Identifier (EPI)
           new Identifier("KSr2yTdu1AI", "unique ID", true, "#{epi}"),
-          thresholds(
-              "Birth",
-              p95(25, 116, Visit.JOURNEY, Visit.SEARCH, "No match, like"),
-              p95(51, 172, Visit.JOURNEY, Visit.SEARCH, "Names, like"),
-              p95(42, 102, Visit.JOURNEY, Visit.SEARCH, "Names, eq"),
-              p95(29, 151, AndroidClient.JOURNEY, "Search, like")),
+          eirThresholds(),
           new Immunization(
               "s53RFfXA75f", // Immunization
               "HdzfEcDLnhX", // EIR - Vaccination place
@@ -244,8 +242,6 @@ public class PerfLandMnchTrackerTest extends Simulation {
   // by names. The test searches by the ANC ID, the woman's whole ID for like as for eq, as one ID
   // matches one woman. The ANC ID is not unique, so it has no search of its own and the event
   // working list filters it with like. Repeatable Quick Check as the event working list's stage.
-  // EIR's thresholds of the requests ANC shares with it, but not of its like searches: without a
-  // trigram index on the ANC ID they read every ANC ID, 2 to 5 times over EIR's smoke thresholds.
   //
   // A visit is a contact: an event of each of the 5 stages dbgen fills on a contact, Quick Check
   // first, as a rule shows the other 4 only once its "No danger signs" is ticked. The values are
@@ -266,10 +262,7 @@ public class PerfLandMnchTrackerTest extends Simulation {
           // ANC.A4. Unique identification
           List.of(new SearchAttribute("PpEGiQurAll", "#{ancId}", "#{ancId}")),
           new Identifier("PpEGiQurAll", "ANC ID", false, "#{ancId}"),
-          thresholds(
-              "Quick Check",
-              // EIR's Names, eq
-              p95(42, 102, Visit.JOURNEY, Visit.SEARCH, "ANC ID, eq")),
+          ancThresholds(),
           new Contact(
               List.of(
                   new ContactStage("XznDErihed9", "Quick Check"),
@@ -704,60 +697,166 @@ public class PerfLandMnchTrackerTest extends Simulation {
     }
   }
 
-  /** A p95 threshold per profile of the request at {@code path}, below the program's group. */
-  private static Map.Entry<String, Map<Profile, Integer>> p95(int smoke, int load, String... path) {
-    return Map.entry(String.join(" / ", path), Map.of(Profile.SMOKE, smoke, Profile.LOAD, load));
+  /** The p95 threshold of the request at {@code path} below the program's group, per profile. */
+  private static Stream<Map.Entry<String, Map<Profile, Integer>>> p95(
+      int smoke, int load, String path) {
+    return Stream.of(Map.entry(path, Map.of(Profile.SMOKE, smoke, Profile.LOAD, load)));
   }
 
   /**
-   * The thresholds of a program: {@link TrackerTest}'s of the same requests, calibrated on Sierra
-   * Leone, of the requests whose names are the same in every program, with its event working list
-   * of the stage {@code stageName}, and its {@code own}.
+   * The p95 thresholds of the request at {@code path} below the program's group, named after its
+   * facility band: per band in smoke, of {@link #bands}, over all bands in load.
    */
+  private static Stream<Map.Entry<String, Map<Profile, Integer>>> p95(
+      int[] smoke, int load, String path) {
+    List<String> bands = Band.FACILITY.values;
+    return Stream.concat(
+        Stream.of(Map.entry(path, Map.of(Profile.LOAD, load))),
+        IntStream.range(0, bands.size())
+            .mapToObj(
+                i -> Map.entry(path + " [" + bands.get(i) + "]", Map.of(Profile.SMOKE, smoke[i]))));
+  }
+
+  /** Smoke's p95 thresholds of a request per facility band. */
+  private static int[] bands(int small, int median, int large, int largest) {
+    return new int[] {small, median, large, largest};
+  }
+
   @SafeVarargs
   private static Map<String, Map<Profile, Integer>> thresholds(
-      String stageName, Map.Entry<String, Map<Profile, Integer>>... own) {
-    return Stream.concat(
-            Stream.of(
-                p95(25, 35, Visit.JOURNEY, Visit.SEARCH, "No match, eq"),
-                p95(
-                    25,
-                    28,
-                    EventWorkingList.journey(stageName),
-                    WORKING_LIST,
-                    "Tracked entities of events, enrollment details"),
-                p95(
-                    41,
-                    96,
-                    TrackedEntityWorkingList.JOURNEY,
-                    OpenTrackedEntity.DASHBOARD,
-                    "Tracked entity, enrollments with events"),
-                p95(
-                    25,
-                    46,
-                    TrackedEntityWorkingList.JOURNEY,
-                    OpenTrackedEntity.DASHBOARD,
-                    "Enrollment"),
-                p95(
-                    25,
-                    25,
-                    TrackedEntityWorkingList.JOURNEY,
-                    OpenTrackedEntity.DASHBOARD,
-                    "Relationships of tracked entity"),
-                p95(
-                    41,
-                    107,
-                    TrackedEntityWorkingList.JOURNEY,
-                    OpenTrackedEntity.EVENT_PAGE,
-                    "Event"),
-                p95(
-                    25,
-                    28,
-                    TrackedEntityWorkingList.JOURNEY,
-                    OpenTrackedEntity.EVENT_PAGE,
-                    "Relationships of event")),
-            Arrays.stream(own))
+      Stream<Map.Entry<String, Map<Profile, Integer>>>... requests) {
+    return Arrays.stream(requests)
+        .flatMap(Function.identity())
         .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  /** The p95 thresholds of {@link #EIR}, in ms. */
+  private static Map<String, Map<Profile, Integer>> eirThresholds() {
+    return thresholds(
+        p95(bands(462, 432, 472, 392), 721, "Android / First sync page"),
+        p95(41, 61, "Android / Search, like"),
+        p95(bands(35, 40, 56, 111), 153, "Birth event working list / Working list / Events"),
+        p95(
+            bands(40, 45, 61, 111),
+            158,
+            "Birth event working list / Working list / Events, all fields"),
+        p95(33, 47, "Birth event working list / Working list / Tracked entities of events"),
+        p95(
+            34,
+            47,
+            "Birth event working list / Working list / Tracked entities of events, enrollment details"),
+        p95(35, 48, "Birth event working list / Working list, by unique ID / Events by unique ID"),
+        p95(
+            40,
+            58,
+            "Birth event working list / Working list, by unique ID / Events by unique ID, search scope, all fields"),
+        p95(41, 49, "Tracked entity working list / Enrollment dashboard / Enrollment"),
+        p95(
+            25,
+            28,
+            "Tracked entity working list / Enrollment dashboard / Relationships of tracked entity"),
+        p95(57, 86, "Tracked entity working list / Enrollment dashboard / Tracked entity"),
+        p95(
+            53,
+            75,
+            "Tracked entity working list / Enrollment dashboard / Tracked entity, enrollments with events"),
+        p95(67, 106, "Tracked entity working list / Event page / Event"),
+        p95(25, 25, "Tracked entity working list / Event page / Relationships of event"),
+        p95(bands(30, 33, 33, 29), 45, "Tracked entity working list / Working list / First page"),
+        p95(
+            bands(87, 77, 76, 69),
+            126,
+            "Tracked entity working list / Working list / First page, all fields"),
+        p95(
+            bands(31, 31, 33, 29),
+            44,
+            "Tracked entity working list / Working list, active / Active"),
+        p95(
+            bands(173, 99, 89, 79),
+            231,
+            "Tracked entity working list / Working list, active / Active, names from A, search scope, all fields"),
+        p95(42, 54, "Visit / Enrollment dashboard / Enrollment"),
+        p95(25, 30, "Visit / Enrollment dashboard / Relationships of tracked entity"),
+        p95(62, 91, "Visit / Enrollment dashboard / Tracked entity"),
+        p95(55, 86, "Visit / Enrollment dashboard / Tracked entity, enrollments with events"),
+        p95(68, 105, "Visit / Event page / Event"),
+        p95(25, 25, "Visit / Event page / Relationships of event"),
+        p95(74, 114, "Visit / Immunization / Complete scheduled event"),
+        p95(71, 105, "Visit / Immunization / Schedule next event"),
+        p95(63, 97, "Visit / Search / Names, eq"),
+        p95(67, 101, "Visit / Search / Names, like"),
+        p95(31, 43, "Visit / Search / No match, eq"),
+        p95(32, 44, "Visit / Search / No match, like"),
+        p95(29, 38, "Visit / Search / Unique ID"));
+  }
+
+  /**
+   * The p95 thresholds of {@link #ANC}, in ms. Its like searches by the ANC ID read every ANC ID,
+   * as it has no trigram index.
+   */
+  private static Map<String, Map<Profile, Integer>> ancThresholds() {
+    return thresholds(
+        p95(bands(1048, 568, 364, 218), 1144, "Android / First sync page"),
+        p95(132, 325, "Android / Search, like"),
+        p95(bands(33, 36, 53, 113), 142, "Quick Check event working list / Working list / Events"),
+        p95(
+            bands(39, 46, 68, 195),
+            259,
+            "Quick Check event working list / Working list / Events, all fields"),
+        p95(32, 44, "Quick Check event working list / Working list / Tracked entities of events"),
+        p95(
+            32,
+            44,
+            "Quick Check event working list / Working list / Tracked entities of events, enrollment details"),
+        p95(74, 105, "Quick Check event working list / Working list, by ANC ID / Events by ANC ID"),
+        p95(
+            220,
+            435,
+            "Quick Check event working list / Working list, by ANC ID / Events by ANC ID, search scope, all fields"),
+        p95(40, 49, "Tracked entity working list / Enrollment dashboard / Enrollment"),
+        p95(
+            25,
+            25,
+            "Tracked entity working list / Enrollment dashboard / Relationships of tracked entity"),
+        p95(65, 108, "Tracked entity working list / Enrollment dashboard / Tracked entity"),
+        p95(
+            62,
+            93,
+            "Tracked entity working list / Enrollment dashboard / Tracked entity, enrollments with events"),
+        p95(64, 112, "Tracked entity working list / Event page / Event"),
+        p95(25, 25, "Tracked entity working list / Event page / Relationships of event"),
+        p95(bands(32, 32, 96, 29), 272, "Tracked entity working list / Working list / First page"),
+        p95(
+            bands(205, 152, 175, 108),
+            433,
+            "Tracked entity working list / Working list / First page, all fields"),
+        p95(
+            bands(31, 30, 110, 29),
+            164,
+            "Tracked entity working list / Working list, active / Active"),
+        p95(
+            bands(111, 111, 110, 111),
+            178,
+            "Tracked entity working list / Working list, active / Active, ANC ID from A, search scope, all fields"),
+        p95(87, 135, "Visit / Contact / Add completed Counselling and Treatment"),
+        p95(88, 134, "Visit / Contact / Add completed Laboratory Tests and Imaging"),
+        p95(85, 127, "Visit / Contact / Add completed Physical Examinations"),
+        p95(85, 138, "Visit / Contact / Add completed Quick Check"),
+        p95(87, 135, "Visit / Contact / Add completed Symptoms and Follow-up"),
+        p95(75, 113, "Visit / Contact / Complete scheduled Laboratory Tests and Imaging"),
+        p95(67, 105, "Visit / Contact / Complete scheduled Quick Check"),
+        p95(89, 138, "Visit / Enrollment / Complete"),
+        p95(69, 104, "Visit / Enrollment / Enroll again"),
+        p95(40, 51, "Visit / Enrollment dashboard / Enrollment"),
+        p95(25, 31, "Visit / Enrollment dashboard / Relationships of tracked entity"),
+        p95(77, 113, "Visit / Enrollment dashboard / Tracked entity"),
+        p95(74, 113, "Visit / Enrollment dashboard / Tracked entity, enrollments with events"),
+        p95(72, 110, "Visit / Event page / Event"),
+        p95(25, 25, "Visit / Event page / Relationships of event"),
+        p95(74, 112, "Visit / Search / ANC ID, eq"),
+        p95(165, 364, "Visit / Search / ANC ID, like"),
+        p95(25, 31, "Visit / Search / No match, eq"),
+        p95(107, 246, "Visit / Search / No match, like"));
   }
 
   /**

@@ -4,7 +4,7 @@
 
 pipeline {
     agent {
-        label 'ec2-jdk11-large-spot'
+        label 'ec2-jdk17'
     }
 
     parameters {
@@ -20,6 +20,7 @@ pipeline {
         stage('Rebuild Docker images') {
             environment {
                 OLD_VERSION_SCHEMA_PREFIX = '2'
+                IMAGE_REPOSITORY = 'dhis2/core'
                 SUPPORTED_VERSIONS_JSON = sh(returnStdout: true, script: 'curl -fsSL "https://releases.dhis2.org/v1/versions/stable.json" | jq -r \'.versions[] | select(.supported == true)\'').trim()
             }
 
@@ -53,16 +54,20 @@ pipeline {
                             sh """#!/bin/bash
                                 export VERSION_NAME=\$(jq -r '.patchVersions[] | select(.displayName == \"$version\") .name' <<< \$SUPPORTED_VERSIONS_JSON)
                                 export DHIS2_VERSION=\$VERSION_NAME
-                                export DHIS2_DB_DUMP_URL="https://databases.dhis2.org/sierra-leone/\$DHIS2_VERSION/dhis2-db-sierra-leone.sql.gz"
-                                export DHIS2_IMAGE="dhis2/core:\$DHIS2_VERSION"
+                                # Hotfix releases (2.M.m.p) have no database of their own, they use the one of 2.M.m.
+                                export DHIS2_DB_DUMP_URL="https://databases.dhis2.org/sierra-leone/\$(cut -d. -f1-3 <<< \$DHIS2_VERSION)/dhis2-db-sierra-leone.sql.gz"
+                                # The M.m.p tag is the one every rebuild pushes.
+                                export DHIS2_IMAGE="\$IMAGE_REPOSITORY:$version"
                                 export GIT_BRANCH=\$DHIS2_VERSION
-                                export GIT_COMMIT=\$(git rev-parse \$VERSION_NAME)
+                                # Release tags are annotated: without ^{commit} this is the id of the tag, not of the commit.
+                                export GIT_COMMIT=\$(git rev-parse "\${VERSION_NAME}^{commit}")
                                 echo "DHIS2 version is \$DHIS2_VERSION"
                                 echo "Git commit is \$GIT_COMMIT"
 
                                 ./dhis-2/build-docker-image.sh -t \"$version\" -r
 
-                                docker compose up -d
+                                # docker-compose.yml takes the database credentials from the environment.
+                                docker compose --env-file .env.example up -d --pull always
                             """
 
                             catchError(message: "DHIS2 version ${version} didn't respond with 200", buildResult: 'FAILURE', stageResult: 'FAILURE') {
@@ -71,7 +76,7 @@ pipeline {
                                 }
                             }
 
-                            sh 'docker compose down --remove-orphans --volumes'
+                            sh 'docker compose --env-file .env.example down --remove-orphans --volumes'
                         }
                     }
                 }
