@@ -183,7 +183,8 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
     enableGranularAccess();
     switchContextToUser(user);
 
-    GET("/tracker/relationships?trackedEntity={id}", TE).content(HttpStatus.FORBIDDEN);
+    assertEquals(
+        HttpStatus.FORBIDDEN, GET("/tracker/relationships?trackedEntity={id}", TE).status());
   }
 
   @Test
@@ -192,7 +193,10 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
     enableGranularAccess();
     switchContextToUser(user);
 
-    GET("/tracker/relationships?trackedEntity={id}", TE).content(HttpStatus.OK);
+    JsonObject response =
+        GET("/tracker/relationships?trackedEntity={id}", TE).content(HttpStatus.OK);
+
+    assertEquals(List.of(), getUids(response, "relationships", "relationship"));
   }
 
   @Test
@@ -200,7 +204,9 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
     enableGranularAccess();
     switchContextToUser(user);
 
-    GET("/tracker/relationships?enrollment={id}", TE_ENROLLMENT).content(HttpStatus.FORBIDDEN);
+    assertEquals(
+        HttpStatus.FORBIDDEN,
+        GET("/tracker/relationships?enrollment={id}", TE_ENROLLMENT).status());
   }
 
   @Test
@@ -209,7 +215,10 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
     enableGranularAccess();
     switchContextToUser(user);
 
-    GET("/tracker/relationships?enrollment={id}", TE_ENROLLMENT).content(HttpStatus.OK);
+    JsonObject response =
+        GET("/tracker/relationships?enrollment={id}", TE_ENROLLMENT).content(HttpStatus.OK);
+
+    assertEquals(List.of(), getUids(response, "relationships", "relationship"));
   }
 
   @Test
@@ -217,7 +226,7 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
     enableGranularAccess();
     switchContextToUser(user);
 
-    GET("/tracker/relationships?event={id}", TE_EVENT).content(HttpStatus.FORBIDDEN);
+    assertEquals(HttpStatus.FORBIDDEN, GET("/tracker/relationships?event={id}", TE_EVENT).status());
   }
 
   @Test
@@ -226,7 +235,9 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
     enableGranularAccess();
     switchContextToUser(user);
 
-    GET("/tracker/relationships?event={id}", TE_EVENT).content(HttpStatus.OK);
+    JsonObject response = GET("/tracker/relationships?event={id}", TE_EVENT).content(HttpStatus.OK);
+
+    assertEquals(List.of(), getUids(response, "relationships", "relationship"));
   }
 
   @Test
