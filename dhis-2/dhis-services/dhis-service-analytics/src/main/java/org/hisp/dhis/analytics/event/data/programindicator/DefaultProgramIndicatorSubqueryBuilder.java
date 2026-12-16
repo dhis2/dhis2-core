@@ -224,7 +224,7 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
 
     // 4. Build Join Clauses
     String innerJoinSql = buildInnerJoinsForFilters(filterResult.filterAliases(), cteContext);
-    String leftJoinSql = buildLeftJoinsForAllValueCtes(cteContext);
+    String leftJoinSql = buildLeftJoinsForAllValueCtes(cteContext, expandedSql.valueAliases());
 
     // 5. Build Where Clause
     String whereClause = buildWhereClause(expandedSql.processedFilterSql());
@@ -273,7 +273,8 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
     }
 
     ProcessedSql expandedSql =
-        expandRelationshipCountPlaceholders(new ProcessedSql(expressionSql, filterSql), cteContext);
+        expandRelationshipCountPlaceholders(
+            new ProcessedSql(expressionSql, filterSql, Set.of()), cteContext);
 
     String mainCteSql =
         assembleMainPiCteSql(
@@ -431,7 +432,10 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
             d2FunctionAliasMap,
             sqlBuilder);
 
-    return new ProcessedSql(finalProcessedExpressionSql, finalProcessedFilterSql);
+    Set<String> valueAliases = new HashSet<>(variableAliasMap.values());
+    valueAliases.addAll(psdeAliasMap.values());
+    valueAliases.addAll(d2FunctionAliasMap.values());
+    return new ProcessedSql(finalProcessedExpressionSql, finalProcessedFilterSql, valueAliases);
   }
 
   private ProcessedSql expandRelationshipCountPlaceholders(
@@ -440,7 +444,8 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
         RelationshipCountJoinExpander.expand(
             processedSql.processedExpressionSql(), cteContext, SUBQUERY_TABLE_ALIAS, sqlBuilder),
         RelationshipCountJoinExpander.expand(
-            processedSql.processedFilterSql(), cteContext, SUBQUERY_TABLE_ALIAS, sqlBuilder));
+            processedSql.processedFilterSql(), cteContext, SUBQUERY_TABLE_ALIAS, sqlBuilder),
+        processedSql.valueAliases());
   }
 
   /** Builds the INNER JOIN clause string for simple Filter CTEs. */
@@ -530,9 +535,10 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
    * and reduced cognitive complexity.
    *
    * @param cteContext The CTE context containing definitions.
+   * @param valueAliases Value CTEs referenced by this indicator's expression or filter.
    * @return The combined LEFT JOIN SQL string.
    */
-  String buildLeftJoinsForAllValueCtes(CteContext cteContext) {
+  String buildLeftJoinsForAllValueCtes(CteContext cteContext, Set<String> valueAliases) {
     List<String> joinClauses = new ArrayList<>();
     Set<String> joinedAliases = new HashSet<>(); // Track aliases to avoid duplicate joins
 
@@ -547,7 +553,12 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
         continue;
       }
 
-      // Generate join based on type, skip if not a value CTE type
+      // Relationship counts are shared across indicators. Other value CTEs belong to
+      // the expression or filter that resolved their placeholders.
+      if (definition.getCteType() != CteDefinition.CteType.D2_RELATIONSHIP_COUNT
+          && !valueAliases.contains(definition.getAlias())) {
+        continue;
+      }
       String joinSql = generateJoinForCteDefinition(key, definition);
 
       if (joinSql != null) {
@@ -779,5 +790,6 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
 
   private record FilterProcessingResult(List<String> filterAliases, String complexFilterString) {}
 
-  private record ProcessedSql(String processedExpressionSql, String processedFilterSql) {}
+  private record ProcessedSql(
+      String processedExpressionSql, String processedFilterSql, Set<String> valueAliases) {}
 }
