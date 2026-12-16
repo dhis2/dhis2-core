@@ -83,9 +83,6 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
   /** Relationship type between two tracked entities of {@link #TE_TYPE}. */
   private static final String TE_TO_TE_RELATIONSHIP_TYPE = "m1575931405";
 
-  /** Relationship from {@link #TE} to an event. */
-  private static final String TE_RELATIONSHIP = "x8919212736";
-
   private static final String SUPERUSER = "tTgjgobT1oS";
 
   private static final String USER = "Z7870757a75";
