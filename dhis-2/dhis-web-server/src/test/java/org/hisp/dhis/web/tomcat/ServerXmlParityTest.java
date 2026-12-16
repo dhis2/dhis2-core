@@ -30,6 +30,7 @@
 package org.hisp.dhis.web.tomcat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -56,6 +57,7 @@ import org.apache.catalina.Host;
 import org.apache.catalina.connector.Connector;
 import org.apache.catalina.core.StandardContext;
 import org.apache.catalina.startup.Tomcat;
+import org.apache.catalina.valves.ErrorReportValve;
 import org.apache.tomcat.util.http.Rfc6265CookieProcessor;
 import org.apache.tomcat.util.http.SameSiteCookies;
 import org.junit.jupiter.api.Test;
@@ -192,6 +194,39 @@ class ServerXmlParityTest {
   }
 
   @Test
+  void hidesStackTraceAndServerVersionOnErrorPage(@TempDir Path baseDir) throws Exception {
+    Tomcat tomcat = Main.createTomcat(baseDir.toString(), 0, false, null);
+    tomcat.getConnector();
+    Context context = tomcat.addContext("", baseDir.toString());
+    Tomcat.addServlet(context, "failing", new FailingServlet());
+    context.addServletMappingDecoded("/", "failing");
+    tomcat.start();
+    try {
+      HttpRequest request =
+          HttpRequest.newBuilder(
+                  URI.create("http://127.0.0.1:" + tomcat.getConnector().getLocalPort() + "/"))
+              .build();
+      HttpResponse<String> response =
+          HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+
+      assertEquals(500, response.statusCode());
+      String body = response.body();
+      assertTrue(body.contains("HTTP Status 500"), body);
+      assertFalse(body.contains(FailingServlet.MESSAGE), body);
+      assertFalse(body.contains(FailingServlet.class.getName()), body);
+      assertFalse(body.contains("Apache Tomcat"), body);
+      long errorReportValves =
+          Arrays.stream(tomcat.getHost().getPipeline().getValves())
+              .filter(ErrorReportValve.class::isInstance)
+              .count();
+      assertEquals(1, errorReportValves);
+    } finally {
+      tomcat.stop();
+      tomcat.destroy();
+    }
+  }
+
+  @Test
   void listsOnlySetTomcatScriptVariables() {
     assertEquals(
         List.of("CATALINA_OPTS"),
@@ -202,6 +237,15 @@ class ServerXmlParityTest {
         Main.ignoredTomcatScriptVariables(
             Map.of("CATALINA_OPTS", "-Xmx2g", "JAVA_OPTS", "-Xms1g")));
     assertTrue(Main.ignoredTomcatScriptVariables(Map.of()).isEmpty());
+  }
+
+  private static class FailingServlet extends HttpServlet {
+    static final String MESSAGE = "failing servlet message";
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) {
+      throw new IllegalStateException(MESSAGE);
+    }
   }
 
   private static class OkServlet extends HttpServlet {

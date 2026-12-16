@@ -35,22 +35,29 @@ import javax.sql.DataSource;
 import org.hisp.dhis.deadline.Deadline;
 import org.hisp.dhis.deadline.DeadlineExceededException;
 import org.hisp.dhis.deadline.DeadlineHolder;
+import org.postgresql.PGStatement;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * A {@link JdbcTemplate} that bounds every statement it issues by the remaining budget of the
- * tracker export request on the current thread. Only tracker export reads go through it, which is
- * what keeps the timeout off every other product.
+ * The {@link JdbcTemplate} of the tracker export reads. Only they go through it, which keeps its
+ * statement settings off every other product. Every statement it issues is
  *
- * <p>Spring's own {@code DataSourceUtils.applyTimeout} cannot be reused: it reads a thread-bound
- * {@code ConnectionHolder} that these reads do not reliably run inside, and its fallback is a fixed
- * timeout rather than a shrinking budget.
+ * <ul>
+ *   <li>planned with its values on every execution, see {@code planEveryExecution}
+ *   <li>bounded by the remaining budget of the tracker export request on the current thread, see
+ *       {@code boundByDeadline}
+ * </ul>
+ *
+ * <p>Both are set per statement because the connection is pooled and shared with the rest of DHIS2.
+ * Spring's own {@code DataSourceUtils.applyTimeout} cannot be reused for the deadline: it reads a
+ * thread-bound {@code ConnectionHolder} that these reads do not reliably run inside, and its
+ * fallback is a fixed timeout rather than a shrinking budget.
  */
-public class DeadlineAwareJdbcTemplate extends JdbcTemplate {
+public class TrackerExportJdbcTemplate extends JdbcTemplate {
 
-  public DeadlineAwareJdbcTemplate(DataSource dataSource) {
+  public TrackerExportJdbcTemplate(DataSource dataSource) {
     super(dataSource);
   }
 
@@ -61,7 +68,23 @@ public class DeadlineAwareJdbcTemplate extends JdbcTemplate {
     // applies today, but calling super first means that if one ever does, it cannot replace our
     // shrinking budget with a fixed value.
     super.applyStatementSettings(stmt);
+    planEveryExecution(stmt);
+    boundByDeadline(stmt);
+  }
 
+  /**
+   * Never prepare export reads on the server, so Postgres plans every execution with its values.
+   * After 5 executions of a server prepared statement Postgres may switch to a generic plan, which
+   * knows neither the program, the org units nor the size of the AOC list, and is much slower for
+   * some of them. Costs a planning per execution.
+   */
+  private static void planEveryExecution(Statement stmt) throws SQLException {
+    if (stmt.isWrapperFor(PGStatement.class)) { // not on H2
+      stmt.unwrap(PGStatement.class).setPrepareThreshold(0);
+    }
+  }
+
+  private static void boundByDeadline(Statement stmt) throws SQLException {
     Deadline deadline = DeadlineHolder.get();
     if (deadline == null) {
       return; // feature off, or a background job rather than a request

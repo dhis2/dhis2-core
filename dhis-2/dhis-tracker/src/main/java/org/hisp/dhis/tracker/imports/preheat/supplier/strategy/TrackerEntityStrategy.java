@@ -29,9 +29,7 @@
  */
 package org.hisp.dhis.tracker.imports.preheat.supplier.strategy;
 
-import com.google.common.collect.Lists;
 import jakarta.persistence.EntityManager;
-import java.util.ArrayList;
 import java.util.List;
 import org.hisp.dhis.hibernate.HibernateGenericStore;
 import org.hisp.dhis.tracker.imports.preheat.TrackerPreheat;
@@ -60,29 +58,12 @@ public class TrackerEntityStrategy extends HibernateGenericStore<TrackedEntity>
   @Override
   public void add(List<List<String>> splitList, TrackerPreheat preheat) {
     for (List<String> ids : splitList) {
-      List<TrackedEntity> trackedEntities = getIncludingDeleted(ids);
+      List<TrackedEntity> trackedEntities =
+          EntitiesByUid.find(getSession(), TrackedEntity.class, "trackedentity", ids);
 
       preheat.putTrackedEntities(
           DetachUtils.detach(
               this.getClass().getAnnotation(StrategyFor.class).mapper(), trackedEntities));
     }
-  }
-
-  private List<TrackedEntity> getIncludingDeleted(List<String> uids) {
-    List<TrackedEntity> trackedEntities = new ArrayList<>();
-    List<List<String>> uidsPartitions = Lists.partition(uids, 20000);
-
-    for (List<String> uidsPartition : uidsPartitions) {
-      if (!uidsPartition.isEmpty()) {
-        trackedEntities.addAll(
-            getSession()
-                .createQuery(
-                    "from TrackedEntity as te where te.uid in (:uids)", TrackedEntity.class)
-                .setParameter("uids", uidsPartition)
-                .list());
-      }
-    }
-
-    return trackedEntities;
   }
 }

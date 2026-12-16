@@ -27,15 +27,22 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-      - name: Cache Maven repository
-        uses: actions/cache@v6
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
+      # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
         with:
-          # Same path and key as setup-java's `cache: maven` (the cache version hashes the literal
-          # path), so its caches are reused; restore-keys lets a pom change start from the newest
-          # older cache instead of an empty repo (GeoTools is only on repo.osgeo.org).
-          path: /home/runner/.m2/repository
-          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: setup-java-Linux-x64-maven-
+          path: |
+            /home/runner/.m2/repository
+          key: maven-${{ steps.cache-month.outputs.month }}-image-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ steps.cache-month.outputs.month }}-image-
+            maven-${{ steps.cache-month.outputs.month }}-
       - name: Build this checkout and run real eSignet E2E
         run: ./dhis-2/dhis-test-e2e/run-esignet-tests.sh
       - name: Upload test evidence

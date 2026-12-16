@@ -99,9 +99,7 @@ public class DefaultCompleteDataSetRegistrationService
     UID aoc = completion.attributeOptionCombo();
 
     CategoryOptionCombo attributeOptionCombo =
-        aoc == null
-            ? categoryService.getDefaultCategoryOptionCombo()
-            : categoryOptionComboStore.getByUidNoAcl(aoc.getValue());
+        categoryOptionComboStore.getByUidNoAcl(aoc.getValue());
     completeDataSetRegistrationStore.deleteCompleteDataSetRegistration(
         ds, pe, ou, UID.of(attributeOptionCombo));
 
