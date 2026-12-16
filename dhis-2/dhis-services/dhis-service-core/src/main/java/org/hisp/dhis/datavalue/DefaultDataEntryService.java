@@ -719,7 +719,6 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     }
 
     if (values.stream().allMatch(v -> v.deleted() == Boolean.TRUE)) return values;
-    boolean commentAllowsEmptyValue = store.getDataSetCommentAllowsEmptyValue(ds);
     List<UID> dataElements = values.stream().map(DataEntryValue::dataElement).distinct().toList();
     Map<String, Set<String>> optionsByDe = store.getOptionsByDataElements(dataElements.stream());
     Map<String, Set<String>> commentOptionsByDe =
@@ -733,13 +732,11 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       boolean isMultiText = type == ValueType.MULTI_TEXT;
       String val = normalizeValue(e, type);
       String comment = e.comment();
-      boolean allowEmptyValue =
-          e.deleted() == Boolean.TRUE || commentAllowsEmptyValue && !isEmpty(comment);
+      boolean allowEmptyValue = e.deleted() == Boolean.TRUE || !isEmpty(comment);
       // - require: value not null/empty (not for delete or deleted value)
       boolean emptyValue = isEmpty(val);
       if (emptyValue && !allowEmptyValue) {
-        ErrorCode code = commentAllowsEmptyValue ? ErrorCode.E8121 : ErrorCode.E8120;
-        errors.add(error(e, code, e.index()));
+        errors.add(error(e, ErrorCode.E8121, e.index()));
       } else {
         // - require: value valid for the DE value type?
         String error = emptyValue ? null : ValidationUtils.valueIsValid(val, type);
