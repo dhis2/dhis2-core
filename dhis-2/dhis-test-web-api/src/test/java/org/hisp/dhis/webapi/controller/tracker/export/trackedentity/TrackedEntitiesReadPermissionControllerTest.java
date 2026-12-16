@@ -290,28 +290,6 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
   }
 
   @Test
-  void shouldReturnReadPermissionInRelationshipWhenUserHasManageTrackedEntityAccessAuthority() {
-    setReadPermission(TE, "u_" + USER);
-    // the superuser has every authority, and can read the event the relationship points to
-    switchContextToUser(userService.getUser(SUPERUSER));
-
-    JsonObject relationship =
-        GET(
-                "/tracker/relationships?trackedEntity={id}&fields=relationship,from[trackedEntity[trackedEntity,readPermission]]",
-                TE)
-            .content(HttpStatus.OK)
-            .getList("relationships", JsonObject.class)
-            .stream()
-            .filter(r -> TE_RELATIONSHIP.equals(r.getString("relationship").string()))
-            .findFirst()
-            .orElseThrow();
-
-    assertEquals(
-        List.of("u_" + USER),
-        relationship.getArray("from.trackedEntity.readPermission").stringValues());
-  }
-
-  @Test
   void shouldFailToImportRelationshipToTrackedEntityWhenGranularAccessIsEnabledAndUserHasNoToken() {
     RelationshipType relationshipType =
         manager.get(RelationshipType.class, TE_TO_TE_RELATIONSHIP_TYPE);
