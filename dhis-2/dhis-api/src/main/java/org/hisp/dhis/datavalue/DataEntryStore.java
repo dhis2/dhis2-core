@@ -189,15 +189,6 @@ public interface DataEntryStore {
    */
   boolean getDataSetCanDataWrite(UID dataSet);
 
-  /**
-   * Check is adding a comment for a value is a valid substitute for not providing a value (use an
-   * empty value).
-   *
-   * @param dataSet the DS to check
-   * @return true, if the DS allows empty values in case a comment is provided instead
-   */
-  boolean getDataSetCommentAllowsEmptyValue(UID dataSet);
-
   double getDataSetExpiryDays(UID dataSet);
 
   int getDataSetOpenPeriodsOffset(UID dataSet);
