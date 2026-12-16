@@ -53,10 +53,11 @@ import java.util.Base64;
  * <p>The cost of the request grows with the aggregate metadata and with the org units it links:
  * data set org units (limited to the user's hierarchy) and the org unit restrictions of category
  * options (all of them, for every user). Run it on the platform-perf DB populated by {@code
- * scripts/populate-dataentry-metadata.sh}:
+ * scripts/populate-dataentry-metadata.sh}, whose profiles ({@code typical}, {@code asc}, {@code
+ * worst-case}) copy the shape of real aggregate systems:
  *
  * <pre>{@code
- * POPULATE_SCRIPT=scripts/populate-dataentry-metadata.sh \
+ * POPULATE_SCRIPT=scripts/populate-dataentry-metadata.sh POPULATE_PROFILE=typical \
  * DB_DIR=dev DB_TYPE=platform-perf DB_VERSION=44-2026-06-30 \
  * DHIS2_IMAGE=dhis2/core-dev:latest \
  * SIMULATION_CLASS=org.hisp.dhis.test.platform.DataEntryMetadataPerformanceTest \

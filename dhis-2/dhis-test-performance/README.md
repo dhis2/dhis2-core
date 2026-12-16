@@ -341,32 +341,36 @@ whose data capture org unit is one district (created in `before()`). HTTP cachin
 every request computes the document.
 
 The platform-perf DB has ~250k org units and ~250k users, but no data sets.
-`scripts/populate-dataentry-metadata.sh` adds synthetic aggregate metadata: data sets assigned to
-all facilities of a region, disaggregations of up to 100 option combos, option sets, and a partner
-attribute category on every data set. Pass it as `POPULATE_SCRIPT`:
+`scripts/populate-dataentry-metadata.sh` adds synthetic aggregate metadata shaped like real
+systems (measured on two national HMIS and a national school census): data sets of different
+sizes and period types, sections, indicators, disaggregations of mostly 1 to 6 category option
+combos, option sets, and data sets assigned to the facilities of some districts. Pass it as
+`POPULATE_SCRIPT`:
 
 ```sh
-POPULATE_SCRIPT=scripts/populate-dataentry-metadata.sh \
+POPULATE_SCRIPT=scripts/populate-dataentry-metadata.sh POPULATE_PROFILE=typical \
 DB_DIR=dev DB_TYPE=platform-perf DB_VERSION=44-2026-06-30 \
 DHIS2_IMAGE=dhis2/core-dev:latest \
 SIMULATION_CLASS=org.hisp.dhis.test.platform.DataEntryMetadataPerformanceTest \
 ./run-simulation.sh
 ```
 
+| Profile | Shape |
+|:---|:---|
+| `typical` (default) | HMIS-like: 60 data sets of 4 to 300 data elements, indicators on a few data sets. Every 3rd data set has a partner attribute combo with 40 options; 3 options are restricted to 5 facilities each. ~1M data set org unit links (4 per facility) |
+| `asc` | School census-like: 10 big data sets (~175 data elements, 10 sections, up to 261 indicators), Yearly, no attribute combo, ~300k data set org unit links |
+| `worst-case` | `typical`, but all 40 partner options are restricted to 6250 facilities each (250k restrictions). Not seen in real systems; it measures the cost of the restrictions |
+
 | Variable | Default | Description |
 |:---|:---|:---|
-| `POPULATE_PROFILE` | `regression` | `regression`: 20 data sets x 50 data elements, 50 partners without org unit restrictions. `worst-case`: as `regression`, but every partner restricted to the facilities of 5 districts (250k restrictions) |
-| `POPULATE_DATA_SETS` | from profile | Number of data sets; data set n is assigned to all facilities of region n |
-| `POPULATE_DATA_ELEMENTS_PER_DATA_SET` | from profile | Data elements per data set |
-| `POPULATE_SECTIONS_PER_DATA_SET` | `5` | Sections per data set |
+| `POPULATE_PROFILE` | `typical` | `typical`, `asc` or `worst-case` |
+| `POPULATE_DATA_SETS` | from profile | Number of data sets; sizes cycle through the profile's lists |
 | `POPULATE_PARTNERS` | from profile | Options of the partner attribute category |
-| `POPULATE_DISTRICTS_PER_PARTNER` | from profile | Districts whose facilities every partner option is restricted to; `0` for none |
-| `POPULATE_OPTION_SETS` | `20` | Option sets; every 5th data element uses one |
-| `POPULATE_OPTIONS_PER_OPTION_SET` | `25` | Options per option set |
+| `POPULATE_RESTRICTED_PARTNERS` | from profile | Partner options restricted to org units |
+| `POPULATE_FACILITIES_PER_RESTRICTED_PARTNER` | from profile | Facilities each restricted partner option is restricted to |
 
-Category option org unit restrictions are rare in practice, so `regression` has none. Use
-`worst-case` to measure them: the export loads the restricted org units of every category option,
-for every user.
+The data entry user can write data for partner 1 only, and every second data set includes the
+user's district.
 
 Available properties:
 
