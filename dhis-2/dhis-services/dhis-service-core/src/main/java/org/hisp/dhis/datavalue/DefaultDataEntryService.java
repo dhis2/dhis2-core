@@ -626,7 +626,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     if (!canSkip || !deletionsOnly) validateKeyConsistency(ds, source);
     if (!canSkip) validateEntryTimeliness(ds, source);
 
-    return new DataEntryGroup(ds, null, null, validateValues(ds, source.values(), errors));
+    return new DataEntryGroup(ds, null, null, validateValues(source.values(), errors));
   }
 
   /** Is the user allowed to write (capture) the data values? */
@@ -697,7 +697,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
    * errors list.
    */
   private List<DataEntryValue> validateValues(
-      UID ds, List<DataEntryValue> values, List<DataEntryError> errors) throws ConflictException {
+      List<DataEntryValue> values, List<DataEntryError> errors) throws ConflictException {
     if (values.isEmpty()) return values;
 
     // - require: no two values may affect the same data value (=key =row)
