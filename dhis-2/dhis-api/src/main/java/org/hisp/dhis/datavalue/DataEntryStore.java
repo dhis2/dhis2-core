@@ -369,7 +369,7 @@ public interface DataEntryStore {
    *
    * @param dataSet DS for scope
    * @param ouAocPairs distinct OU-AOC pairs
-   * @return for each OU-AOC pair from the input all the periods of the pair that have active
+   * @return for each OU-AOC pair from the input all the periods affecting the pair that have active
    *     approval (input pairs without any approval entries are not included in the result)
    */
   Map<UIDConnection, Set<String>> getApprovedIsoPeriodsByOrgUnitAocPairs(
