@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -45,6 +45,7 @@ import org.hisp.dhis.user.CurrentUser;
 import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.webapi.mvc.annotation.ApiVersion;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -65,6 +66,8 @@ public class AggregateDataExchangeController extends AbstractCrudController<Aggr
   private final AggregateDataExchangeService service;
 
   @PostMapping("/exchange")
+  @PreAuthorize(
+      "hasRole('ALL') or hasRole('F_AGGREGATE_DATA_EXCHANGE_PUBLIC_ADD') or hasRole('F_AGGREGATE_DATA_EXCHANGE_PRIVATE_ADD')")
   @ResponseStatus(value = HttpStatus.OK)
   public WebMessage runDataExchange(
       @RequestBody AggregateDataExchange exchange, @CurrentUser UserDetails userDetails) {
