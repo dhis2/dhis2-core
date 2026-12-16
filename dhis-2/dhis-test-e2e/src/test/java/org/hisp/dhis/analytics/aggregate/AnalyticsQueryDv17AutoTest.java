@@ -320,7 +320,7 @@ public class AnalyticsQueryDv17AutoTest extends AnalyticsApiTest {
     //    This helper checks basic counts and dimensions, adapting based on the runtime
     // 'expectPostgis' flag.
     validateResponseStructure(
-        response, false, 0, 5, 5); // Pass runtime flag, row count, and expected header counts
+        response, false, 1, 5, 5); // Pass runtime flag, row count, and expected header counts
 
     // 2. Extract Headers into a List of Maps for easy access by name
     List<Map<String, Object>> actualHeaders =
