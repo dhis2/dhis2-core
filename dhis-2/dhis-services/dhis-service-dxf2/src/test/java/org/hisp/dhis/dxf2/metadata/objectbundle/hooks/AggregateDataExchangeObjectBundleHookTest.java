@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -31,10 +31,13 @@ package org.hisp.dhis.dxf2.metadata.objectbundle.hooks;
 
 import static org.hisp.dhis.test.TestBase.getAggregateDataExchange;
 import static org.hisp.dhis.test.utils.Assertions.assertIsEmpty;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -51,6 +54,9 @@ import org.hisp.dhis.dataexchange.aggregate.TargetType;
 import org.hisp.dhis.dxf2.metadata.objectbundle.ObjectBundle;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.feedback.ErrorReport;
+import org.hisp.dhis.preheat.Preheat;
+import org.hisp.dhis.preheat.PreheatIdentifier;
+import org.jasypt.encryption.pbe.PooledPBEStringEncryptor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -65,6 +71,10 @@ class AggregateDataExchangeObjectBundleHookTest {
   @Mock private ObjectBundle objectBundle;
 
   @Mock private DimensionService dimensionService;
+
+  @Mock private PooledPBEStringEncryptor encryptor;
+
+  @Mock private Preheat preheat;
 
   @InjectMocks private AggregateDataExchangeObjectBundleHook objectBundleHook;
 
@@ -147,6 +157,7 @@ class AggregateDataExchangeObjectBundleHookTest {
 
     AggregateDataExchange exchange = getAggregateDataExchange('A');
     exchange.setTarget(target);
+    givenPersisted(exchange, null);
 
     assertErrorCode(ErrorCode.E4000, objectBundleHook.validate(exchange, objectBundle));
   }
@@ -245,8 +256,113 @@ class AggregateDataExchangeObjectBundleHookTest {
 
     AggregateDataExchange exchange = getAggregateDataExchange('A');
     exchange.setTarget(target);
+    givenPersisted(exchange, null);
 
     assertErrorCode(ErrorCode.E6305, objectBundleHook.validate(exchange, objectBundle));
+  }
+
+  @Test
+  void testValidateUpdateWithoutAccessTokenKeepsPersistedToken() {
+    AggregateDataExchange exchange = exchangeWith(api(URL_A, null, null, null));
+    givenPersisted(exchange, exchangeWith(api(URL_A, null, null, "encrypted-token")));
+
+    assertIsEmpty(objectBundleHook.validate(exchange, objectBundle));
+  }
+
+  @Test
+  void testValidateUpdateWithoutPasswordKeepsPersistedPassword() {
+    AggregateDataExchange exchange = exchangeWith(api(URL_A, "admin", null, null));
+    givenPersisted(exchange, exchangeWith(api(URL_A, "admin", "encrypted-password", null)));
+
+    assertIsEmpty(objectBundleHook.validate(exchange, objectBundle));
+  }
+
+  @Test
+  void testValidateUpdateWithChangedUrlRequiresAccessToken() {
+    AggregateDataExchange exchange = exchangeWith(api(URL_B, null, null, null));
+    givenPersisted(exchange, exchangeWith(api(URL_A, null, null, "encrypted-token")));
+
+    assertErrorCode(ErrorCode.E6305, objectBundleHook.validate(exchange, objectBundle));
+  }
+
+  @Test
+  void testValidateUpdateWithChangedUsernameRequiresPassword() {
+    AggregateDataExchange exchange = exchangeWith(api(URL_A, "other", null, null));
+    givenPersisted(exchange, exchangeWith(api(URL_A, "admin", "encrypted-password", null)));
+
+    assertErrorCode(ErrorCode.E6305, objectBundleHook.validate(exchange, objectBundle));
+  }
+
+  @Test
+  void testPreUpdateKeepsPersistedAccessToken() {
+    AggregateDataExchange exchange = exchangeWith(api(URL_A, null, null, null));
+    AggregateDataExchange persisted = exchangeWith(api(URL_A, null, null, "encrypted-token"));
+
+    objectBundleHook.preUpdate(exchange, persisted, objectBundle);
+
+    assertEquals("encrypted-token", exchange.getTarget().getApi().getAccessToken());
+    verifyNoInteractions(encryptor);
+  }
+
+  @Test
+  void testPreUpdateKeepsPersistedPassword() {
+    AggregateDataExchange exchange = exchangeWith(api(URL_A, "admin", null, null));
+    AggregateDataExchange persisted = exchangeWith(api(URL_A, "admin", "encrypted-password", null));
+
+    objectBundleHook.preUpdate(exchange, persisted, objectBundle);
+
+    assertEquals("encrypted-password", exchange.getTarget().getApi().getPassword());
+    assertNull(exchange.getTarget().getApi().getAccessToken());
+    verifyNoInteractions(encryptor);
+  }
+
+  @Test
+  void testPreUpdateEncryptsNewAccessTokenAndDropsPersistedPassword() {
+    when(encryptor.encrypt("new-token")).thenReturn("encrypted-new-token");
+    AggregateDataExchange exchange = exchangeWith(api(URL_A, null, null, "new-token"));
+    AggregateDataExchange persisted = exchangeWith(api(URL_A, "admin", "encrypted-password", null));
+
+    objectBundleHook.preUpdate(exchange, persisted, objectBundle);
+
+    assertEquals("encrypted-new-token", exchange.getTarget().getApi().getAccessToken());
+    assertNull(exchange.getTarget().getApi().getPassword());
+  }
+
+  @Test
+  void testPreUpdateWithChangedUrlDoesNotKeepAccessToken() {
+    AggregateDataExchange exchange = exchangeWith(api(URL_B, null, null, null));
+    AggregateDataExchange persisted = exchangeWith(api(URL_A, null, null, "encrypted-token"));
+
+    objectBundleHook.preUpdate(exchange, persisted, objectBundle);
+
+    assertNull(exchange.getTarget().getApi().getAccessToken());
+  }
+
+  private static final String URL_A = "https://target-a.example.org";
+
+  private static final String URL_B = "https://target-b.example.org";
+
+  private void givenPersisted(AggregateDataExchange exchange, AggregateDataExchange persisted) {
+    when(objectBundle.getPreheat()).thenReturn(preheat);
+    when(objectBundle.getPreheatIdentifier()).thenReturn(PreheatIdentifier.UID);
+    when(preheat.get(PreheatIdentifier.UID, exchange)).thenReturn(persisted);
+  }
+
+  private static Api api(String url, String username, String password, String accessToken) {
+    return new Api()
+        .setUrl(url)
+        .setUsername(username)
+        .setPassword(password)
+        .setAccessToken(accessToken);
+  }
+
+  private static AggregateDataExchange exchangeWith(Api api) {
+    Target target = new Target();
+    target.setType(TargetType.EXTERNAL);
+    target.setApi(api);
+    AggregateDataExchange exchange = getAggregateDataExchange('A');
+    exchange.setTarget(target);
+    return exchange;
   }
 
   /**

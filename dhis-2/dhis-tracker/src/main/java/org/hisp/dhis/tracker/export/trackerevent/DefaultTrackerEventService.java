@@ -62,10 +62,12 @@ import org.hisp.dhis.tracker.TrackerIdScheme;
 import org.hisp.dhis.tracker.TrackerIdSchemeParam;
 import org.hisp.dhis.tracker.TrackerIdSchemeParams;
 import org.hisp.dhis.tracker.TrackerType;
+import org.hisp.dhis.tracker.export.CategoryOptionComboService;
 import org.hisp.dhis.tracker.export.FileResourceStream;
 import org.hisp.dhis.tracker.export.relationship.RelationshipService;
 import org.hisp.dhis.tracker.imports.domain.Event;
 import org.hisp.dhis.tracker.model.TrackerEvent;
+import org.hisp.dhis.tracker.model.TrackerEventStore;
 import org.hisp.dhis.user.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,6 +78,8 @@ import org.springframework.transaction.annotation.Transactional;
 class DefaultTrackerEventService implements TrackerEventService {
 
   private final JdbcTrackerEventStore eventStore;
+
+  private final TrackerEventStore trackerEventStore;
 
   private final IdentifiableObjectManager manager;
 
@@ -88,6 +92,8 @@ class DefaultTrackerEventService implements TrackerEventService {
   private final RelationshipService relationshipService;
 
   private final AclService aclService;
+
+  private final CategoryOptionComboService categoryOptionComboService;
 
   @Override
   public FileResourceStream getFileResource(@Nonnull UID event, @Nonnull UID dataElement)
@@ -164,6 +170,11 @@ class DefaultTrackerEventService implements TrackerEventService {
     return findEvent(event).isPresent();
   }
 
+  @Override
+  public boolean existsIgnoringAccess(@Nonnull UID event) {
+    return trackerEventStore.exists(event);
+  }
+
   @Nonnull
   @Override
   public Optional<TrackerEvent> findEvent(@Nonnull UID event) {
@@ -216,6 +227,8 @@ class DefaultTrackerEventService implements TrackerEventService {
     TrackerEventQueryParams queryParams =
         paramsMapper.map(operationParams, getCurrentUserDetails());
     List<TrackerEvent> events = eventStore.getEvents(queryParams);
+    categoryOptionComboService.loadAttributeOptionCombos(
+        events, TrackerEvent::getAttributeOptionCombo, TrackerEvent::setAttributeOptionCombo);
     filterReadableDataValues(events, queryParams.getIdSchemeParams());
     if (operationParams.getFields().isIncludesRelationships()) {
       for (TrackerEvent event : events) {
@@ -238,6 +251,10 @@ class DefaultTrackerEventService implements TrackerEventService {
     TrackerEventQueryParams queryParams =
         paramsMapper.map(operationParams, getCurrentUserDetails());
     Page<TrackerEvent> events = eventStore.getEvents(queryParams, pageParams);
+    categoryOptionComboService.loadAttributeOptionCombos(
+        events.getItems(),
+        TrackerEvent::getAttributeOptionCombo,
+        TrackerEvent::setAttributeOptionCombo);
     filterReadableDataValues(events.getItems(), queryParams.getIdSchemeParams());
     if (operationParams.getFields().isIncludesRelationships()) {
       for (TrackerEvent event : events.getItems()) {

@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.program.EnrollmentStatus;
@@ -103,16 +104,21 @@ public class TrackedEntityEnrollmentSupplier extends JdbcAbstractPreheatSupplier
     List<Program> programs = preheat.getAll(Program.class);
     if (programs.isEmpty()) return;
 
+    Set<UID> generated = trackerObjects.getGeneratedUids();
     String[] trackedEntityUids =
         trackerObjects.getEnrollments().stream()
             .map(org.hisp.dhis.tracker.imports.domain.Enrollment::getTrackedEntity)
+            // a tracked entity with a generated UID is new, it has no saved enrollments
+            .filter(uid -> !generated.contains(uid))
             .map(UID::getValue)
             .distinct()
             .toArray(String[]::new);
     String[] programUids = programs.stream().map(IdentifiableObject::getUid).toArray(String[]::new);
 
     Map<UID, List<Enrollment>> trackedEntityToEnrollmentMap = new HashMap<>();
-    queryTeAndAddToMap(trackedEntityToEnrollmentMap, trackedEntityUids, programUids);
+    if (trackedEntityUids.length > 0) {
+      queryTeAndAddToMap(trackedEntityToEnrollmentMap, trackedEntityUids, programUids);
+    }
 
     preheat.setTrackedEntityToEnrollmentMap(trackedEntityToEnrollmentMap);
   }
