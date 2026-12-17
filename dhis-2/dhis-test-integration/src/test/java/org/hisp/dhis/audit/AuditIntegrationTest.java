@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.UID;
@@ -55,7 +56,6 @@ import org.hisp.dhis.common.auth.HttpBasicAuthScheme;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementService;
 import org.hisp.dhis.dataset.DataSet;
-import org.hisp.dhis.datavalue.DataDumpService;
 import org.hisp.dhis.datavalue.DataEntryGroup;
 import org.hisp.dhis.datavalue.DataEntryService;
 import org.hisp.dhis.datavalue.DataEntryValue;
@@ -112,7 +112,6 @@ class AuditIntegrationTest extends PostgresIntegrationTestBase {
 
   @Autowired private DataElementService dataElementService;
 
-  @Autowired private DataDumpService dataDumpService;
   @Autowired private DataEntryService dataEntryService;
 
   @Autowired private PeriodService periodService;
@@ -124,6 +123,8 @@ class AuditIntegrationTest extends PostgresIntegrationTestBase {
   @Autowired private TransactionTemplate transactionTemplate;
 
   @Autowired private DbmsManager dbmsManager;
+
+  @Autowired private CategoryService categoryService;
 
   private static Stream<AuthScheme> provideAuthSchemes() {
     return Stream.of(
@@ -260,10 +261,20 @@ class AuditIntegrationTest extends PostgresIntegrationTestBase {
     assertNotNull(audit.getData());
   }
 
-  public static DataEntryValue createDataValue(
+  private DataEntryValue createDataValue(
       DataElement dataElement, Period period, OrganisationUnit source, String value) {
+    UID defaultCoc = UID.of(categoryService.getDefaultCategoryOptionCombo());
     return new DataEntryValue(
-        0, UID.of(dataElement), UID.of(source), null, null, period, value, null, null, null);
+        0,
+        UID.of(dataElement),
+        UID.of(source),
+        defaultCoc,
+        defaultCoc,
+        period,
+        value,
+        null,
+        null,
+        null);
   }
 
   @Test
