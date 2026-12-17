@@ -33,6 +33,7 @@ import static org.hisp.dhis.tracker.Assertions.assertHasErrors;
 import static org.hisp.dhis.tracker.Assertions.assertHasOnlyErrors;
 import static org.hisp.dhis.tracker.Assertions.assertNoErrors;
 import static org.hisp.dhis.tracker.imports.TrackerImportStrategy.CREATE;
+import static org.hisp.dhis.tracker.imports.validation.Users.USER_11;
 import static org.hisp.dhis.tracker.imports.validation.Users.USER_2;
 import static org.hisp.dhis.tracker.test.TrackerTestBase.createTrackedEntity;
 
@@ -42,6 +43,8 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import org.hisp.dhis.category.CategoryOption;
+import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.UID;
@@ -61,6 +64,7 @@ import org.hisp.dhis.trackedentity.TrackedEntityTypeService;
 import org.hisp.dhis.tracker.TestSetup;
 import org.hisp.dhis.tracker.imports.TrackerImportParams;
 import org.hisp.dhis.tracker.imports.TrackerImportService;
+import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
 import org.hisp.dhis.tracker.imports.domain.Enrollment;
 import org.hisp.dhis.tracker.imports.domain.MetadataIdentifier;
 import org.hisp.dhis.tracker.imports.domain.TrackerObjects;
@@ -362,5 +366,34 @@ class EnrollmentSecurityImportValidationTest extends PostgresIntegrationTestBase
             .attributeOptionCombo(
                 MetadataIdentifier.ofUid(categoryService.getDefaultCategoryOptionCombo().getUid()))
             .build());
+  }
+
+  @Test
+  void shouldFailToMoveEnrollmentOutOfStoredAttributeOptionComboUserCannotWrite()
+      throws IOException {
+    TrackerObjects trackerObjects =
+        testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json");
+    TrackerObjects enrollments =
+        TrackerObjects.builder().enrollments(trackerObjects.getEnrollments()).build();
+    assertNoErrors(
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(CREATE).build(), enrollments));
+    org.hisp.dhis.tracker.model.Enrollment enrollment =
+        manager.get(org.hisp.dhis.tracker.model.Enrollment.class, "EnUsr11tst1");
+    enrollment.setAttributeOptionCombo(manager.get(CategoryOptionCombo.class, "OOlvX50cXC0"));
+    manager.update(enrollment);
+    CategoryOption categoryOption = manager.get(CategoryOption.class, "Aj6SFQQBBFU");
+    categoryOption.getSharing().setPublicAccess(AccessStringHelper.READ_ONLY);
+    manager.update(categoryOption);
+    manager.flush();
+    manager.clear();
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.UPDATE).build(),
+            enrollments);
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1099);
   }
 }

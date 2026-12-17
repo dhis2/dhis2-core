@@ -260,6 +260,16 @@ public class ValidationUtils {
             });
   }
 
+  /**
+   * Returns true when the payload sets an attribute option combo different from the stored one. A
+   * payload without an attribute option combo does not change it.
+   */
+  public static boolean isAttributeOptionComboChanged(
+      CategoryOptionCombo payloadAoc, CategoryOptionCombo storedAoc) {
+    return payloadAoc != null
+        && (storedAoc == null || !payloadAoc.getUid().equals(storedAoc.getUid()));
+  }
+
   public static boolean trackedEntityExists(TrackerBundle bundle, UID te) {
     return bundle.getPreheat().getTrackedEntity(te) != null
         || bundle.findTrackedEntityByUid(te).isPresent();

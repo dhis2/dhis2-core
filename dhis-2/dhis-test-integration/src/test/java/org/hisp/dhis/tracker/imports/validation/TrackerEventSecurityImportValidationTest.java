@@ -43,9 +43,12 @@ import java.io.IOException;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.category.CategoryOption;
+import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.IdentifiableObjectManager;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.event.EventStatus;
@@ -397,6 +400,45 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
             TrackerObjects.builder().events(trackerObjects.getEvents()).build());
 
     assertHasOnlyErrors(importReport, ValidationCode.E1098);
+  }
+
+  @Test
+  void shouldFailToDeleteTrackerEventWhenUserCannotWriteStoredAttributeOptionCombo()
+      throws IOException {
+    assertNoErrors(
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.CREATE).build(),
+            testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json")));
+    TrackerEvent event = manager.get(TrackerEvent.class, "EvUsr11tst1");
+    event.setAttributeOptionCombo(manager.get(CategoryOptionCombo.class, "OOlvX50cXC0"));
+    manager.update(event);
+    makeDataReadOnly("Aj6SFQQBBFU");
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.DELETE).build(),
+            TrackerObjects.builder()
+                .events(
+                    List.of(
+                        org.hisp.dhis.tracker.imports.domain.TrackerEvent.builder()
+                            .event(UID.of("EvUsr11tst1"))
+                            .build()))
+                .build());
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1099);
+  }
+
+  /**
+   * Leaves the category option readable but not writable for data, so only the write check on the
+   * attribute option combo fails.
+   */
+  private void makeDataReadOnly(String categoryOptionUid) {
+    CategoryOption categoryOption = manager.get(CategoryOption.class, categoryOptionUid);
+    categoryOption.getSharing().setPublicAccess(AccessStringHelper.READ_ONLY);
+    manager.update(categoryOption);
+    manager.flush();
+    manager.clear();
   }
 
   /**

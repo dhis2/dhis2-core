@@ -36,6 +36,7 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1099;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1103;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1104;
 import static org.hisp.dhis.tracker.imports.validation.validator.AssertValidations.assertHasError;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import com.google.common.collect.Sets;
@@ -433,6 +434,101 @@ class SecurityOwnershipValidatorTest extends TrackerTestBase {
     validator.validate(reporter, bundle, enrollment);
 
     assertHasError(reporter, enrollment, E1099);
+  }
+
+  @Test
+  void shouldFailWhenUpdatingEnrollmentAndUserHasNoWriteAccessToStoredAttributeOptionCombo() {
+    CategoryOption writableOption = createCategoryOption('B');
+    CategoryOptionCombo writableAoc = otherCategoryOptionCombo(writableOption);
+    org.hisp.dhis.tracker.imports.domain.Enrollment enrollment =
+        givenStoredEnrollment(TrackerImportStrategy.UPDATE, categoryOptionCombo, writableAoc);
+    when(aclService.canDataWrite(bundle.getUser(), categoryOption)).thenReturn(false);
+    when(aclService.canDataWrite(bundle.getUser(), writableOption)).thenReturn(true);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertHasError(reporter, enrollment, E1099);
+  }
+
+  @Test
+  void shouldFailWhenUpdatingEnrollmentAndUserHasNoWriteAccessToNewAttributeOptionCombo() {
+    CategoryOption readOnlyOption = createCategoryOption('B');
+    CategoryOptionCombo readOnlyAoc = otherCategoryOptionCombo(readOnlyOption);
+    org.hisp.dhis.tracker.imports.domain.Enrollment enrollment =
+        givenStoredEnrollment(TrackerImportStrategy.UPDATE, categoryOptionCombo, readOnlyAoc);
+    when(aclService.canDataWrite(bundle.getUser(), categoryOption)).thenReturn(true);
+    when(aclService.canDataWrite(bundle.getUser(), readOnlyOption)).thenReturn(false);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertHasError(reporter, enrollment, E1099);
+  }
+
+  @Test
+  void shouldPassWhenUpdatingEnrollmentToAnotherAttributeOptionComboUserCanWrite() {
+    CategoryOption writableOption = createCategoryOption('B');
+    CategoryOptionCombo writableAoc = otherCategoryOptionCombo(writableOption);
+    org.hisp.dhis.tracker.imports.domain.Enrollment enrollment =
+        givenStoredEnrollment(TrackerImportStrategy.UPDATE, categoryOptionCombo, writableAoc);
+    when(aclService.canDataWrite(bundle.getUser(), categoryOption)).thenReturn(true);
+    when(aclService.canDataWrite(bundle.getUser(), writableOption)).thenReturn(true);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertIsEmpty(reporter.getErrors());
+  }
+
+  @Test
+  void
+      shouldFailWhenDeletingEnrollmentWithoutAttributeOptionComboInPayloadAndNoWriteAccessToStored() {
+    org.hisp.dhis.tracker.imports.domain.Enrollment enrollment =
+        givenStoredEnrollment(TrackerImportStrategy.DELETE, categoryOptionCombo, null);
+    when(preheat.getEnrollmentsWithOneOrMoreNonDeletedEvent()).thenReturn(Collections.emptyList());
+    when(aclService.canDataWrite(bundle.getUser(), categoryOption)).thenReturn(false);
+
+    validator.validate(reporter, bundle, enrollment);
+
+    assertHasError(reporter, enrollment, E1099);
+  }
+
+  private CategoryOptionCombo otherCategoryOptionCombo(CategoryOption option) {
+    CategoryOptionCombo combo = createCategoryOptionCombo('B');
+    combo.setCategoryOptions(Set.of(option));
+    return combo;
+  }
+
+  private org.hisp.dhis.tracker.imports.domain.Enrollment givenStoredEnrollment(
+      TrackerImportStrategy strategy,
+      CategoryOptionCombo storedAoc,
+      CategoryOptionCombo payloadAoc) {
+    org.hisp.dhis.tracker.imports.domain.Enrollment enrollment =
+        org.hisp.dhis.tracker.imports.domain.Enrollment.builder()
+            .enrollment(UID.generate())
+            .orgUnit(MetadataIdentifier.ofUid(ORG_UNIT_ID))
+            .trackedEntity(TE_ID)
+            .program(MetadataIdentifier.ofUid(PROGRAM_ID))
+            .attributeOptionCombo(payloadAoc == null ? null : MetadataIdentifier.ofUid(payloadAoc))
+            .build();
+
+    when(bundle.getStrategy(enrollment)).thenReturn(strategy);
+    Enrollment storedEnrollment = getEnrollment(enrollment.getEnrollment());
+    storedEnrollment.setAttributeOptionCombo(storedAoc);
+    when(preheat.getEnrollment(enrollment.getEnrollment())).thenReturn(storedEnrollment);
+    lenient()
+        .when(preheat.getCategoryOptionCombo(enrollment.getAttributeOptionCombo()))
+        .thenReturn(payloadAoc);
+    lenient()
+        .when(preheat.getOrganisationUnit(MetadataIdentifier.ofUid(ORG_UNIT_ID)))
+        .thenReturn(organisationUnit);
+    when(preheat.getProgramOwner()).thenReturn(ownerOrgUnit);
+
+    UserDetails userDetails = setUpUserWithOrgUnit();
+    when(aclService.canDataWrite(userDetails, program)).thenReturn(true);
+    when(aclService.canDataRead(userDetails, program.getTrackedEntityType())).thenReturn(true);
+    when(ownershipAccessManager.hasAccess(
+            userDetails, enrollment.getTrackedEntity().getValue(), organisationUnit, program))
+        .thenReturn(true);
+    return enrollment;
   }
 
   private TrackedEntity teWithNoEnrollments() {
