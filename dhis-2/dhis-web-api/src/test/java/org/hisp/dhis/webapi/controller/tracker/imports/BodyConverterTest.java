@@ -33,6 +33,8 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,6 +42,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.commons.jackson.config.JacksonObjectMapperConfig;
 import org.hisp.dhis.webapi.controller.tracker.view.Enrollment;
@@ -149,6 +152,69 @@ class BodyConverterTest {
     assertThat(b2.getEvents().get(1).getEvent(), is(notNullValue()));
     assertThat(b2.getRelationships(), hasSize(6));
     b2.getRelationships().forEach(r -> assertThat(r.getRelationship(), is(notNullValue())));
+  }
+
+  @Test
+  void shouldReturnUidsGeneratedForObjectsSentWithoutUid() throws IOException {
+    String json =
+        """
+        {
+          "trackedEntities": [{
+            "enrollments": [{
+              "events": [{}],
+              "relationships": [{}]
+            }]
+          }],
+          "events": [{}]
+        }
+        """;
+
+    Body body = objectMapper.readValue(json, Body.class);
+
+    assertEquals(
+        Set.of(
+            body.getTrackedEntities().get(0).getTrackedEntity(),
+            body.getEnrollments().get(0).getEnrollment(),
+            body.getEvents().get(0).getEvent(),
+            body.getEvents().get(1).getEvent(),
+            body.getRelationships().get(0).getRelationship()),
+        body.getGeneratedUids());
+  }
+
+  @Test
+  void shouldNotReturnUidsSentInPayloadAsGenerated() throws IOException {
+    String json =
+        """
+        {
+          "trackedEntities": [{
+            "trackedEntity": "OyB6uq4xPdi",
+            "enrollments": [{
+              "enrollment": "TvctPPhpD8u",
+              "events": [{"event": "ZwwuwNp6gVd"}]
+            }]
+          }],
+          "relationships": [{"relationship": "Nva3Xj2j75W"}]
+        }
+        """;
+
+    Body body = objectMapper.readValue(json, Body.class);
+
+    assertTrue(body.getGeneratedUids().isEmpty());
+  }
+
+  @Test
+  void shouldIgnoreGeneratedUidsSentInPayload() throws IOException {
+    String json =
+        """
+        {
+          "trackedEntities": [{"trackedEntity": "OyB6uq4xPdi"}],
+          "generatedUids": ["OyB6uq4xPdi"]
+        }
+        """;
+
+    Body body = objectMapper.readValue(json, Body.class);
+
+    assertTrue(body.getGeneratedUids().isEmpty());
   }
 
   private TrackedEntity createTrackedEntity(UID uid, List<Enrollment> enrollments) {

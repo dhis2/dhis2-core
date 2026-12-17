@@ -137,13 +137,13 @@
       <artifactId>dhis-support-system</artifactId>
       <scope>compile</scope>
     </dependency>
+
+    <!-- Test -->
     <dependency>
       <groupId>com.google.code.findbugs</groupId>
       <artifactId>jsr305</artifactId>
       <scope>test</scope>
     </dependency>
-
-    <!-- Test -->
     <dependency>
       <groupId>org.opentest4j</groupId>
       <artifactId>opentest4j</artifactId>
@@ -153,6 +153,11 @@
     <dependency>
       <groupId>org.jetbrains</groupId>
       <artifactId>annotations</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-core</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -293,6 +298,11 @@
     <dependency>
       <groupId>org.springframework</groupId>
       <artifactId>spring-tx</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-orm</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

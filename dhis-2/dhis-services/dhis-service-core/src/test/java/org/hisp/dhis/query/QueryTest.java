@@ -62,4 +62,12 @@ class QueryTest {
     Query<?> query = Query.of(DataElement.class, Junction.Type.OR);
     assertFalse(query.allowsDbPredicate());
   }
+
+  @Test
+  void copiesKeepCacheable() {
+    Query<DataElement> query = Query.of(DataElement.class);
+    query.setCacheable(false);
+    assertFalse(Query.copyOf(query).isCacheable());
+    assertFalse(Query.emptyOf(query).isCacheable());
+  }
 }

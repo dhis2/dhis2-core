@@ -191,6 +191,20 @@ class DashboardControllerTest extends PostgresControllerIntegrationTestBase {
     DELETE("/dashboards/f1OijtLnf8a").content(HttpStatus.OK);
   }
 
+  /** DashboardItem hides displayName with @JsonIgnore, which wins over the interface annotation. */
+  @Test
+  void testDashboardItemHasNoDisplayName() {
+    POST("/metadata", Path.of("dashboard/create_dashboard.json")).content(HttpStatus.OK);
+
+    JsonObject item =
+        GET("/dashboards/f1OijtLnf8a?fields=dashboardItems[*]")
+            .content()
+            .getList("dashboardItems", JsonObject.class)
+            .get(0);
+    assertTrue(item.has("id"));
+    assertFalse(item.has("displayName"));
+  }
+
   @Test
   void testGetDashboardWithLocaleAppliesTranslationByDefault() {
     // Given: a dashboard exists

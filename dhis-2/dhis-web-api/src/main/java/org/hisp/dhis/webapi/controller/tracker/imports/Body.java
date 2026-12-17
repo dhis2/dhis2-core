@@ -29,17 +29,21 @@
  */
 package org.hisp.dhis.webapi.controller.tracker.imports;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.webapi.controller.tracker.view.Enrollment;
 import org.hisp.dhis.webapi.controller.tracker.view.Event;
 import org.hisp.dhis.webapi.controller.tracker.view.Relationship;
@@ -70,4 +74,10 @@ class Body implements Serializable {
 
   /** Relationships to import. */
   @JsonProperty @Builder.Default private final List<Relationship> relationships = new ArrayList<>();
+
+  /**
+   * UIDs {@link BodyConverter} generated for objects the payload sent without one. Set by the
+   * server, never read from the payload.
+   */
+  @JsonIgnore @Builder.Default private final Set<UID> generatedUids = new HashSet<>();
 }

@@ -1,0 +1,13 @@
+# pg_stat_statements for CAPTURE_SQL_STATS in run-simulation.sh: per query statistics of every run.
+# https://www.postgresql.org/docs/16/pgstatstatements.html
+#
+# A library in shared_preload_libraries loads at server start, so this overrides the db command.
+# Compose replaces the command of docker-compose.yml, it doesn't merge: keep the config_file and
+# the shared_preload_libraries of docker/postgresql.conf in sync with them. Everything else keeps
+# the defaults (track = top, max = 5000). track_utility = off leaves out BEGIN, COMMIT and SET.
+services:
+  db:
+    command: >-
+      postgres -c config_file=/etc/postgresql/postgresql.conf
+      -c shared_preload_libraries=postgis-3,pg_stat_statements
+      -c pg_stat_statements.track_utility=off

@@ -31,6 +31,7 @@ package org.hisp.dhis.scheduling;
 
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.common.GenericDimensionalObjectStore;
@@ -181,6 +182,19 @@ public interface JobConfigurationStore extends GenericDimensionalObjectStore<Job
   boolean tryRevertNow(@Nonnull UID jobId);
 
   /**
+   * @param jobId the job to enable
+   * @return true, if the status was changed, false if the job does not exist or cannot be enabled
+   *     as it is a complete run-once job
+   */
+  boolean tryEnable(@Nonnull UID jobId);
+
+  /**
+   * @param jobId the job to disable
+   * @return true, if the status was changed, false if the job does not exist
+   */
+  boolean tryDisable(@Nonnull UID jobId);
+
+  /**
    * A successful update means the DB state flipped from {@link JobStatus#SCHEDULED} to {@link
    * JobStatus#RUNNING}.
    *
@@ -188,9 +202,10 @@ public interface JobConfigurationStore extends GenericDimensionalObjectStore<Job
    * to "now".
    *
    * @param jobId of the job to switch to {@link JobStatus#RUNNING} state
+   * @param nodeId the ID of the node running the job
    * @return true, if update was successful, otherwise false
    */
-  boolean tryStart(@Nonnull UID jobId);
+  boolean tryStart(@Nonnull UID jobId, @CheckForNull UUID nodeId);
 
   /**
    * If the job is already in {@link JobStatus#RUNNING} it is marked as cancelled. The effect takes
@@ -233,7 +248,12 @@ public interface JobConfigurationStore extends GenericDimensionalObjectStore<Job
   /**
    * Switches {@link JobConfiguration#getJobStatus()} to {@link JobStatus#DISABLED} for any job that
    * currently is still {@link JobStatus#SCHEDULED} while it has been set to {@link
-   * JobConfiguration#isEnabled()} {@code false}.
+   * JobConfiguration#isEnabled()} {@code false}. Jobs that are {@code enabled=true} but already
+   * {@link JobStatus#DISABLED} disabled are not affected as the task of this update is to make a
+   * disable requested by the user though setting {@code enabled=false} effective by updating its
+   * status to {@link JobStatus#DISABLED} if the job's current state allows it. It is not goal of
+   * this update to enable jobs that are in status disabled if the user level is {@code
+   * enabled=true}.
    *
    * @return number of job configurations that were affected
    */
@@ -262,4 +282,20 @@ public interface JobConfigurationStore extends GenericDimensionalObjectStore<Job
    * @return number of job configurations that were affected
    */
   int rescheduleStaleJobs(int timeoutMinutes, Set<JobType> types);
+
+  /**
+   * In a non-clustered setup any job regardless of the node's ID is rescheduled as there is only
+   * one node. In a clustered setup only rows are affected that have the given node ID. If the ID is
+   * {@code null} for a clustered setup no rows are affected.
+   *
+   * <p>As a basic guard against accidentally affecting a job that is indeed running on another node
+   * which by mistake uses the same ID (e.g. from cloning) only rows are affected that have not been
+   * making progress for at least 1 minute.
+   *
+   * @param nodeId a unique ID for the node calling (so that only rows belonging to this node are
+   *     affected)
+   * @param clustered true, if the node is part of a cluster, false otherwise
+   * @return the number of jobs that were rescheduled
+   */
+  int rescheduleStaleRunning(@CheckForNull UUID nodeId, boolean clustered);
 }

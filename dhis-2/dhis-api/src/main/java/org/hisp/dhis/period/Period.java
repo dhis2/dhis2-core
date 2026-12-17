@@ -220,12 +220,31 @@ public class Period implements Serializable {
    * @return the period string
    */
   @Nonnull
+  @JsonProperty
   public String getIsoDate() {
     return isoPeriod != null ? isoPeriod : getPeriodTypeIsoDate();
   }
 
   public void setIsoDate(String iso) {
     // NOOP, just here for hibernate
+  }
+
+  @JsonProperty("id")
+  public String getUid() {
+    // required for schema backwards compatibility
+    return getIsoDate();
+  }
+
+  @JsonProperty
+  public String getName() {
+    // required for schema backwards compatibility
+    return getIsoDate();
+  }
+
+  @JsonProperty
+  public String getDisplayName() {
+    // required for schema backwards compatibility
+    return getIsoDate();
   }
 
   /**
