@@ -41,8 +41,12 @@ import java.io.IOException;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import org.hisp.dhis.category.CategoryOption;
+import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.IdentifiableObjectManager;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.event.EventStatus;
@@ -337,5 +341,41 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
             testSetup.fromJson("tracker/validations/event-with-orgunit-change-update-data.json"));
 
     assertHasError(importReport, ValidationCode.E1000);
+  }
+
+  @Test
+  void shouldFailToDeleteEventWhenUserCannotWriteStoredAttributeOptionCombo() throws IOException {
+    assertNoErrors(
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.CREATE).build(),
+            testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json")));
+    Event event = manager.get(Event.class, "EvUsr11tst1");
+    event.setAttributeOptionCombo(manager.get(CategoryOptionCombo.class, "OOlvX50cXC0"));
+    manager.update(event);
+    CategoryOption categoryOption = manager.get(CategoryOption.class, "Aj6SFQQBBFU");
+    categoryOption
+        .getSharing()
+        .setPublicAccess(
+            AccessStringHelper.newInstance()
+                .enable(AccessStringHelper.Permission.READ)
+                .enable(AccessStringHelper.Permission.DATA_READ)
+                .build());
+    manager.update(categoryOption);
+    manager.flush();
+    manager.clear();
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.DELETE).build(),
+            TrackerObjects.builder()
+                .events(
+                    List.of(
+                        org.hisp.dhis.tracker.imports.domain.Event.builder()
+                            .event(UID.of("EvUsr11tst1"))
+                            .build()))
+                .build());
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1099);
   }
 }
