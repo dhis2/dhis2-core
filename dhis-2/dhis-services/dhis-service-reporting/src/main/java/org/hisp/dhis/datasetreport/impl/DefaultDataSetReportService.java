@@ -160,7 +160,7 @@ public class DefaultDataSetReportService implements DataSetReportService {
     String html = getCustomDataSetReport(dataSet, periods, unit, filters, selectedUnitOnly);
 
     try {
-      return GridUtils.fromHtml(html, dataSet.getName());
+      return GridUtils.fromHtml(html, dataSet.getDisplayName());
     } catch (Exception ex) {
       throw new RuntimeException("Failed to render custom data set report as grid", ex);
     }
@@ -195,8 +195,8 @@ public class DefaultDataSetReportService implements DataSetReportService {
       for (CategoryCombo categoryCombo : section.getCategoryCombos()) {
         Grid grid =
             new ListGrid()
-                .setTitle(section.getName() + SPACE + categoryCombo.getName())
-                .setSubtitle(unit.getName() + SPACE + formatPeriods(periods, format));
+                .setTitle(section.getDisplayName() + SPACE + categoryCombo.getDisplayName())
+                .setSubtitle(unit.getDisplayName() + SPACE + formatPeriods(periods, format));
 
         // -----------------------------------------------------------------
         // Grid headers
@@ -209,13 +209,17 @@ public class DefaultDataSetReportService implements DataSetReportService {
         for (CategoryOptionCombo optionCombo : optionCombos) {
           grid.addHeader(
               new GridHeader(
-                  optionCombo.isDefault() ? DEFAULT_HEADER : optionCombo.getName(), false, false));
+                  optionCombo.isDefault()
+                      ? DEFAULT_HEADER
+                      : getDisplayLabel(categoryCombo, optionCombo),
+                  false,
+                  false));
         }
 
         if (categoryCombo.doSubTotals() && !selectedUnitOnly) // Sub-total
         {
           for (CategoryOption categoryOption : categoryCombo.getCategoryOptions()) {
-            grid.addHeader(new GridHeader(categoryOption.getName(), false, false));
+            grid.addHeader(new GridHeader(categoryOption.getDisplayName(), false, false));
           }
         }
 
@@ -300,7 +304,8 @@ public class DefaultDataSetReportService implements DataSetReportService {
     for (CategoryCombo categoryCombo : map.keySet()) {
       List<DataElement> dataElements = map.get(categoryCombo);
 
-      String name = categoryCombo.isDefault() ? dataSet.getName() : categoryCombo.getName();
+      String name =
+          categoryCombo.isDefault() ? dataSet.getDisplayName() : categoryCombo.getDisplayName();
 
       Section section = new Section(name, dataSet, dataElements, null);
 
@@ -313,6 +318,29 @@ public class DefaultDataSetReportService implements DataSetReportService {
   // -------------------------------------------------------------------------
   // Supportive methods
   // -------------------------------------------------------------------------
+
+  /**
+   * The column label of a category option combo: its own translated name if it has one, otherwise
+   * the translated names of its options in category order. {@link CategoryOptionCombo#getName()}
+   * joins the options' untranslated names, so its display name alone is never translated.
+   */
+  private static String getDisplayLabel(
+      CategoryCombo categoryCombo, CategoryOptionCombo optionCombo) {
+    String displayName = optionCombo.getDisplayName();
+
+    if (!Objects.equals(displayName, optionCombo.getName())) {
+      return displayName;
+    }
+
+    String label =
+        categoryCombo.getCategories().stream()
+            .flatMap(category -> category.getCategoryOptions().stream())
+            .filter(optionCombo.getCategoryOptions()::contains)
+            .map(CategoryOption::getDisplayName)
+            .collect(Collectors.joining(", "));
+
+    return label.isEmpty() ? displayName : label;
+  }
 
   private String formatPeriods(List<Period> periods, I18nFormat format) {
     return periods.stream().sorted().map(format::formatPeriod).collect(Collectors.joining(", "));

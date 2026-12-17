@@ -36,6 +36,7 @@ import static org.hisp.dhis.test.TestBase.createDataElement;
 import static org.hisp.dhis.test.TestBase.createDataSet;
 import static org.hisp.dhis.test.TestBase.createOrganisationUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -49,6 +50,7 @@ import org.hisp.dhis.common.GridValue;
 import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataset.DataSet;
+import org.hisp.dhis.dataset.Section;
 import org.hisp.dhis.datasetreport.DataSetReportStore;
 import org.hisp.dhis.datavalue.DataExportService;
 import org.hisp.dhis.i18n.I18n;
@@ -104,6 +106,52 @@ class DefaultDataSetReportServiceTest {
             dataSet, List.of(), createOrganisationUnit('A'), Set.of(), false);
 
     assertEquals("Poids", ((GridValue) grids.get(0).getValue(0, 0)).getValue());
+  }
+
+  @Test
+  void testHeadersUseTranslatedNames() {
+    CategoryOption female = new CategoryOption("Female");
+    female.setAutoFields();
+    female.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Femme")));
+    CategoryOption under5 = new CategoryOption("Under 5");
+    under5.setAutoFields();
+    under5.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Moins de 5")));
+    CategoryCombo categoryCombo =
+        createCategoryCombo('A', createCategory('A', female), createCategory('B', under5));
+    categoryCombo.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Sexe et âge")));
+    categoryCombo.getOptionCombos().add(createCategoryOptionCombo(categoryCombo, female, under5));
+    DataSet dataSet = createDataSet('A');
+    dataSet.addDataSetElement(createDataElement('A', categoryCombo));
+    when(i18nManager.getI18n()).thenReturn(i18n);
+    when(i18nManager.getI18nFormat()).thenReturn(format);
+
+    List<Grid> grids =
+        dataSetReportService.getDataSetReportAsGrid(
+            dataSet, List.of(), createOrganisationUnit('A'), Set.of(), false);
+
+    Grid grid = grids.get(0);
+    assertEquals("Sexe et âge Sexe et âge", grid.getTitle());
+    assertEquals("Femme, Moins de 5", grid.getHeaders().get(1).getName());
+    assertEquals("Femme", grid.getHeaders().get(2).getName());
+    assertEquals("Moins de 5", grid.getHeaders().get(3).getName());
+  }
+
+  @Test
+  void testSectionTitleUsesTranslatedName() {
+    DataElement dataElement = createDataElement('A', createCategoryComboWithOneOptionCombo());
+    DataSet dataSet = createDataSet('A');
+    dataSet.addDataSetElement(dataElement);
+    Section section = new Section("Vitals", dataSet, List.of(dataElement), null);
+    section.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Signes vitaux")));
+    dataSet.getSections().add(section);
+    when(i18nManager.getI18n()).thenReturn(i18n);
+    when(i18nManager.getI18nFormat()).thenReturn(format);
+
+    List<Grid> grids =
+        dataSetReportService.getDataSetReportAsGrid(
+            dataSet, List.of(), createOrganisationUnit('A'), Set.of(), false);
+
+    assertTrue(grids.get(0).getTitle().startsWith("Signes vitaux "), grids.get(0).getTitle());
   }
 
   private static CategoryCombo createCategoryComboWithOneOptionCombo() {
