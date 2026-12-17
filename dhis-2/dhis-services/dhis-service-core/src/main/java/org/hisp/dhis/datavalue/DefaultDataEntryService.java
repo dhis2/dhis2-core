@@ -49,13 +49,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.Iterator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import javax.annotation.CheckForNull;
@@ -902,31 +901,25 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     // - require: DS not already approved (data approval)
     Set<String> aocInApproval = Set.copyOf(store.getDataSetAocInApproval(ds));
     if (!aocInApproval.isEmpty()) {
-      Iterator<UID> iterAoc = source.attributeOptionCombos().distinct().iterator();
-      while (iterAoc.hasNext()) {
-        UID aoc = iterAoc.next();
-        if (!aocInApproval.contains(aoc.getValue())) continue;
-        Map<String, Set<String>> peByOu =
-            store.getApprovedIsoPeriodsByOrgUnit(
-                ds, aoc, source.orgUnitsForAttributeOptionCombo(aoc));
-        if (!peByOu.isEmpty()) {
-          Predicate<Map.Entry<UID, Period>> dvApproved =
-              ouPe -> {
-                Set<String> ouIsoPeriods = peByOu.get(ouPe.getKey().getValue());
-                return ouIsoPeriods != null && ouIsoPeriods.contains(ouPe.getValue().getIsoDate());
-              };
-          List<Map.Entry<UID, Period>> ouPeInApproval =
-              source.orgUnitPeriodPairs().filter(dvApproved).distinct().toList();
-          if (!ouPeInApproval.isEmpty()) {
-            // this error only indicates issues for the first AOC+OU in conflict
-            // as there is no good way to describe more than one combination
-            UID ou = ouPeInApproval.get(0).getKey();
-            List<Period> peApprovedForOu =
-                ouPeInApproval.stream()
-                    .filter(ouPe -> ou.equals(ouPe.getKey()))
-                    .map(Map.Entry::getValue)
-                    .toList();
-            throw new ConflictException(ErrorCode.E8033, aoc, ou, peApprovedForOu);
+      Map<UIDConnection, Set<String>> peByOuAocInApproval =
+          store.getApprovedIsoPeriodsByOrgUnitAocPairs(
+              ds, source.orgUnitAttributeOptionComboPairs(aocInApproval));
+      for (Map.Entry<UIDConnection, ? extends Collection<Period>> e :
+          source.periodsForOrgUnitAttributeOptionComboPairs(aocInApproval).entrySet()) {
+        UIDConnection ouAocInInput = e.getKey();
+        if (peByOuAocInApproval.containsKey(ouAocInInput)) {
+          Set<String> periodsInApproval = peByOuAocInApproval.get(ouAocInInput);
+          for (Period pe : e.getValue()) {
+            if (periodsInApproval.contains(pe.getIsoDate())) {
+              // if one violation for OU-AOC is found report all for same pair
+              UID ou = ouAocInInput.from();
+              UID aoc = ouAocInInput.to();
+              List<Period> peInApprovalAndInput =
+                  e.getValue().stream()
+                      .filter(p -> periodsInApproval.contains(p.getIsoDate()))
+                      .toList();
+              throw new ConflictException(ErrorCode.E8033, aoc, ou, peInApprovalAndInput);
+            }
           }
         }
       }
@@ -1015,14 +1008,12 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     Stream<UID> orgUnits();
 
     /**
-     * @return all attribute- and category option combos in the source (no null allowed; default
-     *     COC/AOC must be resolved to their IDs; not necessarily distinct yet)
+     * @return all COC and AOC IDs in the source (no nulls; not necessarily distinct yet)
      */
     Stream<UID> optionCombos();
 
     /**
-     * @return all attribute option combos in the source (must not contain nulls for default AOC but
-     *     actual ID; not necessarily distinct yet)
+     * @return all AOCs in the source (no nulls; not necessarily distinct yet)
      */
     Stream<UID> attributeOptionCombos();
 
@@ -1044,25 +1035,29 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     Stream<Map.Entry<UID, Period>> attributeOptionComboPeriodPairs();
 
     /**
-     * @param aoc filter
-     * @return all org units used in combination with the given AOC (no nulls, no duplicates)
-     */
-    Stream<UID> orgUnitsForAttributeOptionCombo(UID aoc);
-
-    /**
-     * @return all pairs of DE-COC found in the source (may include duplicates, must include default
-     *     COC as its ID - not null)
+     * @return all distinct pairs of DE-COC found in the source (no duplicates, no null COCs)
      */
     Stream<UIDConnection> dataElementCategoryOptionComboPairs();
 
     /**
-     * @param aocOuRestricted set of AOCs to consider (include)
-     * @return all pairs of OU-AOC found in the source (may include duplicates, must not include
-     *     default AOC nulls)
+     * @param aocScope set of AOCs to consider (include)
+     * @return all distinct pairs of OU-AOC found in the source that are in the given AOC scope (no
+     *     duplicates, no null AOCs)
      */
-    Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocOuRestricted);
+    Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocScope);
 
     /**
+     * @param aocScope set of AOCs to consider (include)
+     * @return a map containing all periods in the source for each distinct OU-AOC pair found in the
+     *     source included in the given scope (no duplicate keys, no null AOCs)
+     */
+    Map<UIDConnection, ? extends Collection<Period>> periodsForOrgUnitAttributeOptionComboPairs(
+        Set<String> aocScope);
+
+    /**
+     * Note that this must only be used for value level validation as non-{@link
+     * DataEntryValue}-based sources do not synthesise a list.
+     *
      * @return all values for value level validation (value, comment)
      */
     List<DataEntryValue> values();
@@ -1109,28 +1104,31 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     }
 
     @Override
-    public Stream<UID> orgUnitsForAttributeOptionCombo(UID aoc) {
+    public Stream<UIDConnection> dataElementCategoryOptionComboPairs() {
       return values.stream()
-          .filter(dv -> Objects.equals(dv.attributeOptionCombo(), aoc))
-          .map(DataEntryValue::orgUnit)
+          .map(dv -> new UIDConnection(dv.dataElement(), dv.categoryOptionCombo()))
           .distinct();
     }
 
     @Override
-    public Stream<UIDConnection> dataElementCategoryOptionComboPairs() {
+    public Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocScope) {
       return values.stream()
-          .map(dv -> new UIDConnection(dv.dataElement(), dv.categoryOptionCombo()));
+          .filter(dv -> aocScope.contains(dv.attributeOptionCombo().getValue()))
+          .map(dv -> new UIDConnection(dv.orgUnit(), dv.attributeOptionCombo()))
+          .distinct();
     }
 
     @Override
-    public Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocOuRestricted) {
-      return values.stream()
-          .filter(
-              dv -> {
-                UID aoc = dv.attributeOptionCombo();
-                return aocOuRestricted.contains(aoc.getValue());
-              })
-          .map(dv -> new UIDConnection(dv.orgUnit(), dv.attributeOptionCombo()));
+    public Map<UIDConnection, ? extends Collection<Period>>
+        periodsForOrgUnitAttributeOptionComboPairs(Set<String> aocScope) {
+      Map<UIDConnection, Set<Period>> res = new HashMap<>();
+      for (DataEntryValue dv : values) {
+        UID aoc = dv.attributeOptionCombo();
+        if (aocScope.contains(aoc.getValue()))
+          res.computeIfAbsent(new UIDConnection(dv.orgUnit(), aoc), k -> new HashSet<>())
+              .add(dv.period());
+      }
+      return res;
     }
   }
 
@@ -1172,29 +1170,32 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     public Stream<Map.Entry<UID, Period>> attributeOptionComboPeriodPairs() {
       return scope.elements().stream()
           .map(DataEntryGroup.Scope.Element::attributeOptionCombo)
-          .flatMap(aoc -> scope.periods().stream().map(pe -> Map.entry(aoc, pe)))
-          .distinct();
+          .distinct() // unique AOCs
+          .flatMap(aoc -> scope.periods().stream().map(pe -> Map.entry(aoc, pe)));
     }
 
     @Override
     public Stream<UIDConnection> dataElementCategoryOptionComboPairs() {
       return scope.elements().stream()
-          .map(e -> new UIDConnection(e.dataElement(), e.categoryOptionCombo()));
+          .map(e -> new UIDConnection(e.dataElement(), e.categoryOptionCombo()))
+          .distinct();
     }
 
     @Override
-    public Stream<UID> orgUnitsForAttributeOptionCombo(UID aoc) {
-      return scope.orgUnits().stream();
-    }
-
-    @Override
-    public Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocOuRestricted) {
+    public Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocScope) {
       return scope.elements().stream()
-          .filter(e -> aocOuRestricted.contains(e.attributeOptionCombo().getValue()))
-          .flatMap(
-              e ->
-                  scope.orgUnits().stream()
-                      .map(ou -> new UIDConnection(ou, e.attributeOptionCombo())));
+          .map(DataEntryGroup.Scope.Element::attributeOptionCombo)
+          .filter(aoc -> aocScope.contains(aoc.getValue()))
+          .distinct() // unique AOCs in scope
+          .flatMap(aoc -> scope.orgUnits().stream().map(ou -> new UIDConnection(ou, aoc)));
+    }
+
+    @Override
+    public Map<UIDConnection, ? extends Collection<Period>>
+        periodsForOrgUnitAttributeOptionComboPairs(Set<String> aocScope) {
+      Map<UIDConnection, List<Period>> res = new HashMap<>();
+      orgUnitAttributeOptionComboPairs(aocScope).forEach(e -> res.put(e, scope.periods()));
+      return res;
     }
 
     @Override
