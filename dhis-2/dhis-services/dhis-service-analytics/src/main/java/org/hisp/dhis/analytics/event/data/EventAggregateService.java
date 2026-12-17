@@ -258,8 +258,8 @@ public class EventAggregateService {
     }
 
     addPaging(params, UNLIMITED_PAGING, grid);
-    schemeIdHandler.applyScheme(grid, params);
     metadataHandler.addMetadata(grid, params, keywords);
+    schemeIdHandler.applyScheme(grid, params);
     removeRawPeriodDimensionMetadata(grid, params);
 
     return grid;
