@@ -63,6 +63,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.Setter;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -608,6 +609,32 @@ public class CategoryOptionCombo
   @Translatable(propertyName = "name", key = "NAME")
   public String getDisplayName() {
     return translations.getTranslation("NAME", getName());
+  }
+
+  /**
+   * The label to show for this combo in a form or report: its own translated name if it has one,
+   * otherwise the translated names of its options in category order. {@link #getName()} joins the
+   * options' untranslated names, so {@link #getDisplayName()} is only translated when the combo
+   * itself carries a name translation, which generated combos never do.
+   */
+  @JsonIgnore
+  public String getDisplayLabel() {
+    String displayName = getDisplayName();
+
+    if (!Objects.equals(displayName, getName())
+        || categoryCombo == null
+        || categoryCombo.getCategories() == null) {
+      return displayName;
+    }
+
+    String label =
+        categoryCombo.getCategories().stream()
+            .flatMap(category -> category.getCategoryOptions().stream())
+            .filter(categoryOptions::contains)
+            .map(CategoryOption::getDisplayName)
+            .collect(Collectors.joining(", "));
+
+    return label.isEmpty() ? displayName : label;
   }
 
   @JsonIgnore

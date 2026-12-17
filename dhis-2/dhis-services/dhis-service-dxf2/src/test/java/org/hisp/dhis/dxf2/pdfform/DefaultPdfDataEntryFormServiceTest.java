@@ -116,6 +116,34 @@ class DefaultPdfDataEntryFormServiceTest {
     assertFalse(text.contains("Weight"), text);
   }
 
+  @Test
+  void testCategoryOptionComboLabelUsesTranslatedOptionNames() throws Exception {
+    CategoryOption female = new CategoryOption("Female");
+    female.setAutoFields();
+    female.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Femme")));
+    CategoryCombo categoryCombo = createCategoryCombo('A', createCategory('A', female));
+    categoryCombo.getOptionCombos().add(createCategoryOptionCombo(categoryCombo, female));
+    DataSet dataSet = createDataSet('A');
+    dataSet.addDataSetElement(createDataElement('A', categoryCombo));
+    when(dataSetService.getDataSet(dataSet.getUid())).thenReturn(dataSet);
+    when(format.formatPeriod(any())).thenReturn("Period");
+
+    ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+    Document document = new Document();
+    pdfDataEntryFormService.generatePDFDataEntryForm(
+        document,
+        PdfWriter.getInstance(document, pdf),
+        dataSet.getUid(),
+        PdfDataEntryFormUtil.DATATYPE_DATASET,
+        PageSize.A4,
+        new PdfFormFontSettings(Locale.FRENCH),
+        format);
+
+    String text = new PdfTextExtractor(new PdfReader(pdf.toByteArray())).getTextFromPage(1);
+    assertTrue(text.contains("Femme"), text);
+    assertFalse(text.contains("Female"), text);
+  }
+
   private static CategoryCombo createCategoryComboWithOneOptionCombo() {
     CategoryOption categoryOption = new CategoryOption("OptionA");
     categoryOption.setAutoFields();

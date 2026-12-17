@@ -39,7 +39,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
@@ -209,9 +208,7 @@ public class DefaultDataSetReportService implements DataSetReportService {
         for (CategoryOptionCombo optionCombo : optionCombos) {
           grid.addHeader(
               new GridHeader(
-                  optionCombo.isDefault()
-                      ? DEFAULT_HEADER
-                      : getDisplayLabel(categoryCombo, optionCombo),
+                  optionCombo.isDefault() ? DEFAULT_HEADER : optionCombo.getDisplayLabel(),
                   false,
                   false));
         }
@@ -318,29 +315,6 @@ public class DefaultDataSetReportService implements DataSetReportService {
   // -------------------------------------------------------------------------
   // Supportive methods
   // -------------------------------------------------------------------------
-
-  /**
-   * The column label of a category option combo: its own translated name if it has one, otherwise
-   * the translated names of its options in category order. {@link CategoryOptionCombo#getName()}
-   * joins the options' untranslated names, so its display name alone is never translated.
-   */
-  private static String getDisplayLabel(
-      CategoryCombo categoryCombo, CategoryOptionCombo optionCombo) {
-    String displayName = optionCombo.getDisplayName();
-
-    if (!Objects.equals(displayName, optionCombo.getName())) {
-      return displayName;
-    }
-
-    String label =
-        categoryCombo.getCategories().stream()
-            .flatMap(category -> category.getCategoryOptions().stream())
-            .filter(optionCombo.getCategoryOptions()::contains)
-            .map(CategoryOption::getDisplayName)
-            .collect(Collectors.joining(", "));
-
-    return label.isEmpty() ? displayName : label;
-  }
 
   private String formatPeriods(List<Period> periods, I18nFormat format) {
     return periods.stream().sorted().map(format::formatPeriod).collect(Collectors.joining(", "));
