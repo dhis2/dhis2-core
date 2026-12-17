@@ -97,21 +97,8 @@ class DefaultPdfDataEntryFormServiceTest {
     dataElement.setTranslations(Set.of(new Translation(Locale.FRENCH, "FORM_NAME", "Poids")));
     DataSet dataSet = createDataSet('A');
     dataSet.addDataSetElement(dataElement);
-    when(dataSetService.getDataSet(dataSet.getUid())).thenReturn(dataSet);
-    when(format.formatPeriod(any())).thenReturn("Period");
 
-    ByteArrayOutputStream pdf = new ByteArrayOutputStream();
-    Document document = new Document();
-    pdfDataEntryFormService.generatePDFDataEntryForm(
-        document,
-        PdfWriter.getInstance(document, pdf),
-        dataSet.getUid(),
-        PdfDataEntryFormUtil.DATATYPE_DATASET,
-        PageSize.A4,
-        new PdfFormFontSettings(Locale.FRENCH),
-        format);
-
-    String text = new PdfTextExtractor(new PdfReader(pdf.toByteArray())).getTextFromPage(1);
+    String text = generateFirstPageText(dataSet);
     assertTrue(text.contains("Poids"), text);
     assertFalse(text.contains("Weight"), text);
   }
@@ -125,6 +112,13 @@ class DefaultPdfDataEntryFormServiceTest {
     categoryCombo.getOptionCombos().add(createCategoryOptionCombo(categoryCombo, female));
     DataSet dataSet = createDataSet('A');
     dataSet.addDataSetElement(createDataElement('A', categoryCombo));
+
+    String text = generateFirstPageText(dataSet);
+    assertTrue(text.contains("Femme"), text);
+    assertFalse(text.contains("Female"), text);
+  }
+
+  private String generateFirstPageText(DataSet dataSet) throws Exception {
     when(dataSetService.getDataSet(dataSet.getUid())).thenReturn(dataSet);
     when(format.formatPeriod(any())).thenReturn("Period");
 
@@ -139,9 +133,7 @@ class DefaultPdfDataEntryFormServiceTest {
         new PdfFormFontSettings(Locale.FRENCH),
         format);
 
-    String text = new PdfTextExtractor(new PdfReader(pdf.toByteArray())).getTextFromPage(1);
-    assertTrue(text.contains("Femme"), text);
-    assertFalse(text.contains("Female"), text);
+    return new PdfTextExtractor(new PdfReader(pdf.toByteArray())).getTextFromPage(1);
   }
 
   private static CategoryCombo createCategoryComboWithOneOptionCombo() {
