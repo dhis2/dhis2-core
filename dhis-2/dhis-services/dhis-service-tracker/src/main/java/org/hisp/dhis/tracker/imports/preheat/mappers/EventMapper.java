@@ -38,7 +38,8 @@ import org.mapstruct.factory.Mappers;
       DebugMapper.class,
       ProgramStageMapper.class,
       OrganisationUnitMapper.class,
-      EnrollmentMapper.class
+      EnrollmentMapper.class,
+      CategoryOptionComboMapper.class
     })
 public interface EventMapper extends PreheatMapper<Event> {
   EventMapper INSTANCE = Mappers.getMapper(EventMapper.class);
@@ -52,6 +53,7 @@ public interface EventMapper extends PreheatMapper<Event> {
   @Mapping(target = "programStage")
   @Mapping(target = "status")
   @Mapping(target = "organisationUnit")
+  @Mapping(target = "attributeOptionCombo")
   @Mapping(target = "created")
   @Mapping(target = "eventDataValues")
   @Mapping(target = "notes")
