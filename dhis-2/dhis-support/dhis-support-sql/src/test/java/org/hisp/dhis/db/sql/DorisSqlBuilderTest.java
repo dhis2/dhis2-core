@@ -40,6 +40,7 @@ import org.hisp.dhis.db.model.Column;
 import org.hisp.dhis.db.model.DataType;
 import org.hisp.dhis.db.model.Logged;
 import org.hisp.dhis.db.model.Table;
+import org.hisp.dhis.db.model.TablePartition;
 import org.hisp.dhis.db.model.constraint.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -135,6 +136,21 @@ class DorisSqlBuilderTest {
     return new Table("immunization", columns, primaryKey, Logged.LOGGED);
   }
 
+  /** A table with year partitions, added out of order. */
+  private Table getTableG() {
+    List<Column> columns =
+        List.of(
+            new Column("id", DataType.BIGINT, Nullable.NOT_NULL),
+            new Column("year", DataType.INTEGER, Nullable.NOT_NULL),
+            new Column("value", DataType.DOUBLE));
+
+    Table table = new Table("analytics_event", columns, List.of());
+    table.addPartition(new TablePartition("analytics_event_2024", "year", 2024));
+    table.addPartition(new TablePartition("analytics_event_2023", "year", 2023));
+    table.addPartition(new TablePartition("analytics_event_2025", "year", 2025));
+    return table;
+  }
+
   // Data types
 
   @Test
@@ -225,6 +241,26 @@ class DorisSqlBuilderTest {
         distributed by hash(`id`) \
         buckets 10 \
         properties ("replication_num" = "1");""";
+
+    assertEquals(expected, sqlBuilder.createTable(table));
+  }
+
+  @Test
+  void testCreateTablePartitions() {
+    Table table = getTableG();
+
+    String expected =
+        """
+        create table `analytics_event` (`id` bigint not null,`year` int not null,\
+        `value` double null) \
+        engine = olap \
+        duplicate key (`id`) \
+        partition by range(year) (\
+        partition `analytics_event_2023` values less than("2024"),\
+        partition `analytics_event_2024` values less than("2025"),\
+        partition `analytics_event_2025` values less than(MAXVALUE)) \
+        distributed by hash(`id`) \
+        buckets 10 properties ("replication_num" = "1");""";
 
     assertEquals(expected, sqlBuilder.createTable(table));
   }

@@ -205,6 +205,20 @@ class AnalyticsTableTest {
   }
 
   @Test
+  void testGetPartitionsUsesMainName() {
+    Program program = new Program("ProgramA", "DescriptionA");
+    program.setUid("EvxbPYWkrIa");
+    Period periodA = new YearlyPeriodType().createPeriod(new DateTime(2014, 1, 1, 0, 0).toDate());
+    AnalyticsTable tableA =
+        new AnalyticsTable(AnalyticsTableType.EVENT, columnsA, Logged.UNLOGGED, program);
+    tableA.addTablePartition(List.of(), 2014, periodA.getStartDate(), periodA.getEndDate());
+
+    assertEquals(1, tableA.getPartitions().size());
+    assertEquals("analytics_event_evxbpywkria_2014", tableA.getPartitions().get(0).getName());
+    assertEquals(2014, tableA.getPartitions().get(0).getValue());
+  }
+
+  @Test
   void testEquals() {
     AnalyticsTable tableA =
         new AnalyticsTable(AnalyticsTableType.DATA_VALUE, columnsA, sortKeyA, Logged.UNLOGGED);
