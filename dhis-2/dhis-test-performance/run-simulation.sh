@@ -992,6 +992,16 @@ summarize_sql_stats() {
   done
 }
 
+# Gatling's report directories under target/gatling, one name per line, sorted.
+list_gatling_run_dirs() {
+  local dir
+  for dir in target/gatling/*/; do
+    if [ -d "$dir" ]; then
+      basename "$dir"
+    fi
+  done | sort
+}
+
 run_simulation() {
   local warmup_num="${1:-0}"
   local mvn_args="$MVN_ARGS"
@@ -1009,6 +1019,11 @@ run_simulation() {
   local resources_before resources_after
   resources_before=$(scripts/resources.sh snapshot) || echo "Warning: Failed to read resources"
 
+  # The report directory is the one this run creates. Gatling's lastRun.txt can't tell: the
+  # gatling-maven-plugin writes it after a passing run only with failOnError=false
+  local runs_before
+  runs_before=$(list_gatling_run_dirs)
+
   echo "Running $SIMULATION_CLASS..."
   # Allow Maven to fail (e.g., assertion failures) but continue to post-process results
   set +e
@@ -1025,9 +1040,10 @@ run_simulation() {
   stop_profiler
 
   # Find the gatling report directory
-  local gatling_run_dir=""
-  if [ -f target/gatling/lastRun.txt ]; then
-    gatling_run_dir="target/gatling/$(head -n 1 target/gatling/lastRun.txt | tr -d '\n')"
+  local gatling_run_dir="" new_run
+  new_run=$(comm -13 <(echo "$runs_before") <(list_gatling_run_dirs) | tail -n 1)
+  if [ -n "$new_run" ]; then
+    gatling_run_dir="target/gatling/$new_run"
   fi
 
   # If we found a gatling directory, process it

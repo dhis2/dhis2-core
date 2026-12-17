@@ -29,12 +29,15 @@
  */
 package org.hisp.dhis.webapi.controller;
 
+import static java.util.stream.Collectors.joining;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
 import static org.hisp.dhis.http.HttpAssertions.assertStatus;
 import static org.hisp.dhis.http.HttpClientAdapter.Body;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.http.HttpStatus;
@@ -125,18 +128,24 @@ abstract class AbstractDataValueControllerTest extends PostgresControllerIntegra
       String period,
       String value,
       String comment,
-      boolean followup,
+      Boolean followup,
       String dataElementId,
       String orgUnitId) {
-    return POST(
-        "/dataValues?de={de}&pe={pe}&ou={ou}&co={coc}&value={val}&comment={comment}&followUp={followup}",
-        dataElementId,
-        period,
-        orgUnitId,
-        categoryOptionComboId,
-        value,
-        comment,
-        followup);
+    Map<String, String> params = new HashMap<>();
+    params.put("de", dataElementId);
+    params.put("pe", period);
+    params.put("ou", orgUnitId);
+    params.put("co", categoryOptionComboId);
+    params.put("value", value);
+    params.put("comment", comment);
+    params.put("followUp", followup == null ? null : followup.toString());
+    String url = "/dataValues?";
+    url +=
+        params.entrySet().stream()
+            .filter(e -> e.getValue() != null)
+            .map(e -> e.getKey() + "=" + e.getValue())
+            .collect(joining("&"));
+    return POST(url);
   }
 
   protected final JsonArray getDataValues(String de, String pe, String ou) {

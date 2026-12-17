@@ -92,6 +92,7 @@ class DefaultDataEntryServiceCalendarTest {
     when(store.getEntrySpanByAoc(any()))
         .thenReturn(Map.of(AOC.getValue(), new DateRange(date(2025, 1, 1), date(2025, 6, 30))));
     when(store.getDataSetOpenPeriodsAfterCoEndDate(DATA_SET)).thenReturn(2);
+    when(store.getDefaultCategoryOptionComboUid()).thenReturn(UID.of("cocDefault1"));
   }
 
   @AfterEach
