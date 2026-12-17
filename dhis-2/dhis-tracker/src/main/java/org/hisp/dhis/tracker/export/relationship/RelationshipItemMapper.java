@@ -152,7 +152,6 @@ public interface RelationshipItemMapper {
     result.setInactive(trackedEntity.isInactive());
     result.setDeleted(trackedEntity.isDeleted());
     result.setPotentialDuplicate(trackedEntity.isPotentialDuplicate());
-    result.setReadPermission(trackedEntity.getReadPermission());
     if (fields.isIncludesAttributes()) {
       result.setTrackedEntityAttributeValues(
           mapTrackedEntityAttributeValues(trackedEntity.getTrackedEntityAttributeValues()));
