@@ -30,6 +30,7 @@
 package org.hisp.dhis.tracker.imports.validation.validator.enrollment;
 
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1103;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.isAttributeOptionComboChanged;
 
 import java.util.Map;
 import javax.annotation.Nonnull;
@@ -96,8 +97,20 @@ class SecurityOwnershipValidator implements Validator<Enrollment> {
     checkWriteEnrollmentAccess(
         reporter, enrollment, program, ownerOrgUnit, trackedEntity.getUid(), user);
 
-    checkWriteCategoryOptionComboAccess(
-        reporter, enrollment, categoryOptionCombo, bundle.getUser());
+    CategoryOptionCombo storedCategoryOptionCombo =
+        strategy.isUpdateOrDelete()
+            ? preheat.getEnrollment(enrollment.getEnrollment()).getAttributeOptionCombo()
+            : null;
+    if (strategy.isUpdateOrDelete()) {
+      checkWriteCategoryOptionComboAccess(
+          reporter, enrollment, storedCategoryOptionCombo, bundle.getUser());
+    }
+    if (!strategy.isUpdateOrDelete()
+        || (strategy.isUpdate()
+            && isAttributeOptionComboChanged(categoryOptionCombo, storedCategoryOptionCombo))) {
+      checkWriteCategoryOptionComboAccess(
+          reporter, enrollment, categoryOptionCombo, bundle.getUser());
+    }
   }
 
   private TrackedEntity getTrackedEntity(TrackerBundle bundle, Enrollment enrollment) {
