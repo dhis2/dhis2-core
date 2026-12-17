@@ -133,6 +133,16 @@ import org.slf4j.LoggerFactory;
  * scripts/populate-unique-attribute.sh} first, so the values sent already exist in other org units.
  * See {@link UniqueAttributeValues}.
  *
+ * <p><b>Extended export:</b> {@code -DextendedExport=true} adds Child Programme requests the
+ * default mix doesn't send (off by default, so results stay comparable with earlier runs): counts
+ * ({@code totalPages=true}) of tracked entities, enrollments and events, an enrollment list and a
+ * tracked entity list by tracked entity type, without a program.
+ *
+ * <p><b>Granular access control:</b> to benchmark {@code tracker.granular.access.enabled}, populate
+ * the database with {@code scripts/populate-read-permission.sh} first and run with {@code
+ * -DtestMode=export} and {@code -DallowEmptyLists=true}: without imports, the ANC lists are almost
+ * empty, and below 100% visibility so may Child Programme lists, which otherwise fails the request.
+ *
  * <p><b>Profiles:</b>
  *
  * <ul>
@@ -197,6 +207,9 @@ public class TrackerTest extends Simulation {
   private final int importDurationSec;
   private final int importUsers;
   private final UniqueAttributeValues uniqueAttributeValues;
+  private final boolean extendedExport;
+  // smallest number of results a list must return
+  private final int minListSize;
   private NdjsonFeeder mnchFeeder;
   private NdjsonFeeder childFeeder;
   private NdjsonFeeder ancFeeder;
@@ -302,6 +315,9 @@ public class TrackerTest extends Simulation {
     this.importDurationSec =
         repeatSet ? 0 : Integer.getInteger("importDurationSec", defaults.importDurationSec());
     this.importUsers = Integer.getInteger("importUsers", defaults.importUsers());
+
+    this.extendedExport = Boolean.getBoolean("extendedExport");
+    this.minListSize = Boolean.getBoolean("allowEmptyLists") ? 0 : 1;
 
     String uniqueAttribute = System.getProperty("uniqueAttribute", "");
     if (uniqueAttribute.isBlank() || !importEnabled()) {
@@ -659,26 +675,31 @@ public class TrackerTest extends Simulation {
                 group("Get ANC events")
                     .on(
                         // User opens event list
-                        exec(goToFirstPage.action().check(jsonPath("$.events[*]").count().gte(1)))
+                        exec(goToFirstPage
+                                .action()
+                                .check(jsonPath("$.events[*]").count().gte(minListSize)))
                             .pause(1, 3) // user reads the list
                             // User paginates
                             .exec(
                                 goToSecondPage
                                     .action()
-                                    .check(jsonPath("$.events[*]").count().gte(1)))
+                                    .check(jsonPath("$.events[*]").count().gte(minListSize)))
                             .pause(1, 3) // user reads page 2
                             // User filters by unassigned
                             .exec(
                                 searchEventsNotAssigned
                                     .action()
-                                    .check(jsonPath("$.events[*]").count().gte(1)))
+                                    .check(jsonPath("$.events[*]").count().gte(minListSize)))
                             .pause(1, 3) // user reads filtered results
                             // User filters by date range
                             .exec(
                                 searchEventsByDateRange
                                     .action()
-                                    .check(jsonPath("$.events[*]").count().gte(1))
-                                    .check(jsonPath("$.events[0].event").saveAs("eventUid")))
+                                    .check(jsonPath("$.events[*]").count().gte(minListSize))
+                                    .check(
+                                        jsonPath("$.events[0].event")
+                                            .optional()
+                                            .saveAs("eventUid")))
                             .pause(1, 3) // user reads results, picks an event
                             // User clicks on an event -- Capture fires event + relationships
                             // together
@@ -916,26 +937,29 @@ public class TrackerTest extends Simulation {
                             .exec(
                                 searchTeByNameWithLikeOperator
                                     .action()
-                                    .check(jsonPath("$.trackedEntities[*]").count().gte(1)))
+                                    .check(
+                                        jsonPath("$.trackedEntities[*]").count().gte(minListSize)))
                             .pause(1, 3) // user reads results, refines search
                             .exec(
                                 searchTeByNameWithEqOperator
                                     .action()
-                                    .check(jsonPath("$.trackedEntities[*]").count().gte(1)))
+                                    .check(
+                                        jsonPath("$.trackedEntities[*]").count().gte(minListSize)))
                             .pause(1, 3) // user reads results
                             // Android client performs an online TE search (attributes +
                             // programOwners, no enrollments)
                             .exec(
                                 searchTEsAsAndroidClient
                                     .action()
-                                    .check(jsonPath("$.trackedEntities[*]").count().gte(1)))
+                                    .check(
+                                        jsonPath("$.trackedEntities[*]").count().gte(minListSize)))
                             .pause(1, 3) // user reads results
                             // User opens event working list (Birth stage)
                             // Capture fires events first, then enriches with TE data (sequential)
                             .exec(
                                 searchBirthEventsByStage
                                     .action()
-                                    .check(jsonPath("$.events[*]").count().gte(1))
+                                    .check(jsonPath("$.events[*]").count().gte(minListSize))
                                     .check(
                                         jsonPath("$.events[*].trackedEntity")
                                             .findAll()
@@ -943,21 +967,27 @@ public class TrackerTest extends Simulation {
                                                 list ->
                                                     String.join(
                                                         ",", list.stream().distinct().toList()))
+                                            .optional()
                                             .saveAs("trackedEntityUids")))
                             .doIf(session -> session.contains("trackedEntityUids"))
                             .then(
                                 exec(
                                     getTrackedEntitiesForEvents
                                         .action()
-                                        .check(jsonPath("$.trackedEntities[*]").count().gte(1))))
+                                        .check(
+                                            jsonPath("$.trackedEntities[*]")
+                                                .count()
+                                                .gte(minListSize))))
                             .pause(1, 3) // user reads event list
                             // User opens TE working list
                             .exec(
                                 getFirstPageOfTEs
                                     .action()
-                                    .check(jsonPath("$.trackedEntities[*]").count().gte(1))
+                                    .check(
+                                        jsonPath("$.trackedEntities[*]").count().gte(minListSize))
                                     .check(
                                         jsonPath("$.trackedEntities[0].trackedEntity")
+                                            .optional()
                                             .saveAs("trackedEntityUid")))
                             .pause(1, 3) // user reads TE list, picks one
                             // User clicks on TE -- Capture loads TE + enrollment + relationships
@@ -1015,7 +1045,21 @@ public class TrackerTest extends Simulation {
                             .exec(
                                 getTEsWithEnrollmentStatus
                                     .action()
-                                    .check(jsonPath("$.trackedEntities[*]").count().gte(1)))));
+                                    .check(
+                                        jsonPath("$.trackedEntities[*]")
+                                            .count()
+                                            .gte(minListSize)))));
+
+    List<Request> extendedRequests = List.of();
+    if (this.extendedExport) {
+      extendedRequests = extendedTrackerProgramRequests();
+      ChainBuilder extended = exec(session -> session);
+      for (Request request : extendedRequests) {
+        extended = extended.exec(request.action().check(jsonPath("$.pager").exists())).pause(1, 3);
+      }
+      exportRequests =
+          exportRequests.pause(1, 3).exec(group("Child Programme extended export").on(extended));
+    }
 
     ScenarioBuilder scenarioBuilder =
         scenario("Child Programme export")
@@ -1026,21 +1070,90 @@ public class TrackerTest extends Simulation {
 
     return new ScenarioWithRequests(
         scenarioBuilder,
-        List.of(
-            notFoundTeByNameWithLikeOperator,
-            notFoundTeByNameWithEqOperator,
-            searchTeByNameWithLikeOperator,
-            searchTeByNameWithEqOperator,
-            searchTEsAsAndroidClient,
-            searchBirthEventsByStage,
-            getTrackedEntitiesForEvents,
-            getFirstPageOfTEs,
-            getTEsWithEnrollmentStatus,
-            getFirstTrackedEntity,
-            getFirstEnrollment,
-            getRelationshipsForTrackedEntity,
-            getFirstEventFromEnrollment,
-            getRelationshipsForEvent));
+        Stream.concat(
+                Stream.of(
+                    notFoundTeByNameWithLikeOperator,
+                    notFoundTeByNameWithEqOperator,
+                    searchTeByNameWithLikeOperator,
+                    searchTeByNameWithEqOperator,
+                    searchTEsAsAndroidClient,
+                    searchBirthEventsByStage,
+                    getTrackedEntitiesForEvents,
+                    getFirstPageOfTEs,
+                    getTEsWithEnrollmentStatus,
+                    getFirstTrackedEntity,
+                    getFirstEnrollment,
+                    getRelationshipsForTrackedEntity,
+                    getFirstEventFromEnrollment,
+                    getRelationshipsForEvent),
+                extendedRequests.stream())
+            .toList());
+  }
+
+  /**
+   * Child Programme requests only sent with {@code -DextendedExport=true}: counts ({@code
+   * totalPages=true}) of tracked entities, enrollments and events at a narrow (SELECTED org unit)
+   * and a broad (ACCESSIBLE) scope, an enrollment list, and a tracked entity list by tracked entity
+   * type without a program, which covers every program of that type. They have no p95 thresholds
+   * yet.
+   */
+  private List<Request> extendedTrackerProgramRequests() {
+    String selected = "&orgUnits=DiszpKrYNg8&orgUnitMode=SELECTED";
+    // the events endpoint names this parameter orgUnit
+    String selectedEvents = "&orgUnit=DiszpKrYNg8&orgUnitMode=SELECTED";
+    String accessible = "&orgUnitMode=ACCESSIBLE";
+    String page = "page=1&pageSize=15";
+    String group = "Child Programme extended export";
+    EnumMap<Profile, Integer> noThreshold = new EnumMap<>(Profile.class);
+
+    // ACCESSIBLE searches outside the capture scope, where Child Programme requires an attribute
+    // filter (minAttributesRequiredToSearch=1)
+    String trackedEntities =
+        "/api/tracker/trackedEntities?order=createdAt:desc&"
+            + page
+            + "&totalPages=true&fields=trackedEntity,attributes[attribute,value]&program="
+            + this.trackerProgram;
+    String enrollments =
+        "/api/tracker/enrollments?order=createdAt:desc&"
+            + page
+            + "&fields=enrollment,trackedEntity,status,orgUnit,enrolledAt&program="
+            + this.trackerProgram;
+    String events =
+        "/api/tracker/events?order=createdAt:desc&"
+            + page
+            + "&totalPages=true&fields=event,trackedEntity,status,occurredAt&program="
+            + this.trackerProgram;
+
+    return List.of(
+        new Request(trackedEntities + selected, noThreshold, "Count TEs in org unit", group),
+        new Request(
+            trackedEntities + accessible + "&filter=w75KJ2mc4zz:like:an",
+            noThreshold,
+            "Count TEs by name",
+            group),
+        new Request(enrollments + selected, noThreshold, "Get enrollments in org unit", group),
+        new Request(
+            enrollments + selected + "&totalPages=true",
+            noThreshold,
+            "Count enrollments in org unit",
+            group),
+        new Request(
+            enrollments + accessible + "&totalPages=true",
+            noThreshold,
+            "Count accessible enrollments",
+            group),
+        new Request(events + selectedEvents, noThreshold, "Count events in org unit", group),
+        new Request(events + accessible, noThreshold, "Count accessible events", group),
+        // nEenWmSyUEp is Person, the tracked entity type of Child Programme
+        new Request(
+            "/api/tracker/trackedEntities?order=createdAt:desc&"
+                + page
+                + selected
+                + "&trackedEntityType=nEenWmSyUEp"
+                + "&fields=trackedEntity,attributes[attribute,value],programOwners[orgUnit,program]",
+            noThreshold,
+            "Get TEs by type in org unit",
+            group));
   }
 
   /**
