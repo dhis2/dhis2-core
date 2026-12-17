@@ -246,7 +246,7 @@ public interface DataEntryStore {
    * <p>For an OU to be valid it must be identical or a descended of at least one of the OUs linked
    * to each CO that is linked to the provided AOC.
    *
-   * @param ouAocPairs OU-AOC pairs to check (from data values)
+   * @param ouAocPairs distinct OU-AOC pairs to check (from data values)
    * @return the first OU-AOC pair found that is invalid (no specific testing order). Meaning in a
    *     successful check the result is null.
    */
@@ -269,7 +269,7 @@ public interface DataEntryStore {
    * DE-DS connection) and returns the first that can NOT be used.
    *
    * @param dataSet DS to check (scope)
-   * @param deCocPairs DE-COC pairs to check (from data values)
+   * @param deCocPairs distinct DE-COC pairs to check (from data values)
    * @return the first DE-COC pair found that is invalid in the context of the given DS (no specific
    *     testing order). Meaning in a successful check the result null.
    */
@@ -368,15 +368,12 @@ public interface DataEntryStore {
    * Fetches data to allow checking if writing is blocked by data approval.
    *
    * @param dataSet DS for scope
-   * @param attrOptionCombo AOC for scope
-   * @param orgUnits OUs to limit scope
-   * @return for each OU (key) all the ISO periods that are in an ongoing or completed approval
-   *     process. Writing a value is blocked by approval if its OU is a key in the result and its
-   *     period is a value in the ISO period for the OU key. Ideally the result is empty, meaning no
-   *     approval is happening and no further check for blockage by approval is needed.
+   * @param ouAocPairs distinct OU-AOC pairs
+   * @return for each OU-AOC pair from the input all the periods affecting the pair that have active
+   *     approval (input pairs without any approval entries are not included in the result)
    */
-  Map<String, Set<String>> getApprovedIsoPeriodsByOrgUnit(
-      UID dataSet, UID attrOptionCombo, Stream<UID> orgUnits);
+  Map<UIDConnection, Set<String>> getApprovedIsoPeriodsByOrgUnitAocPairs(
+      UID dataSet, Stream<UIDConnection> ouAocPairs);
 
   /**
    * A.K.A "lock exceptions".
