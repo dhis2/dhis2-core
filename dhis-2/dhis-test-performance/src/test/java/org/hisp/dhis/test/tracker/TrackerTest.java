@@ -142,6 +142,8 @@ import org.slf4j.LoggerFactory;
  * the database with {@code scripts/populate-read-permission.sh} first and run with {@code
  * -DtestMode=export} and {@code -DallowEmptyLists=true}: without imports, the ANC lists are almost
  * empty, and below 100% visibility so may Child Programme lists, which otherwise fails the request.
+ * {@code -DallowEmptyLists=true} also drops the p95 assertions, as requests that open the first
+ * entry of an empty list never run.
  *
  * <p><b>Profiles:</b>
  *
@@ -1219,11 +1221,15 @@ public class TrackerTest extends Simulation {
    * @return List of assertions for the profile
    */
   private List<Assertion> getAssertions(Profile profile, ScenarioWithRequests... scenarios) {
+    // With empty lists allowed, requests that open the first list entry may never run, and a p95
+    // assertion without any response fails. The thresholds also assume the default data set.
     Stream<Assertion> exportAssertions =
-        Arrays.stream(scenarios)
-            .filter(Objects::nonNull)
-            .flatMap(scenario -> scenario.requests().stream())
-            .flatMap(r -> r.assertion(profile).stream());
+        minListSize == 0
+            ? Stream.empty()
+            : Arrays.stream(scenarios)
+                .filter(Objects::nonNull)
+                .flatMap(scenario -> scenario.requests().stream())
+                .flatMap(r -> r.assertion(profile).stream());
 
     Stream<Assertion> importAssertions =
         importEnabled() ? getImportAssertions(profile) : Stream.empty();
