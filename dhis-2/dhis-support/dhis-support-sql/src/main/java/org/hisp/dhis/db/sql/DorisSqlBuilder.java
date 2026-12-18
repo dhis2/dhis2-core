@@ -45,6 +45,7 @@ import org.hisp.dhis.db.model.Index;
 import org.hisp.dhis.db.model.Table;
 import org.hisp.dhis.db.model.TablePartition;
 import org.hisp.dhis.db.model.constraint.Nullable;
+import org.hisp.dhis.external.conf.ConfigurationKey;
 
 /**
  * Implementation of {@link SqlBuilder} for Apache Doris.
@@ -58,9 +59,26 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
 
   private final String driverFilename;
 
+  /** Number of hash buckets for each table partition. */
+  private final int buckets;
+
+  /**
+   * Creates a builder with the default number of buckets.
+   *
+   * @param catalog the JDBC catalog name.
+   * @param driverFilename the JDBC driver filename.
+   */
+  public DorisSqlBuilder(String catalog, String driverFilename) {
+    this(catalog, driverFilename, DEFAULT_BUCKETS);
+  }
+
   // Constants
 
   private static final String QUOTE = "`";
+
+  /** Default number of hash buckets for each table partition. */
+  private static final int DEFAULT_BUCKETS =
+      Integer.parseInt(ConfigurationKey.ANALYTICS_DATABASE_BUCKETS.getDefaultValue());
 
   /** Maximum length in bytes of a Doris {@code varchar} column. */
   private static final int VARCHAR_MAX_BYTES = 65533;
@@ -414,7 +432,9 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
       sql.append("distributed by hash(")
           .append(quote(distKey))
           .append(") ")
-          .append("buckets 10 "); // Verify this
+          .append("buckets ")
+          .append(buckets)
+          .append(" ");
     }
 
     // Properties

@@ -77,7 +77,8 @@ public class SqlBuilderProvider {
     Objects.requireNonNull(database);
 
     return switch (database) {
-      case DORIS -> new DorisSqlBuilder(catalog, driverFilename);
+      case DORIS ->
+          new DorisSqlBuilder(catalog, driverFilename, config.getAnalyticsDatabaseBuckets());
       case CLICKHOUSE -> new ClickHouseSqlBuilder(databaseName);
       default -> new PostgreSqlBuilder();
     };
