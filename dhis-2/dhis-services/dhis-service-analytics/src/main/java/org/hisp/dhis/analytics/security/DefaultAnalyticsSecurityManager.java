@@ -30,8 +30,10 @@
 package org.hisp.dhis.analytics.security;
 
 import static org.hisp.dhis.analytics.security.CategorySecurityUtils.getConstrainedCategories;
+import static org.hisp.dhis.analytics.security.CategorySecurityUtils.getConstrainedEnrollmentCategories;
 import static org.hisp.dhis.analytics.util.AnalyticsUtils.throwIllegalQueryEx;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_DIM_ID;
+import static org.hisp.dhis.common.DimensionType.CATEGORY;
 import static org.hisp.dhis.security.Authorities.F_VIEW_EVENT_ANALYTICS;
 import static org.hisp.dhis.security.Authorities.F_VIEW_UNAPPROVED_DATA;
 
@@ -56,6 +58,7 @@ import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IllegalQueryException;
+import org.hisp.dhis.common.RequestTypeAware.EndpointItem;
 import org.hisp.dhis.commons.util.TextUtils;
 import org.hisp.dhis.dataapproval.DataApprovalLevel;
 import org.hisp.dhis.dataapproval.DataApprovalLevelService;
@@ -386,11 +389,27 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
         Stream.concat(params.getDimensions().stream(), params.getFilters().stream())
             .collect(Collectors.toList());
 
+    // Enrollment queries read the enrollment analytics table, which holds columns for the
+    // categories of both the (event) category combo and the enrollment category combo of the
+    // program.
+    boolean enrollmentQuery = isEnrollmentQuery(params);
+
     // Categories the user is constrained to.
-    List<Category> categories =
-        currentUser.isSuper()
-            ? List.of()
-            : getConstrainedCategories(params.getProgram(), dimensionalObjects);
+    List<Category> categories;
+
+    if (currentUser.isSuper()) {
+      categories = List.of();
+    } else if (enrollmentQuery) {
+      categories =
+          Stream.concat(
+                  getConstrainedCategories(params.getProgram(), dimensionalObjects).stream(),
+                  getConstrainedEnrollmentCategories(params.getProgram(), dimensionalObjects)
+                      .stream())
+              .distinct()
+              .toList();
+    } else {
+      categories = getConstrainedCategories(params.getProgram(), dimensionalObjects);
+    }
 
     // Union of user and category constraints.
     Set<DimensionalObject> dimensionConstraints =
@@ -438,11 +457,27 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
 
       builder.addFilter(constraint);
 
+      // Enrollments with the default attribute option combo have no value in the enrollment
+      // category columns, and must still pass a category constraint.
+      if (dimension.getDimensionType() == CATEGORY
+          && builder instanceof EventQueryParams.Builder eventBuilder) {
+        eventBuilder.addCategoryConstraintDimension(dimension.getDimension());
+      }
+
       log.debug(
           "User: '{}' constrained by dimension: '{}'",
           currentUser.getUsername(),
           constraint.getDimension());
     }
+  }
+
+  /**
+   * Whether the given params are for an enrollment query, which reads the enrollment analytics
+   * table.
+   */
+  private static boolean isEnrollmentQuery(DataQueryParams params) {
+    return params instanceof EventQueryParams eventParams
+        && eventParams.getEndpointItem() == EndpointItem.ENROLLMENT;
   }
 
   /**
