@@ -29,7 +29,8 @@
  */
 package org.hisp.dhis.user;
 
-import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
+import javax.annotation.Nonnull;
+import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
 import org.springframework.security.core.session.SessionDestroyedEvent;
 
 /**
@@ -42,9 +43,25 @@ import org.springframework.security.core.session.SessionDestroyedEvent;
 public interface UserSessionAware {
 
   /**
+   * Loads the settings of a user at login and holds them for all sessions of the user. Per request
+   * authentication (API token, HTTP basic) does not count as login; those requests use the held
+   * settings, see {@link #onSessionRequest(String)}.
+   *
    * @param event used to track newly created user sessions
    */
-  void onSessionInit(AuthenticationSuccessEvent event);
+  void onSessionInit(InteractiveAuthenticationSuccessEvent event);
+
+  /**
+   * Makes sure the settings of a user are held while the user has a session. They are held from
+   * login on, but they are dropped when any session of the user ends, also when the user has
+   * another session.
+   *
+   * <p>The current request uses the settings held or loaded here until it ends, also when the held
+   * settings are dropped meanwhile.
+   *
+   * @param username of the user that makes a request
+   */
+  void onSessionRequest(@Nonnull String username);
 
   /**
    * @param event used to track session that are no longer valid
