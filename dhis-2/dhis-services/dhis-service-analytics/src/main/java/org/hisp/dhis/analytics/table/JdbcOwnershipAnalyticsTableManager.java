@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.analytics.table;
 
+import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 import static org.hisp.dhis.analytics.AnalyticsStringUtils.replaceQualify;
 import static org.hisp.dhis.analytics.AnalyticsStringUtils.toCommaSeparated;
@@ -39,7 +40,11 @@ import static org.hisp.dhis.program.ProgramType.WITHOUT_REGISTRATION;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -64,14 +69,11 @@ import org.hisp.dhis.configuration.ConfigurationService;
 import org.hisp.dhis.dataapproval.DataApprovalLevelService;
 import org.hisp.dhis.db.model.Logged;
 import org.hisp.dhis.db.sql.SqlBuilder;
-import org.hisp.dhis.jdbc.batchhandler.MappingBatchHandler;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.period.PeriodDataProvider;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.resourcetable.ResourceTableService;
 import org.hisp.dhis.setting.SystemSettingsProvider;
-import org.hisp.dhis.system.util.SqlUtils;
-import org.hisp.quick.JdbcConfiguration;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -86,7 +88,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service("org.hisp.dhis.analytics.OwnershipAnalyticsTableManager")
 public class JdbcOwnershipAnalyticsTableManager extends AbstractEventJdbcTableManager {
-  private final JdbcConfiguration jdbcConfiguration;
+  /** Maximum number of bind parameters in one PostgreSQL statement. */
+  private static final int MAX_BIND_PARAMETERS = 65_535;
 
   private static final String HISTORY_TABLE_ID = "1001-01-01";
 
@@ -128,7 +131,6 @@ public class JdbcOwnershipAnalyticsTableManager extends AbstractEventJdbcTableMa
       AnalyticsTableHookService tableHookService,
       PartitionManager partitionManager,
       @Qualifier("analyticsJdbcTemplate") JdbcTemplate jdbcTemplate,
-      JdbcConfiguration jdbcConfiguration,
       AnalyticsTableSettings analyticsTableSettings,
       PeriodDataProvider periodDataProvider,
       ColumnMapper columnMapper,
@@ -149,7 +151,6 @@ public class JdbcOwnershipAnalyticsTableManager extends AbstractEventJdbcTableMa
         columnMapper,
         sqlBuilder,
         configurationService);
-    this.jdbcConfiguration = jdbcConfiguration;
   }
 
   @Override
@@ -207,16 +208,19 @@ public class JdbcOwnershipAnalyticsTableManager extends AbstractEventJdbcTableMa
     List<String> columnNames =
         getColumns().stream().map(AnalyticsTableColumn::getName).collect(toList());
 
-    try (MappingBatchHandler batchHandler =
-        MappingBatchHandler.builder()
-            .jdbcConfiguration(jdbcConfiguration)
-            .tableName(tableName)
-            .columns(columnNames)
-            .columnQuoter(SqlUtils::quote)
-            .build()) {
-      batchHandler.init();
+    int batchSize = MAX_BIND_PARAMETERS / columnNames.size();
+    List<Object[]> batch = new ArrayList<>(batchSize);
 
-      JdbcOwnershipWriter writer = JdbcOwnershipWriter.getInstance(batchHandler);
+    try {
+      JdbcOwnershipWriter writer =
+          JdbcOwnershipWriter.getInstance(
+              row -> {
+                batch.add(columnNames.stream().map(row::get).toArray());
+
+                if (batch.size() == batchSize) {
+                  insertRows(tableName, columnNames, batch);
+                }
+              });
       AtomicInteger queryRowCount = new AtomicInteger();
 
       jdbcTemplate.query(
@@ -228,10 +232,39 @@ public class JdbcOwnershipAnalyticsTableManager extends AbstractEventJdbcTableMa
 
       log.info(
           "OwnershipAnalytics query row count was {} for table '{}'", queryRowCount, tableName);
-      batchHandler.flush();
+      insertRows(tableName, columnNames, batch);
     } catch (Exception ex) {
       log.error("Failed to alter table ownership: ", ex);
     }
+  }
+
+  /**
+   * Inserts the rows in one multi-row insert statement through the analytics database, where the
+   * table was created, and clears the list. One statement per batch keeps the number of
+   * transactions low on databases such as Doris.
+   *
+   * @param tableName the name of the table.
+   * @param columnNames the column names.
+   * @param rows the rows to insert. The list is empty after the call.
+   */
+  private void insertRows(String tableName, List<String> columnNames, List<Object[]> rows) {
+    if (rows.isEmpty()) {
+      return;
+    }
+
+    String placeholders =
+        "(" + String.join(",", Collections.nCopies(columnNames.size(), "?")) + ")";
+    String sql =
+        "insert into "
+            + sqlBuilder.quote(tableName)
+            + " ("
+            + columnNames.stream().map(sqlBuilder::quote).collect(joining(","))
+            + ") values "
+            + String.join(",", Collections.nCopies(rows.size(), placeholders));
+
+    jdbcTemplate.update(sql, rows.stream().flatMap(Arrays::stream).toArray());
+
+    rows.clear();
   }
 
   /**
@@ -292,10 +325,22 @@ public class JdbcOwnershipAnalyticsTableManager extends AbstractEventJdbcTableMa
     Map<String, Object> rowMap = new HashMap<>();
 
     for (int i = 0; i < columnNames.size(); i++) {
-      rowMap.put(columnNames.get(i), resultSet.getObject(i + 1));
+      rowMap.put(columnNames.get(i), toDateIfLocalDateTime(resultSet.getObject(i + 1)));
     }
 
     return rowMap;
+  }
+
+  /**
+   * The PostgreSQL driver returns timestamp columns as {@link Timestamp}, while the MySQL driver
+   * used for Doris returns them as {@link LocalDateTime}. {@link JdbcOwnershipWriter} works with
+   * {@link Date}, so convert {@link LocalDateTime} values to {@link Timestamp}.
+   *
+   * @param value the column value.
+   * @return the value, with a {@link LocalDateTime} converted to a {@link Timestamp}.
+   */
+  private static Object toDateIfLocalDateTime(Object value) {
+    return value instanceof LocalDateTime localDateTime ? Timestamp.valueOf(localDateTime) : value;
   }
 
   /**

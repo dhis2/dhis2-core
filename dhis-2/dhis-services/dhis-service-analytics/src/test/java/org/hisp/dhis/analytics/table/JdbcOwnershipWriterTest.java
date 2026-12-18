@@ -31,6 +31,7 @@ package org.hisp.dhis.analytics.table;
 
 import static java.util.Calendar.FEBRUARY;
 import static java.util.Calendar.JANUARY;
+import static java.util.stream.Collectors.joining;
 import static org.apache.commons.lang3.reflect.FieldUtils.writeField;
 import static org.hisp.dhis.analytics.table.writer.JdbcOwnershipWriter.ENDDATE;
 import static org.hisp.dhis.analytics.table.writer.JdbcOwnershipWriter.OU;
@@ -38,47 +39,26 @@ import static org.hisp.dhis.analytics.table.writer.JdbcOwnershipWriter.STARTDATE
 import static org.hisp.dhis.analytics.table.writer.JdbcOwnershipWriter.TRACKEDENTITY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mockingDetails;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import javax.sql.DataSource;
 import org.hisp.dhis.analytics.table.writer.JdbcOwnershipWriter;
-import org.hisp.dhis.jdbc.batchhandler.MappingBatchHandler;
-import org.hisp.quick.JdbcConfiguration;
-import org.hisp.quick.StatementDialect;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.invocation.Invocation;
-import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
  * {@see JdbcOwnershipWriter} Tester.
  *
  * @author Jim Grace
  */
-@ExtendWith(MockitoExtension.class)
 class JdbcOwnershipWriterTest {
-  @Mock private DataSource dataSource;
-
-  @Mock private Connection connection;
-
-  @Mock private Statement statement;
-
-  private MappingBatchHandler batchHandler;
+  private final List<Map<String, Object>> writtenRows = new ArrayList<>();
 
   private JdbcOwnershipWriter writer;
 
@@ -97,26 +77,12 @@ class JdbcOwnershipWriterTest {
   private static final List<String> columns = List.of(TRACKEDENTITY, OU, STARTDATE, ENDDATE);
 
   @BeforeEach
-  public void setUp() throws SQLException {
-    JdbcConfiguration config = new JdbcConfiguration(StatementDialect.POSTGRESQL, dataSource);
-
-    when(dataSource.getConnection()).thenReturn(connection);
-    when(connection.createStatement()).thenReturn(statement);
-
-    batchHandler =
-        MappingBatchHandler.builder()
-            .jdbcConfiguration(config)
-            .tableName("analytics_ownership_programUidA")
-            .columns(columns)
-            .build();
-
-    batchHandler.init();
-
-    writer = JdbcOwnershipWriter.getInstance(batchHandler);
+  void setUp() {
+    writer = JdbcOwnershipWriter.getInstance(writtenRows::add);
   }
 
   @Test
-  void testWriteNoOwnershipChanges() throws SQLException {
+  void testWriteNoOwnershipChanges() {
     writer.write(mapOf(TRACKEDENTITY, teA, OU, ouA, ENDDATE, date_2022_01));
     writer.write(mapOf(TRACKEDENTITY, teA, OU, ouA, ENDDATE, date_2022_02));
     writer.write(mapOf(TRACKEDENTITY, teA, OU, ouA, ENDDATE, null));
@@ -124,12 +90,9 @@ class JdbcOwnershipWriterTest {
     writer.write(mapOf(TRACKEDENTITY, teB, OU, ouB, ENDDATE, date_2022_02));
     writer.write(mapOf(TRACKEDENTITY, teB, OU, ouB, ENDDATE, null));
 
-    batchHandler.flush();
-
-    verify(statement, never()).executeUpdate(any());
+    assertTrue(writtenRows.isEmpty());
   }
 
-  /** Note that {@link BatchHandler} does not quote column names. */
   @Test
   void testWriteOneOwnershipChange() {
     writer.write(mapOf(TRACKEDENTITY, teA, OU, ouA, ENDDATE, date_2022_01));
@@ -139,13 +102,11 @@ class JdbcOwnershipWriterTest {
     writer.write(mapOf(TRACKEDENTITY, teB, OU, ouA, ENDDATE, date_2022_02));
     writer.write(mapOf(TRACKEDENTITY, teB, OU, ouA, ENDDATE, null));
 
-    batchHandler.flush();
-
     assertEquals(
-        "insert into analytics_ownership_programUidA (teuid,ou,startdate,enddate) values "
-            + "('teAaaaaaaa','ouAaaaaaaaa','1000-01-01','2022-02-01'),"
-            + "('teAaaaaaaa','ouBbbbbbbbb','2022-02-02','9999-12-31')",
-        getUpdateSql());
+        List.of(
+            "('teAaaaaaaa','ouAaaaaaaaa','1000-01-01','2022-02-01')",
+            "('teAaaaaaaa','ouBbbbbbbbb','2022-02-02','9999-12-31')"),
+        getWrittenRows());
   }
 
   @Test
@@ -157,14 +118,12 @@ class JdbcOwnershipWriterTest {
     writer.write(mapOf(TRACKEDENTITY, teB, OU, ouA, ENDDATE, date_2022_02));
     writer.write(mapOf(TRACKEDENTITY, teB, OU, ouA, ENDDATE, null));
 
-    batchHandler.flush();
-
     assertEquals(
-        "insert into analytics_ownership_programUidA (teuid,ou,startdate,enddate) values "
-            + "('teAaaaaaaa','ouAaaaaaaaa','1000-01-01','2022-01-01'),"
-            + "('teAaaaaaaa','ouBbbbbbbbb','2022-01-02','2022-02-01'),"
-            + "('teAaaaaaaa','ouAaaaaaaaa','2022-02-02','9999-12-31')",
-        getUpdateSql());
+        List.of(
+            "('teAaaaaaaa','ouAaaaaaaaa','1000-01-01','2022-01-01')",
+            "('teAaaaaaaa','ouBbbbbbbbb','2022-01-02','2022-02-01')",
+            "('teAaaaaaaa','ouAaaaaaaaa','2022-02-02','9999-12-31')"),
+        getWrittenRows());
   }
 
   @Test
@@ -176,21 +135,19 @@ class JdbcOwnershipWriterTest {
     writer.write(mapOf(TRACKEDENTITY, teB, OU, ouA, ENDDATE, date_2022_02));
     writer.write(mapOf(TRACKEDENTITY, teB, OU, ouB, ENDDATE, null));
 
-    batchHandler.flush();
-
     assertEquals(
-        "insert into analytics_ownership_programUidA (teuid,ou,startdate,enddate) values "
-            + "('teAaaaaaaa','ouAaaaaaaaa','1000-01-01','2022-01-01'),"
-            + "('teAaaaaaaa','ouBbbbbbbbb','2022-01-02','2022-02-01'),"
-            + "('teAaaaaaaa','ouAaaaaaaaa','2022-02-02','9999-12-31'),"
-            + "('teBbbbbbbb','ouAaaaaaaaa','1000-01-01','2022-02-01'),"
-            + "('teBbbbbbbb','ouBbbbbbbbb','2022-02-02','9999-12-31')",
-        getUpdateSql());
+        List.of(
+            "('teAaaaaaaa','ouAaaaaaaaa','1000-01-01','2022-01-01')",
+            "('teAaaaaaaa','ouBbbbbbbbb','2022-01-02','2022-02-01')",
+            "('teAaaaaaaa','ouAaaaaaaaa','2022-02-02','9999-12-31')",
+            "('teBbbbbbbb','ouAaaaaaaaa','1000-01-01','2022-02-01')",
+            "('teBbbbbbbb','ouBbbbbbbbb','2022-02-02','9999-12-31')"),
+        getWrittenRows());
   }
 
   @Test
   void testWriteWhenEndDateIsNull() throws IllegalAccessException {
-    JdbcOwnershipWriter writer = JdbcOwnershipWriter.getInstance(batchHandler);
+    JdbcOwnershipWriter writer = JdbcOwnershipWriter.getInstance(writtenRows::add);
     Map<String, Object> prevRow = new HashMap<>();
     writeField(writer, "prevRow", prevRow, true);
 
@@ -215,13 +172,21 @@ class JdbcOwnershipWriterTest {
     return map;
   }
 
-  /** Returns the invoked SQL statement. */
-  private String getUpdateSql() {
-    List<Invocation> invocations = new ArrayList<>(mockingDetails(statement).getInvocations());
-    assertEquals(2, invocations.size());
-    assertEquals("executeUpdate", invocations.get(0).getMethod().getName());
-    assertEquals("close", invocations.get(1).getMethod().getName());
+  /** Returns the written rows as SQL value tuples, in column order. */
+  private List<String> getWrittenRows() {
+    SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd");
 
-    return invocations.get(0).getArgument(0);
+    return writtenRows.stream()
+        .map(
+            row ->
+                columns.stream()
+                    .map(
+                        col ->
+                            row.get(col) instanceof Date date
+                                ? dateFormat.format(date)
+                                : String.valueOf(row.get(col)))
+                    .map(value -> "'" + value + "'")
+                    .collect(joining(",", "(", ")")))
+        .toList();
   }
 }
