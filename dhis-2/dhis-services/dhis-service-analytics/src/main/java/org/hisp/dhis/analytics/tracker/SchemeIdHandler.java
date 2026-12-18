@@ -35,6 +35,7 @@ import static org.hisp.dhis.common.IdScheme.ID;
 import static org.hisp.dhis.common.IdScheme.NAME;
 import static org.hisp.dhis.common.IdScheme.UID;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -61,6 +62,7 @@ import org.springframework.stereotype.Component;
 public class SchemeIdHandler {
   private final SchemeIdResponseMapper schemeIdResponseMapper;
   private final OrganisationUnitService organisationUnitService;
+  private final OrganisationUnitResolver organisationUnitResolver;
 
   /**
    * @param grid the {@link Grid}.
@@ -76,25 +78,47 @@ public class SchemeIdHandler {
       Settings settings = schemeSettings(params);
       Map<Integer, List<Object>> returnedOrgUnits = returnedOrgUnitColumns(params, grid, settings);
       schemeIdResponseMapper.applyCustomIdScheme(
-          new SchemeInfo(settings, schemeData(params)), grid);
+          new SchemeInfo(settings, schemeData(params, List.of())), grid);
       applyReturnedOrgUnitScheme(grid, returnedOrgUnits, params, settings);
     }
   }
 
-  /** Returns the mapping for resolved request items, used to match aggregate export cells. */
+  /**
+   * Returns the mapping for resolved request items, used to match aggregate export cells. It
+   * includes the org units of stage org unit items, whose cells hold their output ids.
+   */
   public Map<String, String> getSchemeIdResponseMap(EventQueryParams params) {
     return schemeIdResponseMapper.getSchemeIdResponseMap(
-        new SchemeInfo(schemeSettings(params), schemeData(params)));
+        new SchemeInfo(schemeSettings(params), schemeData(params, stageOrgUnits(params))));
   }
 
-  private Data schemeData(EventQueryParams params) {
-    List<OrganisationUnit> registrationOus = params.getAllRegistrationOuItems();
+  /** The org units requested by the stage org unit items, e.g. {@code stageUid.ou:LEVEL-2}. */
+  private List<OrganisationUnit> stageOrgUnits(EventQueryParams params) {
+    return params.getItems().stream()
+        .filter(OrganisationUnitResolver::isStageOuDimension)
+        .flatMap(
+            item ->
+                organisationUnitResolver
+                    .resolveOrgUnitsGroupedByLevel(params, item)
+                    .values()
+                    .stream())
+        .flatMap(List::stream)
+        .toList();
+  }
+
+  /**
+   * @param params the {@link EventQueryParams}.
+   * @param stageOrgUnits org units of stage org unit items to map in addition to the request items.
+   */
+  private Data schemeData(EventQueryParams params, List<OrganisationUnit> stageOrgUnits) {
+    List<OrganisationUnit> returnedOrgUnits = new ArrayList<>(params.getAllRegistrationOuItems());
+    returnedOrgUnits.addAll(stageOrgUnits);
     Set<DimensionalItemObject> dimensionalItems =
         new LinkedHashSet<>(params.getAllDimensionItems());
-    dimensionalItems.addAll(registrationOus);
+    dimensionalItems.addAll(returnedOrgUnits);
     Set<DimensionalItemObject> organisationUnits =
         new LinkedHashSet<>(params.getOrganisationUnits());
-    organisationUnits.addAll(registrationOus);
+    organisationUnits.addAll(returnedOrgUnits);
 
     return Data.builder()
         .dataElements(params.getAllDataElements())
