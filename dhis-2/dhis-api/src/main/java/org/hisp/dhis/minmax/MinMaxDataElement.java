@@ -29,9 +29,23 @@
  */
 package org.hisp.dhis.minmax;
 
+import static org.hisp.dhis.hibernate.HibernateProxyUtils.getRealClass;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
+import com.google.common.base.MoreObjects;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.io.Serializable;
 import java.util.Objects;
 import org.hisp.dhis.category.CategoryOptionCombo;
@@ -42,23 +56,51 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 /**
  * @author Kristian Nordal
  */
+@Entity
+@Table(
+    name = "minmaxdataelement",
+    uniqueConstraints =
+        @UniqueConstraint(
+            name = "minmaxdataelement_unique_key",
+            columnNames = {"sourceid", "dataelementid", "categoryoptioncomboid"}))
 @JacksonXmlRootElement(localName = "minMaxDataElement", namespace = DxfNamespaces.DXF_2_0)
 public class MinMaxDataElement implements Serializable {
   /** Determines if a de-serialized file is compatible with this class. */
   private static final long serialVersionUID = 1557460368163701333L;
 
+  @Id
+  @GeneratedValue(strategy = GenerationType.SEQUENCE)
+  @Column(name = "minmaxdataelementid")
   private long id;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "dataelementid",
+      nullable = false,
+      foreignKey = @ForeignKey(name = "fk_minmaxdataelement_dataelementid"))
   private DataElement dataElement;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "sourceid",
+      nullable = false,
+      foreignKey = @ForeignKey(name = "fk_minmaxdataelement_organisationunitid"))
   private OrganisationUnit source;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "categoryoptioncomboid",
+      nullable = false,
+      foreignKey = @ForeignKey(name = "fk_minmaxdataelement_categoryoptioncomboid"))
   private CategoryOptionCombo optionCombo;
 
+  @Column(name = "minimumvalue", nullable = false)
   private int min;
 
+  @Column(name = "maximumvalue", nullable = false)
   private int max;
 
+  @Column(name = "generatedvalue", nullable = false)
   private boolean generated;
 
   // -------------------------------------------------------------------------
@@ -98,28 +140,27 @@ public class MinMaxDataElement implements Serializable {
 
   @Override
   public int hashCode() {
-    return Objects.hash(dataElement.hashCode(), source.hashCode(), optionCombo.hashCode());
+    return Objects.hash(getDataElement(), getSource(), getOptionCombo());
   }
 
   @Override
   public boolean equals(Object obj) {
-    if (this == obj) {
-      return true;
-    }
+    return this == obj
+        || obj instanceof MinMaxDataElement other
+            && getRealClass(this) == getRealClass(other)
+            && Objects.equals(getDataElement(), other.getDataElement())
+            && Objects.equals(getSource(), other.getSource())
+            && Objects.equals(getOptionCombo(), other.getOptionCombo());
+  }
 
-    if (obj == null) {
-      return false;
-    }
-
-    if (getClass() != obj.getClass()) {
-      return false;
-    }
-
-    final MinMaxDataElement other = (MinMaxDataElement) obj;
-
-    return Objects.equals(this.dataElement, other.dataElement)
-        && Objects.equals(this.source, other.source)
-        && Objects.equals(this.optionCombo, other.optionCombo);
+  @Override
+  public String toString() {
+    return MoreObjects.toStringHelper(getRealClass(this))
+        .add("id", getId())
+        .add("min", getMin())
+        .add("max", getMax())
+        .add("generated", isGenerated())
+        .toString();
   }
 
   // -------------------------------------------------------------------------
