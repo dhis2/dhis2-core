@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.sqlview;
 
+import java.util.List;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.IdentifiableObjectStore;
 import org.hisp.dhis.common.TransactionMode;
@@ -42,6 +43,15 @@ public interface SqlViewStore extends IdentifiableObjectStore<SqlView> {
   String createViewTable(SqlView sqlView);
 
   void dropViewTable(SqlView sqlView);
+
+  /**
+   * Returns the names of the database views that read from the database view of the given SQL view.
+   * Such a database view cannot be dropped while they exist.
+   *
+   * @param sqlView the VIEW or MATERIALIZED_VIEW type SQL view.
+   * @return the names of the dependent database views, empty if there are none.
+   */
+  List<String> getDependentViewNames(SqlView sqlView);
 
   /**
    * This method will use the appropriate jdbcTemplate depending how DHIS2 has been setup.<br>
