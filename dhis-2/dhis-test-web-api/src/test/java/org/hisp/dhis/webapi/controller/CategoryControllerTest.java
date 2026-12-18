@@ -45,12 +45,18 @@ import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.DataDimensionType;
+import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonArray;
+import org.hisp.dhis.jsontree.JsonList;
 import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
 import org.hisp.dhis.test.webapi.json.domain.JsonCategory;
+import org.hisp.dhis.test.webapi.json.domain.JsonErrorReport;
 import org.hisp.dhis.test.webapi.json.domain.JsonIdentifiableObject;
+import org.hisp.dhis.test.webapi.json.domain.JsonImportSummary;
+import org.hisp.dhis.test.webapi.json.domain.JsonObjectReport;
 import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
+import org.hisp.dhis.user.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -336,5 +342,312 @@ class CategoryControllerTest extends H2ControllerIntegrationTestBase {
             .map(JsonIdentifiableObject::getId)
             .collect(Collectors.toSet()),
         "the category sees the combo through the mappedBy inverse side");
+  }
+
+  @Test
+  @DisplayName(
+      "A user can PATCH a CategoryOption into a Category without READ access to all its existing CategoryOptions")
+  void patchAddCategoryOptionWithoutAccessToExistingOptionsTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+
+    switchToNewUser(setup.user());
+    assertStatus(
+        HttpStatus.OK,
+        PATCH(
+            "/categories/" + setup.categoryId(),
+            "[{'op':'add','path':'/categoryOptions/-','value':{'id':'%s'}}]"
+                .formatted(setup.newReadableOptionId())));
+
+    switchToAdminUser();
+    assertEquals(
+        Set.of("readA1", "readA2", "hiddenB1", "hiddenB2", "readA3"),
+        getCategoryOptionNames(setup.categoryId()),
+        "the new option is added and the existing options the user cannot read are kept");
+  }
+
+  @Test
+  @DisplayName("A user cannot PATCH a CategoryOption they have no READ access to into a Category")
+  void patchAddInaccessibleCategoryOptionTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+
+    switchToNewUser(setup.user());
+    JsonWebMessage message =
+        PATCH(
+                "/categories/" + setup.categoryId(),
+                "[{'op':'add','path':'/categoryOptions/-','value':{'id':'%s'}}]"
+                    .formatted(setup.newHiddenOptionId()))
+            .content(CONFLICT)
+            .as(JsonWebMessage.class);
+
+    JsonArray errorReports = message.getResponse().getArray("errorReports");
+    assertEquals(1, errorReports.size(), "only the newly added option is rejected");
+    assertEquals("E5008", errorReports.getObject(0).getString("errorCode").string());
+    assertContains(
+        setup.newHiddenOptionId(), errorReports.getObject(0).getString("message").string());
+
+    switchToAdminUser();
+    assertEquals(
+        Set.of("readA1", "readA2", "hiddenB1", "hiddenB2"),
+        getCategoryOptionNames(setup.categoryId()),
+        "the category is unchanged");
+  }
+
+  @Test
+  @DisplayName(
+      "A user can PUT a Category keeping existing CategoryOptions they have no READ access to")
+  void putCategoryKeepingInaccessibleCategoryOptionsTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+
+    switchToNewUser(setup.user());
+    String options =
+        setup.existingOptionIds().stream()
+            .map("{'id':'%s'}"::formatted)
+            .collect(Collectors.joining(","));
+    assertStatus(
+        HttpStatus.OK,
+        PUT(
+            "/categories/" + setup.categoryId(),
+            """
+            {
+              'name': 'SharedCategory',
+              'shortName': 'SharedCategory',
+              'dataDimensionType': 'DISAGGREGATION',
+              'categoryOptions': [%s,{'id':'%s'}]
+            }"""
+                .formatted(options, setup.newReadableOptionId())));
+
+    switchToAdminUser();
+    assertEquals(
+        Set.of("readA1", "readA2", "hiddenB1", "hiddenB2", "readA3"),
+        getCategoryOptionNames(setup.categoryId()));
+  }
+
+  @Test
+  @DisplayName("A user cannot create a Category with a CategoryOption they have no READ access to")
+  void createCategoryWithInaccessibleCategoryOptionTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+
+    switchToNewUser(setup.user());
+    JsonWebMessage message =
+        POST(
+                "/categories",
+                """
+                {
+                  'name': 'NewCategory',
+                  'shortName': 'NewCategory',
+                  'dataDimensionType': 'DISAGGREGATION',
+                  'categoryOptions': [{'id':'%s'},{'id':'%s'}]
+                }"""
+                    .formatted(setup.newReadableOptionId(), setup.newHiddenOptionId()))
+            .content(CONFLICT)
+            .as(JsonWebMessage.class);
+
+    JsonArray errorReports = message.getResponse().getArray("errorReports");
+    assertEquals(1, errorReports.size(), "only the unreadable option is rejected");
+    assertEquals("E5008", errorReports.getObject(0).getString("errorCode").string());
+    assertContains(
+        setup.newHiddenOptionId(), errorReports.getObject(0).getString("message").string());
+  }
+
+  @Test
+  @DisplayName(
+      "A metadata import of an existing Category and CategoryOptions removes the CategoryOption left out of the Category")
+  void importCategoryWithRemovedCategoryOptionTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+    List<String> optionIds = setup.existingOptionIds();
+    List<String> optionNames = List.of("readA1", "readA2", "hiddenB1", "hiddenB2");
+
+    assertStatus(
+        HttpStatus.OK,
+        POST(
+            "/metadata",
+            metadataWithCategory(
+                setup.categoryId(),
+                optionIds,
+                optionNames,
+                List.of(optionIds.get(0), optionIds.get(2), optionIds.get(3)))));
+
+    assertEquals(
+        Set.of("readA1", "hiddenB1", "hiddenB2"),
+        getCategoryOptionNames(setup.categoryId()),
+        "the category option left out of the category is removed");
+  }
+
+  @Test
+  @DisplayName(
+      "A user can import an existing Category without a readable CategoryOption, keeping the CategoryOptions they have no READ access to")
+  void importCategoryWithRemovedCategoryOptionWithoutAccessToExistingOptionsTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+    List<String> optionIds = setup.existingOptionIds();
+
+    switchToNewUser(setup.user());
+    assertStatus(
+        HttpStatus.OK,
+        POST(
+            "/metadata",
+            metadataWithCategory(
+                setup.categoryId(),
+                optionIds.subList(0, 2),
+                List.of("readA1", "readA2"),
+                List.of(optionIds.get(0), optionIds.get(2), optionIds.get(3)))));
+
+    switchToAdminUser();
+    assertEquals(
+        Set.of("readA1", "hiddenB1", "hiddenB2"),
+        getCategoryOptionNames(setup.categoryId()),
+        "the readable option left out is removed and the unreadable options are kept");
+  }
+
+  @Test
+  @DisplayName(
+      "In one metadata import, an unreadable CategoryOption is allowed only for the Category that already has it")
+  void importExistingAndNewCategoryWithInaccessibleCategoryOptionTest() {
+    CategorySharingSetup setup = setUpCategoryWithPartiallySharedOptions();
+    List<String> optionIds = setup.existingOptionIds();
+    String hiddenB1 = optionIds.get(2);
+    String newCategoryId = "NewCatUid01";
+
+    switchToNewUser(setup.user());
+    JsonImportSummary report =
+        POST(
+                "/metadata",
+                """
+                {
+                  'categories': [{
+                    'id': '%s',
+                    'name': 'SharedCategory',
+                    'shortName': 'SharedCategory',
+                    'dataDimensionType': 'DISAGGREGATION',
+                    'categoryOptions': [{'id':'%s'},{'id':'%s'},{'id':'%s'}]
+                  },{
+                    'id': '%s',
+                    'name': 'NewCategory',
+                    'shortName': 'NewCategory',
+                    'dataDimensionType': 'DISAGGREGATION',
+                    'categoryOptions': [{'id':'%s'}]
+                  }]
+                }"""
+                    .formatted(
+                        setup.categoryId(),
+                        optionIds.get(0),
+                        hiddenB1,
+                        optionIds.get(3),
+                        newCategoryId,
+                        hiddenB1))
+            .content(CONFLICT)
+            .get("response")
+            .as(JsonImportSummary.class);
+
+    List<JsonObjectReport> objectReports =
+        report.getTypeReport(Category.class).getObjectReports().stream().toList();
+    assertEquals(1, objectReports.size(), "only the new category is rejected");
+    assertEquals(newCategoryId, objectReports.get(0).getUid());
+    JsonList<JsonErrorReport> errorReports = objectReports.get(0).getErrorReports();
+    assertEquals(1, errorReports.size());
+    assertEquals(ErrorCode.E5008, errorReports.get(0).getErrorCode());
+    assertContains(hiddenB1, errorReports.get(0).getMessage());
+
+    switchToAdminUser();
+    assertEquals(
+        Set.of("readA1", "readA2", "hiddenB1", "hiddenB2"),
+        getCategoryOptionNames(setup.categoryId()),
+        "the existing category is unchanged as the import is atomic");
+    assertStatus(HttpStatus.NOT_FOUND, GET("/categories/" + newCategoryId));
+  }
+
+  /**
+   * @param optionIds the CategoryOptions in the payload
+   * @param optionNames the names of the CategoryOptions in the payload, in the same order
+   * @param categoryOptionIds the CategoryOptions of the Category in the payload
+   * @return a metadata payload with the given CategoryOptions and the Category
+   */
+  private static String metadataWithCategory(
+      String categoryId,
+      List<String> optionIds,
+      List<String> optionNames,
+      List<String> categoryOptionIds) {
+    String options =
+        IntStream.range(0, optionIds.size())
+            .mapToObj(
+                i ->
+                    "{'id':'%s','name':'%2$s','shortName':'%2$s'}"
+                        .formatted(optionIds.get(i), optionNames.get(i)))
+            .collect(Collectors.joining(","));
+    String categoryOptions =
+        categoryOptionIds.stream().map("{'id':'%s'}"::formatted).collect(Collectors.joining(","));
+    return """
+        {
+          'categoryOptions': [%s],
+          'categories': [{
+            'id': '%s',
+            'name': 'SharedCategory',
+            'shortName': 'SharedCategory',
+            'dataDimensionType': 'DISAGGREGATION',
+            'categoryOptions': [%s]
+          }]
+        }"""
+        .formatted(options, categoryId, categoryOptions);
+  }
+
+  private record CategorySharingSetup(
+      User user,
+      String categoryId,
+      List<String> existingOptionIds,
+      String newReadableOptionId,
+      String newHiddenOptionId) {}
+
+  /**
+   * Creates a user and a Category (writable by everyone) with 2 CategoryOptions the user can read
+   * and 2 the user cannot read, plus one more CategoryOption of each kind not yet in the Category.
+   */
+  private CategorySharingSetup setUpCategoryWithPartiallySharedOptions() {
+    User user =
+        createUserWithAuth("usera", "F_CATEGORY_PUBLIC_ADD", "F_CATEGORY_OPTION_PUBLIC_ADD");
+    String readableSharing =
+        "{'public':'--------','users':{'%1$s':{'id':'%1$s','access':'rw------'}}}"
+            .formatted(user.getUid());
+    String hiddenSharing = "{'public':'--------'}";
+
+    String a1 = postCategoryOptionWithSharing("readA1", readableSharing);
+    String a2 = postCategoryOptionWithSharing("readA2", readableSharing);
+    String a3 = postCategoryOptionWithSharing("readA3", readableSharing);
+    String b1 = postCategoryOptionWithSharing("hiddenB1", hiddenSharing);
+    String b2 = postCategoryOptionWithSharing("hiddenB2", hiddenSharing);
+    String b3 = postCategoryOptionWithSharing("hiddenB3", hiddenSharing);
+
+    String catId =
+        assertStatus(
+            CREATED,
+            POST(
+                "/categories",
+                """
+                {
+                  'name': 'SharedCategory',
+                  'shortName': 'SharedCategory',
+                  'dataDimensionType': 'DISAGGREGATION',
+                  'sharing': {'public':'rw------'},
+                  'categoryOptions': [{'id':'%s'},{'id':'%s'},{'id':'%s'},{'id':'%s'}]
+                }"""
+                    .formatted(a1, a2, b1, b2)));
+
+    return new CategorySharingSetup(user, catId, List.of(a1, a2, b1, b2), a3, b3);
+  }
+
+  private String postCategoryOptionWithSharing(String name, String sharing) {
+    return assertStatus(
+        CREATED,
+        POST(
+            "/categoryOptions",
+            "{'name':'%1$s','shortName':'%1$s','sharing':%2$s}".formatted(name, sharing)));
+  }
+
+  private Set<String> getCategoryOptionNames(String categoryId) {
+    return GET("/categories/{id}?fields=categoryOptions[name]", categoryId)
+        .content(HttpStatus.OK)
+        .as(JsonCategory.class)
+        .getCategoryOptions()
+        .stream()
+        .map(JsonIdentifiableObject::getName)
+        .collect(Collectors.toSet());
   }
 }
