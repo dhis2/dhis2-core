@@ -131,6 +131,18 @@ public class Dhis2Client {
    * @return a resolved {@link UriComponentsBuilder}.
    */
   public UriComponentsBuilder getResolvedUriBuilder(String path) {
+    return getResolvedUriBuilder(url, path);
+  }
+
+  /**
+   * Returns a {@link UriComponentsBuilder} which is resolved to the base API URL of the DHIS 2
+   * instance at the given URL.
+   *
+   * @param url the base URL of the DHIS 2 instance.
+   * @param path the API path.
+   * @return a resolved {@link UriComponentsBuilder}.
+   */
+  public static UriComponentsBuilder getResolvedUriBuilder(String url, String path) {
     return UriComponentsBuilder.fromUriString(url).pathSegment("api").path(path);
   }
 
