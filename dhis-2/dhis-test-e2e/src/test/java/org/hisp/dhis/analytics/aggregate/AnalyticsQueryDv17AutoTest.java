@@ -385,8 +385,8 @@ public class AnalyticsQueryDv17AutoTest extends AnalyticsApiTest {
     QueryParamsBuilder params =
         new QueryParamsBuilder()
             .add("skipMeta=true")
-            .add("dimension=dx:nOmzZHWGizN,pe:2022,ou:ImspTQPwCqd,LFsZ8v5v7rq:RkbOhHwiOgW")
-            .add("filter=dx:LFsZ8v5v7rq:RkbOhHwiOgW");
+            .add("dimension=dx:nOmzZHWGizN,pe:2022,ou:ImspTQPwCqd")
+            .add("filter=LFsZ8v5v7rq:RkbOhHwiOgW");
 
     // When
     ApiResponse response = actions.get(params);
@@ -430,14 +430,6 @@ public class AnalyticsQueryDv17AutoTest extends AnalyticsApiTest {
     validateRowExists(
         response,
         actualHeaders,
-        Map.of(
-            "dx",
-            "nOmzZHWGizN",
-            "pe",
-            "2022",
-            "ou",
-            "ImspTQPwCqd",
-            "value",
-            "2.0"));
+        Map.of("dx", "nOmzZHWGizN", "pe", "2022", "ou", "ImspTQPwCqd", "value", "2.0"));
   }
 }
