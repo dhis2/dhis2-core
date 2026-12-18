@@ -54,6 +54,7 @@ public interface TrackerEventMapper extends PreheatMapper<TrackerEvent> {
   @Mapping(target = "organisationUnit")
   @Mapping(target = "attributeOptionCombo")
   @Mapping(target = "created")
+  @Mapping(target = "createdAtClient")
   @Mapping(target = "eventDataValues")
   @Mapping(target = "notes")
   @Mapping(target = "scheduledDate")

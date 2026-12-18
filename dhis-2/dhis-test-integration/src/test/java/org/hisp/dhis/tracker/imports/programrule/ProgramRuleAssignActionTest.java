@@ -39,8 +39,10 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1125;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1307;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1308;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1310;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 import java.util.stream.Stream;
 import org.hisp.dhis.common.IdentifiableObjectManager;
@@ -86,6 +88,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ProgramRuleAssignActionTest extends PostgresIntegrationTestBase {
+  private static final Instant DEVICE_CLOCK_AHEAD = Instant.parse("2030-01-01T00:00:00Z");
+
   @Autowired private TestSetup testSetup;
 
   @Autowired private IdentifiableObjectManager manager;
@@ -397,6 +401,59 @@ class ProgramRuleAssignActionTest extends PostgresIntegrationTestBase {
     ImportReport report = trackerImportService.importTracker(params, trackerObjects);
 
     assertNoErrors(report);
+  }
+
+  @Test
+  void shouldAssignSameDateEventAsPreviousWhenItsDeviceClockIsAhead() throws IOException {
+    UID firstEventUid = UID.generate();
+    UID secondEventUid = UID.generate();
+    UID androidEventUid = UID.generate();
+    UID webEventUid = UID.generate();
+    TrackerImportParams params = new TrackerImportParams();
+    params.setImportStrategy(TrackerImportStrategy.CREATE_AND_UPDATE);
+
+    trackerImportService.importTracker(params, getEvent(firstEventUid, "2024-01-24", "FIRST"));
+    trackerImportService.importTracker(params, getEvent(secondEventUid, "2024-01-25", "SECOND"));
+    TrackerObjects androidEvent = getEvent(androidEventUid, "2024-01-26", "ANDROID");
+    // device clock ahead of the server
+    androidEvent.getEvents().get(0).setCreatedAtClient(DEVICE_CLOCK_AHEAD);
+    trackerImportService.importTracker(params, androidEvent);
+
+    assignPreviousEventProgramRule();
+
+    TrackerObjects webEvent = getEvent(webEventUid, "2024-01-26", "WEB");
+    ImportReport createReport = trackerImportService.importTracker(params, webEvent);
+    clearSession();
+    List<String> afterCreate = getValueForAssignedDataElement(webEventUid);
+
+    ImportReport updateReport = trackerImportService.importTracker(params, webEvent);
+    clearSession();
+    List<String> afterUpdate = getValueForAssignedDataElement(webEventUid);
+
+    Assertions.assertAll(
+        () -> assertNoErrors(createReport),
+        () -> assertContainsOnly(List.of("ANDROID"), afterCreate),
+        () -> assertNoErrors(updateReport),
+        () -> assertContainsOnly(List.of("ANDROID"), afterUpdate));
+  }
+
+  @Test
+  void shouldKeepCreatedAtClientWhenEventIsUpdatedWithoutIt() throws IOException {
+    UID eventUid = UID.generate();
+    TrackerImportParams params = new TrackerImportParams();
+    params.setImportStrategy(TrackerImportStrategy.CREATE_AND_UPDATE);
+    TrackerObjects event = getEvent(eventUid, "2024-01-26", "VALUE");
+    event.getEvents().get(0).setCreatedAtClient(DEVICE_CLOCK_AHEAD);
+    trackerImportService.importTracker(params, event);
+
+    event.getEvents().get(0).setCreatedAtClient(null);
+    ImportReport importReport = trackerImportService.importTracker(params, event);
+    clearSession();
+
+    TrackerEvent updated = manager.get(TrackerEvent.class, eventUid.getValue());
+    Assertions.assertAll(
+        () -> assertNoErrors(importReport),
+        () -> assertEquals(DEVICE_CLOCK_AHEAD, updated.getCreatedAtClient().toInstant()));
   }
 
   private TrackerObjects getEvent(UID eventUid, String occurredDate, String value)
