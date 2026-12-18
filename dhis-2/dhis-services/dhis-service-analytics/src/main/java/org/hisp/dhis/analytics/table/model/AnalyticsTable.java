@@ -204,13 +204,14 @@ public class AnalyticsTable extends Table {
   }
 
   /**
-   * Converts the given analytics table partition to a table partition.
+   * Converts the given analytics table partition to a table partition. The partition uses the main
+   * name, as the partition keeps its name when the staging table is renamed to the main table.
    *
    * @param partition the {@link AnalyticsTablePartition}.
    * @return a {@link TablePartition}.
    */
   private TablePartition toTablePartition(AnalyticsTablePartition partition) {
-    return new TablePartition(partition.getName(), "year", partition.getYear());
+    return new TablePartition(partition.getMainName(), "year", partition.getYear());
   }
 
   /**
