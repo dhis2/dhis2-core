@@ -103,8 +103,25 @@ class AbstractOrganisationUnitAssociationsQueryBuilderTest {
     assertTrue(
         sql.contains(
             " left join organisationunit ou on relationship_table_alias.sourceid"
-                + " = ou.organisationunitid where"),
+                + " = ou.organisationunitid group by"),
         () -> "expected an unrestricted org unit join: " + sql);
     assertFalse(sql.contains("patharray"), () -> "should not filter by hierarchy: " + sql);
+    assertFalse(sql.contains("sharing"), () -> "should not filter by sharing: " + sql);
+  }
+
+  @Test
+  void buildSqlQueryFiltersSharingBeforeAggregating() {
+    String sql =
+        builder
+            .buildSqlQuery(Set.of("ds123456789"), Set.of("/AoCaBHBeXTs"), new User())
+            .replaceAll("\\s+", " ");
+
+    String selectedObjects = sql.substring(0, sql.indexOf(" ) select "));
+    assertTrue(
+        selectedObjects.contains("jsonb_extract_path_text(base_table_alias.sharing,'public')"),
+        () -> "expected the sharing filter on the selected objects: " + sql);
+    assertTrue(
+        sql.endsWith("group by base_table_alias.datasetid, base_table_alias.uid"),
+        () -> "expected grouping by primary key: " + sql);
   }
 }

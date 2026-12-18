@@ -53,21 +53,25 @@ import org.hisp.dhis.user.UserDetails;
 
 @RequiredArgsConstructor
 public abstract class AbstractOrganisationUnitAssociationsQueryBuilder {
-  private static final String OUTER_QUERY =
+  /**
+   * Selects the requested objects the user can read first, then joins and aggregates their org
+   * units. Grouping by the primary key (the join column) keeps the aggregation cheap: grouping by
+   * the {@code sharing} jsonb column instead, to filter on it afterwards, made Postgres hash and
+   * compare it for every joined org unit.
+   */
+  private static final String QUERY =
       """
-      select inner_query_alias.uid, inner_query_alias.agg_ou_uid
-      from (
-      ${innerQuery}
-      ) as inner_query_alias""";
-
-  private static final String INNER_QUERY =
-      """
-      select base_table_alias.uid, base_table_alias.sharing, array_agg(ou.uid) agg_ou_uid
-      from ${baseTable} base_table_alias
+      with selected_objects as (
+        select base_table_alias.${joinColumn}, base_table_alias.uid
+        from ${baseTable} base_table_alias
+        where base_table_alias.uid in (${uids})
+        ${sharingFilter}
+      )
+      select base_table_alias.uid, array_agg(ou.uid) agg_ou_uid
+      from selected_objects base_table_alias
       ${orgUnitJoin}
-      where base_table_alias.uid in (${uids})
       ${orgUnitFilter}
-      group by base_table_alias.uid, base_table_alias.sharing""";
+      group by base_table_alias.${joinColumn}, base_table_alias.uid""";
 
   /** Joins all associated org units. */
   private static final String ORG_UNIT_JOIN =
@@ -98,7 +102,7 @@ public abstract class AbstractOrganisationUnitAssociationsQueryBuilder {
    */
   private static final String USER_HIERARCHY_OR_NO_ORG_UNITS_FILTER =
       """
-      and (
+      where (
         ou.organisationunitid is not null
         or not exists (
           select 1 from ${relationshipTable} relationship_table_alias
@@ -113,19 +117,14 @@ public abstract class AbstractOrganisationUnitAssociationsQueryBuilder {
   protected abstract String getBaseTableName();
 
   public String buildSqlQuery(Set<String> uids, Set<String> userOrgUnitPaths, User currentUser) {
-    String sql =
-        replace(OUTER_QUERY, "innerQuery", innerQuery(uids, userOrgUnitPaths, currentUser));
-    if (nonSuperUser(currentUser)) {
-      return sql + "\nwhere " + getSharingConditions(LIKE_READ_METADATA);
-    }
-    return sql;
+    return query(uids, userOrgUnitPaths, currentUser);
   }
 
   public String buildSqlQueryForRawAssociation(Set<String> uids) {
-    return replace(OUTER_QUERY, "innerQuery", innerQuery(uids, null, null));
+    return query(uids, null, null);
   }
 
-  private String innerQuery(Set<String> uids, Set<String> userOrgUnitPaths, User currentUser) {
+  private String query(Set<String> uids, Set<String> userOrgUnitPaths, User currentUser) {
     boolean restrictToUserHierarchy = nonSuperUser(currentUser);
     Map<String, String> joinVariables =
         Map.of(
@@ -141,11 +140,18 @@ public abstract class AbstractOrganisationUnitAssociationsQueryBuilder {
             ? replace(USER_HIERARCHY_OR_NO_ORG_UNITS_FILTER, joinVariables)
             : "";
 
+    String sharingFilter =
+        restrictToUserHierarchy ? "and (" + getSharingConditions(LIKE_READ_METADATA) + ")" : "";
+
     return replace(
-        INNER_QUERY,
+        QUERY,
         Map.of(
             "baseTable",
             getBaseTableName(),
+            "joinColumn",
+            getJoinColumnName(),
+            "sharingFilter",
+            sharingFilter,
             "orgUnitJoin",
             orgUnitJoin,
             "orgUnitFilter",
@@ -203,7 +209,7 @@ public abstract class AbstractOrganisationUnitAssociationsQueryBuilder {
         "(",
         String.join(
             ",",
-            "inner_query_alias.sharing",
+            "base_table_alias.sharing",
             Arrays.stream(params).map(SqlUtils::singleQuote).collect(joining(","))),
         ")");
   }
