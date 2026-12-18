@@ -953,6 +953,13 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
       return List.of();
     }
 
+    if (!sqlBuilder.supportsCorrelatedSubqueryOnSourceTables()) {
+      String valueExpression =
+          columnMapper.getColumnExpression(
+              attribute.getValueType(), columnMapper.getValueColumn(attribute));
+      return getLegendCaseColumns(attribute.getUid(), attribute.getLegendSets(), valueExpression);
+    }
+
     String columnExpression = sqlBuilder.cast("av.value", NUMERIC);
     String numericClause = getNumericClause("value");
 
@@ -1006,8 +1013,9 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
       String selectExpression,
       String dataFilterClause,
       ProgramType programType) {
-    if (!sqlBuilder.supportsCorrelatedSubquery()) {
-      return getLegendCaseColumns(dataElement, selectExpression);
+    if (!sqlBuilder.supportsCorrelatedSubqueryOnSourceTables()) {
+      return getLegendCaseColumns(
+          dataElement.getUid(), dataElement.getLegendSets(), selectExpression);
     }
 
     String eventTable =
@@ -1053,22 +1061,28 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
 
   /**
    * Builds legend-set companion columns using an inline {@code CASE} expression rather than the
-   * correlated subquery the default path relies on. Used when the underlying engine does not
-   * support correlated subqueries (e.g. ClickHouse). Legend ranges are static metadata loaded with
-   * the {@link LegendSet}, so the lookup compiles to a per-row decision tree that yields the same
-   * legend UID the correlated subquery would have returned.
+   * correlated subquery the default path relies on. Used when the DBMS cannot run a correlated
+   * subquery on a source table per row: ClickHouse has no correlated subqueries, and Doris would
+   * read the whole event or attribute value table through the JDBC catalog for every legend set.
+   * Legend ranges are static metadata loaded with the {@link LegendSet}, so the lookup compiles to
+   * a per-row decision tree that yields the same legend UID the correlated subquery would have
+   * returned.
    *
-   * @param dataElement the {@link DataElement}.
-   * @param valueExpression SQL fragment that evaluates to the data element's numeric value, with
-   *     non-numeric inputs already coerced to {@code NULL} by the column-expression machinery.
-   * @return one {@link AnalyticsTableColumn} per legend set on the data element.
+   * <p>For a tracked entity attribute, the value expression reads the attribute value join of the
+   * insert statement, so the column does not read {@code trackedentityattributevalue} again.
+   *
+   * @param uid the UID of the data element or tracked entity attribute.
+   * @param legendSets the legend sets of the data element or tracked entity attribute.
+   * @param valueExpression SQL fragment that evaluates to the numeric value, with non-numeric
+   *     inputs already coerced to {@code NULL} by the column-expression machinery.
+   * @return one {@link AnalyticsTableColumn} per legend set.
    */
   private List<AnalyticsTableColumn> getLegendCaseColumns(
-      DataElement dataElement, String valueExpression) {
-    return dataElement.getLegendSets().stream()
+      String uid, List<LegendSet> legendSets, String valueExpression) {
+    return legendSets.stream()
         .map(
             ls -> {
-              String column = dataElement.getUid() + PartitionUtils.SEP + ls.getUid();
+              String column = uid + PartitionUtils.SEP + ls.getUid();
               String sql = buildLegendCaseExpression(ls, valueExpression) + " as " + column;
               return AnalyticsTableColumn.builder()
                   .name(column)
@@ -1082,9 +1096,14 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
   /**
    * Renders a {@code CASE WHEN start <= value AND value < end THEN 'legendUid' ... END} expression
    * for the given legend set. Mirrors the {@code l.startvalue <= v AND l.endvalue > v} predicate
-   * used by the correlated-subquery path so semantics match across engines.
+   * used by the correlated-subquery path so semantics match across engines. A legend set without
+   * legends gives {@code null}, as a {@code CASE} needs at least one {@code WHEN} branch.
    */
   private String buildLegendCaseExpression(LegendSet legendSet, String valueExpression) {
+    if (legendSet.getLegends().isEmpty()) {
+      return "null";
+    }
+
     StringBuilder sb = new StringBuilder("(case ");
     for (Legend legend : legendSet.getLegends()) {
       sb.append("when ")

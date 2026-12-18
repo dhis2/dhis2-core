@@ -129,6 +129,11 @@ class ClickHouseSqlBuilderTest {
     assertFalse(sqlBuilder.supportsVacuum());
   }
 
+  @Test
+  void testSupportsCorrelatedSubqueryOnSourceTables() {
+    assertFalse(sqlBuilder.supportsCorrelatedSubqueryOnSourceTables());
+  }
+
   // Utilities
 
   @Test

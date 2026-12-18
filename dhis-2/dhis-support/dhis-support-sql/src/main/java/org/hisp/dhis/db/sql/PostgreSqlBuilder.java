@@ -208,6 +208,11 @@ public class PostgreSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
+  public boolean supportsCorrelatedSubqueryOnSourceTables() {
+    return true;
+  }
+
+  @Override
   public boolean supportsMultiStatements() {
     return true;
   }

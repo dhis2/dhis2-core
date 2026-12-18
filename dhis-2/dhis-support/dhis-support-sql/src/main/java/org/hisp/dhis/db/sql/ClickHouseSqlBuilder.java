@@ -205,6 +205,11 @@ public class ClickHouseSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
+  public boolean supportsCorrelatedSubqueryOnSourceTables() {
+    return false;
+  }
+
+  @Override
   public boolean supportsMultiStatements() {
     return false;
   }

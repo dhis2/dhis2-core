@@ -197,6 +197,14 @@ public interface SqlBuilder {
   boolean supportsCorrelatedSubquery();
 
   /**
+   * @return true if a correlated subquery that reads a source (operational) table runs per row with
+   *     the correlation applied. False when the DBMS has no correlated subqueries, or when it reads
+   *     source tables through an external catalog that cannot push the correlation down, so each
+   *     subquery reads the whole source table.
+   */
+  boolean supportsCorrelatedSubqueryOnSourceTables();
+
+  /**
    * @return true if the DMBS supports multiple statements in one operation.
    */
   boolean supportsMultiStatements();

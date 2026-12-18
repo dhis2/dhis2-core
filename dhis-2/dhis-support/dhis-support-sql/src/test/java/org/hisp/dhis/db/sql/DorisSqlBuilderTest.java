@@ -179,6 +179,11 @@ class DorisSqlBuilderTest {
   }
 
   @Test
+  void testSupportsCorrelatedSubqueryOnSourceTables() {
+    assertFalse(sqlBuilder.supportsCorrelatedSubqueryOnSourceTables());
+  }
+
+  @Test
   void testSupportsContinuousAnalytics() {
     assertTrue(sqlBuilder.supportsContinuousAnalytics());
   }

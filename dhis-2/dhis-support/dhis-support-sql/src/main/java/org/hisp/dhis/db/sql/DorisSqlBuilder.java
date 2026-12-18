@@ -208,6 +208,11 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
+  public boolean supportsCorrelatedSubqueryOnSourceTables() {
+    return false;
+  }
+
+  @Override
   public boolean supportsMultiStatements() {
     return true;
   }
