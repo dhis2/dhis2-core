@@ -297,8 +297,16 @@ class UserControllerTest extends H2ControllerIntegrationTestBase {
     UserRole roleB = createUserRole("ROLE_B", "NONE");
     userService.addUserRole(roleB);
 
+    // Both have the same data capture unit, so only the ALL authority of the admin is in the way.
+    OrganisationUnit unit = createOrganisationUnit('U');
+    manager.save(unit);
+    User admin = userService.getUser(getAdminUid());
+    admin.getOrganisationUnits().add(unit);
+    userService.updateUser(admin);
+
     User user = createUserWithAuth("someone", "F_USER_ADD");
     user.getUserRoles().add(roleB);
+    user.getOrganisationUnits().add(unit);
     userService.updateUser(user);
 
     switchContextToUser(user);
@@ -413,8 +421,12 @@ class UserControllerTest extends H2ControllerIntegrationTestBase {
     UserGroup userGroupA = createUserGroup('A', emptySet());
     manager.save(userGroupA);
 
+    OrganisationUnit unit = createOrganisationUnit('U');
+    manager.save(unit);
+
     User user = createUserWithAuth("someone", "NONE");
     user.getUserRoles().add(roleB);
+    user.getOrganisationUnits().add(unit);
     userService.updateUser(user);
 
     switchContextToUser(user);
@@ -427,6 +439,9 @@ class UserControllerTest extends H2ControllerIntegrationTestBase {
                 + "'firstName': 'test',"
                 + "'surname': 'tester',"
                 + "'username':'someone',"
+                + "'organisationUnits': [{'id':'"
+                + unit.getUid()
+                + "'}],"
                 + "'userRoles': ["
                 + "{"
                 + "'id':'"
@@ -567,6 +582,11 @@ class UserControllerTest extends H2ControllerIntegrationTestBase {
         peter
             .getAllAuthorities()
             .containsAll(Set.of("F_REPLICATE_USER", "F_USER_ADD", "F_USER_DELETE")));
+    // A replica needs a data capture unit within the hierarchy of the replicating user.
+    OrganisationUnit unit = createOrganisationUnit('U');
+    manager.save(unit);
+    peter.getOrganisationUnits().add(unit);
+    userService.updateUser(peter);
     switchContextToUser(this.peter);
 
     assertWebMessage(
