@@ -156,6 +156,10 @@ public class TrackedEntity extends BaseTrackerObject
   @Column(name = "lastupdatedbyuserinfo")
   private UserInfoSnapshot lastUpdatedByUserInfo;
 
+  @Type(type = "stringArray")
+  @Column(name = "readpermission", nullable = false)
+  private String[] readPermission = new String[0];
+
   // -------------------------------------------------------------------------
   // Constructors
   // -------------------------------------------------------------------------

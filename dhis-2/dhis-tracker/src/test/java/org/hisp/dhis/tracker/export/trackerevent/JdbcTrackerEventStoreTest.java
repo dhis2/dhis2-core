@@ -43,6 +43,7 @@ import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.SortDirection;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.security.acl.AccessControlStore;
 import org.hisp.dhis.security.acl.DataReadableAocs;
@@ -75,8 +76,10 @@ class JdbcTrackerEventStoreTest extends TrackerTestBase {
 
   private final AccessControlStore accessControlStore = mock(AccessControlStore.class);
 
+  private final DhisConfigurationProvider config = mock(DhisConfigurationProvider.class);
+
   private final JdbcTrackerEventStore store =
-      new JdbcTrackerEventStore(jdbcTemplate, accessControlStore);
+      new JdbcTrackerEventStore(jdbcTemplate, accessControlStore, config);
 
   private final UserDetails user = UserDetails.fromUser(new User());
 
