@@ -59,8 +59,7 @@ class QueryItemFilterParserTest {
         Arguments.of("u:EQ:a:!!EQ:b", a("u", "EQ", "a:!!EQ:b")),
         // values containing ':'
         Arguments.of(
-            "oZg33kd9taw:ILIKE:http://domain.com",
-            a("oZg33kd9taw", "ILIKE", "http://domain.com")),
+            "oZg33kd9taw:ILIKE:http://domain.com", a("oZg33kd9taw", "ILIKE", "http://domain.com")),
         Arguments.of(
             "oZg33kd9taw:EQ:https://domain.com:8080/a?b=c",
             a("oZg33kd9taw", "EQ", "https://domain.com:8080/a?b=c")),

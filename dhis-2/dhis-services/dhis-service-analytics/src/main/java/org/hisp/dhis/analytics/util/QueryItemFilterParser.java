@@ -42,10 +42,11 @@ import org.hisp.dhis.common.QueryOperator;
  *
  * <p>A plain {@code split(":")} breaks any filter value containing {@code :} (URLs, times, ISO date
  * times), producing an even number of parts that the analytics filter parsers reject (E7222 in
- * events and enrollments, wrongly truncated values in tracked entities). This parser only treats a {@code :} as a separator when it starts an {@code :OP:} sequence,
- * that is, when the token after it is a valid {@link QueryOperator}, optionally negated with a
- * single leading {@code !} (such as {@code !ILIKE} or {@code !NEQ}), that is itself followed by
- * {@code :}. Any other {@code :} is kept as part of the value.
+ * events and enrollments, wrongly truncated values in tracked entities). This parser only treats a
+ * {@code :} as a separator when it starts an {@code :OP:} sequence, that is, when the token after
+ * it is a valid {@link QueryOperator}, optionally negated with a single leading {@code !} (such as
+ * {@code !ILIKE} or {@code !NEQ}), that is itself followed by {@code :}. Any other {@code :} is
+ * kept as part of the value.
  *
  * <p>When the first token after the item id is not an operator (for instance {@code
  * EVENT_DATE:THIS_MONTH} or {@code ou:ouA;ouB}), the legacy plain split is returned, so the
