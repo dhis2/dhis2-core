@@ -93,7 +93,7 @@ public class DefaultAttributeValidator implements AttributeValidator {
       case TRUE_ONLY -> validateValue(value, "true"::equals, ErrorCode.E6017, addError);
       case EMAIL -> validateValue(value, ValidationUtils::emailIsValid, ErrorCode.E6018, addError);
       case ORGANISATION_UNIT -> validateOrganisationUnitExists(value, addError);
-      case FILE_RESOURCE -> validateFileResourceExists(value, addError);
+      case FILE_RESOURCE, IMAGE -> validateFileResourceExists(value, addError);
       case USERNAME -> validateUserExists(value, addError);
     }
   }

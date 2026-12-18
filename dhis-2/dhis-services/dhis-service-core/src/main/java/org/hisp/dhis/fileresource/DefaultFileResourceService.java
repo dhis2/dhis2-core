@@ -40,6 +40,7 @@ import java.net.URI;
 import java.util.HashSet;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -64,6 +65,8 @@ import org.hisp.dhis.fileresource.events.FileDeletedEvent;
 import org.hisp.dhis.fileresource.events.FileSavedEvent;
 import org.hisp.dhis.fileresource.events.ImageFileSavedEvent;
 import org.hisp.dhis.period.PeriodService;
+import org.hisp.dhis.schema.Schema;
+import org.hisp.dhis.schema.SchemaService;
 import org.hisp.dhis.security.Authorities;
 import org.hisp.dhis.security.acl.AclService;
 import org.hisp.dhis.storage.BlobKey;
@@ -106,6 +109,8 @@ public class DefaultFileResourceService implements FileResourceService {
 
   private final IdentifiableObjectManager idObjectManager;
 
+  private final SchemaService schemaService;
+
   // -------------------------------------------------------------------------
   // FileResourceService implementation
   // -------------------------------------------------------------------------
@@ -145,6 +150,21 @@ public class DefaultFileResourceService implements FileResourceService {
       Set<FileResourceDomain> domainsToDeleteWhenUnassigned) {
     return fileResourceStore.getUnassignedPassedGracePeriod(
         domainsToDeleteWhenUnassigned, DefaultFileResourceService.getGracePeriod());
+  }
+
+  @Nonnull
+  @Override
+  @Transactional(readOnly = true)
+  public Set<String> getUidsReferencedByAttributeValues() {
+    List<String> tableNames =
+        schemaService.getSchemas().stream()
+            .filter(Schema::isPersisted)
+            .filter(Schema::hasAttributeValues)
+            .map(Schema::getTableName)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
+    return fileResourceStore.getUidsReferencedByAttributeValues(tableNames);
   }
 
   public static DateTime getGracePeriod() {

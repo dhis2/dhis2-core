@@ -30,12 +30,16 @@
 package org.hisp.dhis.fileresource.hibernate;
 
 import jakarta.persistence.EntityManager;
+import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.Nonnull;
+import org.hibernate.query.NativeQuery;
+import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.hibernate.HibernateIdentifiableObjectStore;
 import org.hisp.dhis.dataelement.DataElement;
@@ -312,5 +316,48 @@ public class HibernateFileResourceStore extends HibernateIdentifiableObjectStore
             "domainsToDeleteWhenUnassigned",
             domainsToDeleteWhenUnassigned.stream().map(Enum::name).toList())
         .getResultList();
+  }
+
+  @Nonnull
+  @Override
+  public Set<String> getUidsReferencedByAttributeValues(@Nonnull Collection<String> tableNames) {
+    if (tableNames.isEmpty()) {
+      return Set.of();
+    }
+    @Language("SQL")
+    String fileAttributes =
+        "select uid from attribute where valuetype in ('FILE_RESOURCE', 'IMAGE')";
+    boolean anyFileAttribute =
+        (boolean)
+            nativeSynchronizedQuery("select exists (" + fileAttributes + ")")
+                .addSynchronizedEntityClass(Attribute.class)
+                .getSingleResult();
+    if (!anyFileAttribute) {
+      return Set.of();
+    }
+
+    // one scan per table; only rows that hold a value of a file attribute are expanded
+    String valuesPerTable =
+        """
+        select av.value ->> 'value'
+        from %s t
+        cross join lateral jsonb_each(t.attributevalues) av
+        where jsonb_exists_any(t.attributevalues, (select uids from fileattributes))
+        and av.key in (select uid from fileattribute)
+        """;
+    String sql =
+        "with fileattribute as ("
+            + fileAttributes
+            + "), fileattributes as (select cast(array_agg(uid) as text[]) as uids from fileattribute) "
+            + tableNames.stream()
+                .map(valuesPerTable::formatted)
+                .collect(Collectors.joining(" union "));
+
+    NativeQuery<?> query = nativeSynchronizedQuery(sql).addSynchronizedEntityClass(Attribute.class);
+    tableNames.forEach(query::addSynchronizedQuerySpace);
+    return query.list().stream()
+        .filter(Objects::nonNull)
+        .map(Object::toString)
+        .collect(Collectors.toUnmodifiableSet());
   }
 }

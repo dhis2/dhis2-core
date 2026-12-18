@@ -78,6 +78,18 @@ public interface FileResourceService {
   List<FileResource> getExpiredFileResources(Set<FileResourceDomain> domainsToDeleteWhenUnassigned);
 
   /**
+   * Finds the file resources that a metadata attribute value of type {@code FILE_RESOURCE} or
+   * {@code IMAGE} references, on any object type that has attribute values.
+   *
+   * <p>These references do not set {@link FileResource#isAssigned()}, so the file resource clean-up
+   * uses this to keep the referenced files.
+   *
+   * @return the UIDs of the referenced file resources
+   */
+  @Nonnull
+  Set<String> getUidsReferencedByAttributeValues();
+
+  /**
    * Get all unassigned File Resources by JOB_DATA FileResourceDomain, which have no associated job
    * config of scheduling type ONCE_ASAP.
    *
