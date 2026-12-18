@@ -438,34 +438,6 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
   }
 
   @Override
-  public void validateTableLayout(
-      EventQueryParams params, List<String> columns, List<String> rows) {
-    ErrorMessage violation = null;
-
-    if (columns != null) {
-      for (String column : columns) {
-        if (!params.hasDimension(column)) {
-          violation = new ErrorMessage(ErrorCode.E7126, column);
-        }
-      }
-    }
-
-    if (rows != null) {
-      for (String row : rows) {
-        if (!params.hasDimension(row)) {
-          violation = new ErrorMessage(ErrorCode.E7127, row);
-        }
-      }
-    }
-
-    if (violation != null) {
-      log.warn("Validation failed: {}", violation);
-
-      throw new IllegalQueryException(violation);
-    }
-  }
-
-  @Override
   public int getMaxLimit() {
     return settingsProvider.getCurrentSettings().getAnalyticsMaxLimit();
   }

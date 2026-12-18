@@ -29,11 +29,8 @@
  */
 package org.hisp.dhis.analytics.event.data;
 
-import static com.google.common.base.Preconditions.checkNotNull;
 import static org.apache.commons.lang3.ObjectUtils.firstNonNull;
-import static org.apache.commons.lang3.StringUtils.defaultIfEmpty;
 import static org.hisp.dhis.analytics.AnalyticsMetaDataKey.DIMENSIONS;
-import static org.hisp.dhis.analytics.AnalyticsMetaDataKey.ITEMS;
 import static org.hisp.dhis.analytics.DataQueryParams.DENOMINATOR_HEADER_NAME;
 import static org.hisp.dhis.analytics.DataQueryParams.DENOMINATOR_ID;
 import static org.hisp.dhis.analytics.DataQueryParams.DISPLAY_NAME_DATA_X;
@@ -61,17 +58,16 @@ import static org.hisp.dhis.analytics.tracker.ResponseHelper.getItemDisplayPrope
 import static org.hisp.dhis.analytics.tracker.ResponseHelper.getItemUid;
 import static org.hisp.dhis.analytics.util.AnalyticsUtils.isTableLayout;
 import static org.hisp.dhis.analytics.util.AnalyticsUtils.throwIllegalQueryEx;
-import static org.hisp.dhis.common.DimensionConstants.CATEGORYOPTIONCOMBO_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.DATA_COLLAPSED_DIM_ID;
-import static org.hisp.dhis.common.DimensionConstants.DATA_X_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.PERIOD_DIM_ID;
 import static org.hisp.dhis.common.IdentifiableObjectUtils.join;
-import static org.hisp.dhis.common.ValueType.BOOLEAN;
 import static org.hisp.dhis.common.ValueType.NUMBER;
 import static org.hisp.dhis.common.ValueType.TEXT;
 import static org.hisp.dhis.commons.collection.ListUtils.removeEmptys;
 import static org.hisp.dhis.commons.util.TextUtils.EMPTY;
+import static org.hisp.dhis.feedback.ErrorCode.E7126;
+import static org.hisp.dhis.feedback.ErrorCode.E7127;
 import static org.hisp.dhis.feedback.ErrorCode.E7128;
 
 import java.util.ArrayList;
@@ -92,7 +88,7 @@ import org.hisp.dhis.analytics.event.EventDataQueryService;
 import org.hisp.dhis.analytics.event.EventQueryParams;
 import org.hisp.dhis.analytics.event.EventQueryPlanner;
 import org.hisp.dhis.analytics.event.EventQueryValidator;
-import org.hisp.dhis.analytics.event.data.ou.TrackerOrgUnitDimension;
+import org.hisp.dhis.analytics.event.data.TableLayoutDimensions.LayoutDimension;
 import org.hisp.dhis.analytics.tracker.MetadataItemsHandler;
 import org.hisp.dhis.analytics.tracker.SchemeIdHandler;
 import org.hisp.dhis.common.DimensionItemKeywords.Keyword;
@@ -102,16 +98,10 @@ import org.hisp.dhis.common.EventAnalyticalObject;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.GridHeader;
 import org.hisp.dhis.common.IllegalQueryException;
-import org.hisp.dhis.common.MetadataItem;
 import org.hisp.dhis.common.QueryItem;
-import org.hisp.dhis.common.ValueTypedDimensionalItemObject;
-import org.hisp.dhis.dataelement.DataElementService;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.feedback.ErrorMessage;
-import org.hisp.dhis.legend.Legend;
-import org.hisp.dhis.option.Option;
 import org.hisp.dhis.system.grid.ListGrid;
-import org.hisp.dhis.trackedentity.TrackedEntityAttributeService;
 import org.hisp.dhis.util.Timer;
 import org.springframework.stereotype.Service;
 
@@ -125,21 +115,6 @@ public class EventAggregateService {
   private static final String SPACE = " ";
 
   private static final String TOTAL_COLUMN_PRETTY_NAME = "Total";
-
-  private static final Map<String, String> COLUMN_NAMES =
-      Map.of(
-          DATA_X_DIM_ID, "data",
-          CATEGORYOPTIONCOMBO_DIM_ID, "categoryoptioncombo",
-          PERIOD_DIM_ID, "period",
-          ORGUNIT_DIM_ID, "organisationunit");
-
-  private static final Option OPT_TRUE = new Option("Yes", "1");
-
-  private static final Option OPT_FALSE = new Option("No", "0");
-
-  private final DataElementService dataElementService;
-
-  private final TrackedEntityAttributeService trackedEntityAttributeService;
 
   private final EventAnalyticsManager eventAnalyticsManager;
 
@@ -402,121 +377,6 @@ public class EventAggregateService {
   }
 
   /**
-   * Puts elements into the mapping table. The elements are fetched from the query parameters.
-   *
-   * @param grid the {@link Grid}.
-   * @param params the {@link EventQueryParams}.
-   * @param table the map to add elements to.
-   * @param dimension the dimension identifier.
-   */
-  private void addEventDataObjects(
-      Grid grid,
-      EventQueryParams params,
-      Map<String, List<EventAnalyticsDimensionalItem>> table,
-      String dimension) {
-    List<EventAnalyticsDimensionalItem> objects =
-        TrackerOrgUnitDimension.fromUidHeader(dimension)
-            .map(
-                trackerOrgUnitDimension ->
-                    trackerOrgUnitDimension.dimensionItems(params).stream()
-                        .map(ou -> new EventAnalyticsDimensionalItem(ou, dimension))
-                        .toList())
-            .orElseGet(() -> params.getEventReportDimensionalItemArrayExploded(dimension));
-
-    if (objects.isEmpty()) {
-      ValueTypedDimensionalItemObject eventDimensionalItemObject =
-          dataElementService.getDataElement(dimension);
-
-      if (eventDimensionalItemObject == null) {
-        eventDimensionalItemObject =
-            trackedEntityAttributeService.getTrackedEntityAttribute(dimension);
-      }
-
-      addEventReportDimensionalItems(eventDimensionalItemObject, objects, grid, dimension);
-
-      table.put(
-          eventDimensionalItemObject.getDisplayProperty(params.getDisplayProperty()), objects);
-    } else {
-      table.put(dimension, objects);
-    }
-  }
-
-  /**
-   * Adds dimensional items to the given list of objects. Send in a list of {@link
-   * EventAnalyticsDimensionalItem} and add properties from {@link ValueTypedDimensionalItemObject}
-   * parameter.
-   *
-   * @param eventDimensionalItemObject the {@link ValueTypedDimensionalItemObject} object to get
-   *     properties from.
-   * @param dimensionalItems the list of {@link EventAnalyticsDimensionalItem} objects.
-   * @param grid the {@link Grid} from the event analytics request.
-   * @param dimension the dimension identifier.
-   */
-  @SuppressWarnings("unchecked")
-  private void addEventReportDimensionalItems(
-      ValueTypedDimensionalItemObject eventDimensionalItemObject,
-      List<EventAnalyticsDimensionalItem> dimensionalItems,
-      Grid grid,
-      String dimension) {
-    checkNotNull(
-        eventDimensionalItemObject, String.format("Data dimension '%s' is invalid", dimension));
-
-    String parentUid = eventDimensionalItemObject.getUid();
-
-    if (eventDimensionalItemObject.getValueType() == BOOLEAN) {
-      dimensionalItems.add(new EventAnalyticsDimensionalItem(OPT_TRUE, parentUid));
-      dimensionalItems.add(new EventAnalyticsDimensionalItem(OPT_FALSE, parentUid));
-    }
-
-    if (eventDimensionalItemObject.hasOptionSet()) {
-      for (Option option : eventDimensionalItemObject.getOptionSet().getOptions()) {
-        dimensionalItems.add(new EventAnalyticsDimensionalItem(option, parentUid));
-      }
-    } else if (eventDimensionalItemObject.hasLegendSet()) {
-      List<String> legendOptions =
-          (List<String>)
-              ((Map<String, Object>) grid.getMetaData().get(DIMENSIONS.getKey())).get(dimension);
-
-      if (legendOptions == null || legendOptions.isEmpty()) {
-        List<Legend> legends = eventDimensionalItemObject.getLegendSet().getSortedLegends();
-        addLegends(dimensionalItems, parentUid, legends);
-      } else {
-        addLegendOptions(dimensionalItems, grid, parentUid, legendOptions);
-      }
-    }
-  }
-
-  /** Adds the given legends into the list of dimensionalItems. */
-  private static void addLegends(
-      List<EventAnalyticsDimensionalItem> dimensionalItems,
-      String parentUid,
-      List<Legend> legends) {
-    for (Legend legend : legends) {
-      for (int i = legend.getStartValue().intValue(); i < legend.getEndValue().intValue(); i++) {
-        dimensionalItems.add(
-            new EventAnalyticsDimensionalItem(
-                new Option(String.valueOf(i), String.valueOf(i)), parentUid));
-      }
-    }
-  }
-
-  /** Adds the given legendOptions into the list of dimensionalItems. */
-  @SuppressWarnings("unchecked")
-  private static void addLegendOptions(
-      List<EventAnalyticsDimensionalItem> dimensionalItems,
-      Grid grid,
-      String parentUid,
-      List<String> legendOptions) {
-    for (String legend : legendOptions) {
-      MetadataItem metadataItem =
-          (MetadataItem) ((Map<String, Object>) grid.getMetaData().get(ITEMS.getKey())).get(legend);
-
-      dimensionalItems.add(
-          new EventAnalyticsDimensionalItem(new Option(metadataItem.getName(), legend), parentUid));
-    }
-  }
-
-  /**
    * Creates a grid with table layout for downloading event reports. The grid is dynamically made
    * from rows and columns input, which refers to the dimensions requested.
    *
@@ -537,31 +397,40 @@ public class EventAggregateService {
     removeEmptys(columns);
     removeEmptys(rows);
 
-    Map<String, List<EventAnalyticsDimensionalItem>> tableColumns = new LinkedHashMap<>();
+    Map<String, LayoutDimension> tableColumns = new LinkedHashMap<>();
 
     if (columns != null) {
       for (String dimension : columns) {
-        addEventDataObjects(grid, params, tableColumns, dimension);
+        tableColumns.put(
+            dimension, TableLayoutDimensions.getLayoutDimension(grid, params, dimension, E7126));
       }
     }
 
-    Map<String, List<EventAnalyticsDimensionalItem>> tableRows = new LinkedHashMap<>();
-    List<String> rowDimensions = new ArrayList<>();
+    Map<String, LayoutDimension> tableRows = new LinkedHashMap<>();
 
     if (rows != null) {
       for (String dimension : rows) {
-        rowDimensions.add(dimension);
-        addEventDataObjects(grid, params, tableRows, dimension);
+        tableRows.put(
+            dimension, TableLayoutDimensions.getLayoutDimension(grid, params, dimension, E7127));
       }
     }
 
     List<Map<String, EventAnalyticsDimensionalItem>> rowPermutations =
-        generateEventDataPermutations(tableRows);
+        generateEventDataPermutations(getItems(tableRows));
 
     List<Map<String, EventAnalyticsDimensionalItem>> columnPermutations =
-        generateEventDataPermutations(tableColumns);
+        generateEventDataPermutations(getItems(tableColumns));
 
-    return generateOutputGrid(grid, params, rowPermutations, columnPermutations, rowDimensions);
+    return generateOutputGrid(
+        grid, params, rowPermutations, columnPermutations, tableRows, tableColumns);
+  }
+
+  /** Returns the items of each key of the given table layout dimensions, in key order. */
+  private static Map<String, List<EventAnalyticsDimensionalItem>> getItems(
+      Map<String, LayoutDimension> layoutDimensions) {
+    Map<String, List<EventAnalyticsDimensionalItem>> items = new LinkedHashMap<>();
+    layoutDimensions.forEach((key, layoutDimension) -> items.put(key, layoutDimension.items()));
+    return items;
   }
 
   /**
@@ -571,7 +440,8 @@ public class EventAggregateService {
    * @param params the {@link EventQueryParams}.
    * @param rowPermutations the row permutations
    * @param columnPermutations the column permutations.
-   * @param rowDimensions the row dimensions.
+   * @param tableRows the row dimensions, keyed as given in the rows parameter.
+   * @param tableColumns the column dimensions, keyed as given in the columns parameter.
    * @return grid with table layout.
    */
   @SuppressWarnings("unchecked")
@@ -580,18 +450,17 @@ public class EventAggregateService {
       EventQueryParams params,
       List<Map<String, EventAnalyticsDimensionalItem>> rowPermutations,
       List<Map<String, EventAnalyticsDimensionalItem>> columnPermutations,
-      List<String> rowDimensions) {
+      Map<String, LayoutDimension> tableRows,
+      Map<String, LayoutDimension> tableColumns) {
     Grid outputGrid = new ListGrid();
     outputGrid.setTitle(join(params.getFilterItems()));
+    List<String> rowDimensions = new ArrayList<>(tableRows.keySet());
 
     for (String row : rowDimensions) {
-      MetadataItem metadataItem =
-          (MetadataItem) ((Map<String, Object>) grid.getMetaData().get(ITEMS.getKey())).get(row);
+      LayoutDimension rowDimension = tableRows.get(row);
+      String name = TableLayoutDimensions.getMetadataItemName(grid, rowDimension.headerName(), row);
 
-      String name = metadataItem == null ? row : defaultIfEmpty(metadataItem.getName(), row);
-      String col = defaultIfEmpty(COLUMN_NAMES.get(row), row);
-
-      outputGrid.addHeader(new GridHeader(name, col, TEXT, false, true));
+      outputGrid.addHeader(new GridHeader(name, rowDimension.rowHeaderColumn(), TEXT, false, true));
     }
 
     columnPermutations.forEach(
@@ -600,8 +469,9 @@ public class EventAggregateService {
 
           permutation.forEach(
               (key, value) -> {
-                if (!key.equals(ORGUNIT_DIM_ID) && !key.equals(PERIOD_DIM_ID)) {
-                  builder.append(key).append(SPACE);
+                String columnPrefix = tableColumns.get(key).columnPrefix();
+                if (columnPrefix != null) {
+                  builder.append(columnPrefix).append(SPACE);
                 }
                 builder
                     .append(value.getDisplayProperty(params.getDisplayProperty()))

@@ -923,6 +923,48 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "stageOrgUnitRowsAndStageEventDateColumnsInTableLayout",
+      "query": "/api/analytics/events/aggregate/eBAyeGv0exc.json?dimension=Zj7UnCAulEk.EVENT_DATE:2021;2022,Zj7UnCAulEk.ou:LEVEL-2&rows=Zj7UnCAulEk.ou&columns=Zj7UnCAulEk.EVENT_DATE&totalPages=false",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageOrgUnitColumnsInTableLayoutUseOutputIdScheme",
+      "query": "/api/analytics/events/aggregate/eBAyeGv0exc.json?dimension=Zj7UnCAulEk.EVENT_DATE:2021;2022,Zj7UnCAulEk.ou:LEVEL-2&rows=Zj7UnCAulEk.EVENT_DATE&columns=Zj7UnCAulEk.ou&outputIdScheme=CODE&totalPages=false",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageEventStatusColumnsInTableLayout",
+      "query": "/api/analytics/events/aggregate/eBAyeGv0exc.json?dimension=ou:LEVEL-2,Zj7UnCAulEk.EVENT_STATUS:ACTIVE;COMPLETED&filter=pe:2021&rows=ou&columns=Zj7UnCAulEk.EVENT_STATUS&totalPages=false",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageDataElementOptionColumnsInTableLayout",
+      "query": "/api/analytics/events/aggregate/eBAyeGv0exc.json?dimension=ou:LEVEL-2,Zj7UnCAulEk.oZg33kd9taw&filter=pe:2021&rows=ou&columns=Zj7UnCAulEk.oZg33kd9taw&totalPages=false",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageOrgUnitBelowOrgUnitRowsInTableLayout",
+      "query": "/api/analytics/events/aggregate/eBAyeGv0exc.json?dimension=pe:2022,ou:O6uvpzGd5pu,Zj7UnCAulEk.ou:LEVEL-3&rows=Zj7UnCAulEk.ou&columns=ou;pe&totalPages=false",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "eventDateColumnsInTableLayout",
+      "query": "/api/analytics/events/aggregate/eBAyeGv0exc.json?dimension=EVENT_DATE:2021;2022,ou:LEVEL-2&rows=ou&columns=EVENT_DATE&totalPages=false",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }
