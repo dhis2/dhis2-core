@@ -295,8 +295,8 @@ public class GeoFeatureService {
             units.stream()
                 .map(OrganisationUnitGeoFeature::hierarchyLevel)
                 .collect(Collectors.toSet()));
-    Set<String> rootUids = user.getUserDataOrgUnitIds();
-    Map<String, Map<String, String>> groupSetGroups =
+    Set<UID> rootUids = UID.of(user.getUserDataOrgUnitIds());
+    Map<UID, Map<String, String>> groupSetGroups =
         parameters.isIncludeGroupSets()
             ? geoFeatureStore.getGroupSetGroups(
                 units.stream().map(OrganisationUnitGeoFeature::uid).toList())
@@ -306,15 +306,15 @@ public class GeoFeatureService {
 
     for (OrganisationUnitGeoFeature unit : units) {
       GeoFeature feature = new GeoFeature();
-      List<String> ancestors = unit.ancestorUids();
+      List<UID> ancestors = unit.ancestorUids();
 
-      feature.setId(unit.uid());
+      feature.setId(unit.uid().getValue());
       feature.setCode(unit.code());
-      feature.setHcd(parentsWithGeometryChildren.contains(UID.of(unit.uid())));
+      feature.setHcd(parentsWithGeometryChildren.contains(unit.uid()));
       feature.setHcu(hasCoordinatesUp(ancestors, parentsWithGeometryChildren));
       feature.setLe(unit.hierarchyLevel());
       feature.setPg(getParentGraph(ancestors, rootUids));
-      feature.setPi(unit.parentUid());
+      feature.setPi(unit.parentUid() != null ? unit.parentUid().getValue() : null);
       feature.setPn(unit.parentDisplayName());
       feature.getDimensions().putAll(groupSetGroups.getOrDefault(unit.uid(), Map.of()));
       feature.setTy(getFeatureType(unit.geometryType()));
@@ -343,7 +343,7 @@ public class GeoFeatureService {
       List<String> items, UserDetails user, Locale locale) {
     List<OrganisationUnitGeoFeature> units = new ArrayList<>();
     Set<Integer> levels = new LinkedHashSet<>();
-    Set<String> groupUids = new LinkedHashSet<>();
+    Set<UID> groupUids = new LinkedHashSet<>();
     List<OrganisationUnitGeoFeature> userOrgUnits = null;
 
     for (String item : items) {
@@ -370,14 +370,15 @@ public class GeoFeatureService {
         }
       } else if (item.startsWith(KEY_ORGUNIT_GROUP)) {
         String groupUid = getUidFromGroupParam(item);
-        if (organisationUnitGroupService.getOrganisationUnitGroup(groupUid) != null) {
-          groupUids.add(groupUid);
+        if (UID.isValid(groupUid)
+            && organisationUnitGroupService.getOrganisationUnitGroup(groupUid) != null) {
+          groupUids.add(UID.of(groupUid));
         }
       } else {
         units.addAll(
             geoFeatureStore.getGeoFeatures(
                 OrganisationUnitGeoFeatureParams.builder()
-                    .uids(Set.of(item))
+                    .uids(Set.of(UID.of(item)))
                     .locale(locale)
                     .build()));
       }
@@ -388,7 +389,7 @@ public class GeoFeatureService {
     }
 
     // with levels or groups, the units above are boundaries
-    Set<String> boundaryUids =
+    Set<UID> boundaryUids =
         units.stream().map(OrganisationUnitGeoFeature::uid).collect(Collectors.toSet());
     List<OrganisationUnitGeoFeature> expanded = new ArrayList<>();
 
@@ -428,7 +429,7 @@ public class GeoFeatureService {
     return sortedByDisplayName(
         geoFeatureStore.getGeoFeatures(
             OrganisationUnitGeoFeatureParams.builder()
-                .uids(user.getUserOrgUnitIds())
+                .uids(UID.of(user.getUserOrgUnitIds()))
                 .locale(locale)
                 .build()));
   }
@@ -443,7 +444,7 @@ public class GeoFeatureService {
       return List.of();
     }
 
-    Map<String, List<OrganisationUnitGeoFeature>> childrenByParent = new LinkedHashMap<>();
+    Map<UID, List<OrganisationUnitGeoFeature>> childrenByParent = new LinkedHashMap<>();
 
     for (OrganisationUnitGeoFeature child :
         geoFeatureStore.getGeoFeatures(
@@ -479,7 +480,7 @@ public class GeoFeatureService {
 
   private static List<OrganisationUnitGeoFeature> distinctByUid(
       List<OrganisationUnitGeoFeature> units) {
-    Set<String> seen = new HashSet<>();
+    Set<UID> seen = new HashSet<>();
     return units.stream().filter(unit -> seen.add(unit.uid())).toList();
   }
 

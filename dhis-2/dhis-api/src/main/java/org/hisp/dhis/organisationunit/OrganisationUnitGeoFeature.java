@@ -33,6 +33,7 @@ import java.util.Date;
 import java.util.List;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
+import org.hisp.dhis.common.UID;
 
 /**
  * One organisation unit as the geoFeatures API needs it, read with plain SQL instead of loading
@@ -52,13 +53,13 @@ import javax.annotation.Nonnull;
  * @param lastUpdated when the unit was last updated.
  */
 public record OrganisationUnitGeoFeature(
-    @Nonnull String uid,
+    @Nonnull UID uid,
     @CheckForNull String code,
     @CheckForNull String displayName,
     @CheckForNull String displayShortName,
     int hierarchyLevel,
-    @CheckForNull String parentUid,
-    @Nonnull List<String> ancestorUids,
+    @CheckForNull UID parentUid,
+    @Nonnull List<UID> ancestorUids,
     @CheckForNull String parentDisplayName,
     @CheckForNull String geometryType,
     @CheckForNull String coordinates,

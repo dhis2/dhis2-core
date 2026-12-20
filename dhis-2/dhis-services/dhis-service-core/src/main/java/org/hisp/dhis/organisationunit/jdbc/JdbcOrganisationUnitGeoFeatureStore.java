@@ -38,9 +38,11 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.common.Locale;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeature;
 import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeatureParams;
 import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeatureStore;
@@ -106,18 +108,18 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
 
     if (!params.uids().isEmpty()) {
       sql.append(" and o.uid = any(cast(:uids as varchar[]))");
-      sqlParams.addValue("uids", params.uids().toArray(String[]::new));
+      sqlParams.addValue("uids", toArray(params.uids()));
     }
 
     if (!params.parentUids().isEmpty()) {
       sql.append(" and o.patharray[o.hierarchylevel - 1] = any(cast(:parentUids as varchar[]))");
-      sqlParams.addValue("parentUids", params.parentUids().toArray(String[]::new));
+      sqlParams.addValue("parentUids", toArray(params.parentUids()));
     }
 
     if (!params.grandParentUids().isEmpty()) {
       sql.append(
           " and o.patharray[o.hierarchylevel - 2] = any(cast(:grandParentUids as varchar[]))");
-      sqlParams.addValue("grandParentUids", params.grandParentUids().toArray(String[]::new));
+      sqlParams.addValue("grandParentUids", toArray(params.grandParentUids()));
     }
 
     if (!params.levels().isEmpty()) {
@@ -132,13 +134,13 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
           join orgunitgroup g on g.orgunitgroupid = m.orgunitgroupid \
           where m.organisationunitid = o.organisationunitid \
           and g.uid = any(cast(:groupUids as varchar[])))""");
-      sqlParams.addValue("groupUids", params.groupUids().toArray(String[]::new));
+      sqlParams.addValue("groupUids", toArray(params.groupUids()));
     }
 
     if (!params.boundaryUids().isEmpty()) {
       // the unit itself or a descendant; uses the GIN index on patharray
       sql.append(" and o.patharray && cast(:boundaryUids as varchar[])");
-      sqlParams.addValue("boundaryUids", params.boundaryUids().toArray(String[]::new));
+      sqlParams.addValue("boundaryUids", toArray(params.boundaryUids()));
     }
 
     if (params.validGeometryOnly()) {
@@ -152,9 +154,8 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
 
   @Nonnull
   @Override
-  public Map<String, Map<String, String>> getGroupSetGroups(
-      @Nonnull Collection<String> orgUnitUids) {
-    Map<String, Map<String, String>> groups = new HashMap<>();
+  public Map<UID, Map<String, String>> getGroupSetGroups(@Nonnull Collection<UID> orgUnitUids) {
+    Map<UID, Map<String, String>> groups = new HashMap<>();
 
     if (orgUnitUids.isEmpty()) {
       return groups;
@@ -173,10 +174,10 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
 
     jdbcTemplate.query(
         sql,
-        new MapSqlParameterSource("uids", orgUnitUids.toArray(String[]::new)),
+        new MapSqlParameterSource("uids", toArray(orgUnitUids)),
         rs -> {
           groups
-              .computeIfAbsent(rs.getString("ou"), k -> new HashMap<>())
+              .computeIfAbsent(UID.of(rs.getString("ou")), k -> new HashMap<>())
               .put(rs.getString("groupset"), rs.getString("grp"));
         });
 
@@ -202,18 +203,25 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
         .formatted(alias, column, property);
   }
 
+  /** The UIDs as a SQL array parameter. */
+  private static String[] toArray(Collection<UID> uids) {
+    return UID.toValueList(uids).toArray(String[]::new);
+  }
+
   private static OrganisationUnitGeoFeature toGeoFeature(ResultSet rs) throws SQLException {
     Array ancestors = rs.getArray("ancestors");
     Timestamp lastUpdated = rs.getTimestamp("lastupdated");
 
     return new OrganisationUnitGeoFeature(
-        rs.getString("uid"),
+        UID.of(rs.getString("uid")),
         rs.getString("code"),
         rs.getString("name"),
         rs.getString("shortname"),
         rs.getInt("hierarchylevel"),
-        rs.getString("parentuid"),
-        ancestors == null ? List.of() : List.of((String[]) ancestors.getArray()),
+        UID.ofNullable(rs.getString("parentuid")),
+        ancestors == null
+            ? List.of()
+            : Stream.of((String[]) ancestors.getArray()).map(UID::of).toList(),
         rs.getString("parentname"),
         rs.getString("geometrytype"),
         rs.getString("coordinates"),

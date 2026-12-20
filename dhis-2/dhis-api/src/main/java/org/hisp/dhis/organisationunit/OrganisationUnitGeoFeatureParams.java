@@ -33,6 +33,7 @@ import java.util.Set;
 import javax.annotation.CheckForNull;
 import lombok.Builder;
 import org.hisp.dhis.common.Locale;
+import org.hisp.dhis.common.UID;
 
 /**
  * Selects organisation units for {@link OrganisationUnitGeoFeatureStore#getGeoFeatures}. Every
@@ -50,12 +51,12 @@ import org.hisp.dhis.common.Locale;
  */
 @Builder
 public record OrganisationUnitGeoFeatureParams(
-    Set<String> uids,
-    Set<String> parentUids,
-    Set<String> grandParentUids,
+    Set<UID> uids,
+    Set<UID> parentUids,
+    Set<UID> grandParentUids,
     Set<Integer> levels,
-    Set<String> groupUids,
-    Set<String> boundaryUids,
+    Set<UID> groupUids,
+    Set<UID> boundaryUids,
     boolean validGeometryOnly,
     @CheckForNull Locale locale) {
 

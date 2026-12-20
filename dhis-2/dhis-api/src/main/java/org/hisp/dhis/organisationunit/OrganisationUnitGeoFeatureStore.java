@@ -33,6 +33,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.Nonnull;
+import org.hisp.dhis.common.UID;
 
 /**
  * Reads organisation units for the geoFeatures API with plain SQL, without loading {@link
@@ -58,5 +59,5 @@ public interface OrganisationUnitGeoFeatureStore {
    *     any group set are left out.
    */
   @Nonnull
-  Map<String, Map<String, String>> getGroupSetGroups(@Nonnull Collection<String> orgUnitUids);
+  Map<UID, Map<String, String>> getGroupSetGroups(@Nonnull Collection<UID> orgUnitUids);
 }

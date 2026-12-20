@@ -51,6 +51,7 @@ import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.analytics.data.DefaultDataQueryService;
 import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.attribute.AttributeService;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeature;
@@ -154,13 +155,13 @@ class GeoFeatureServiceMockTest {
 
   private static OrganisationUnitGeoFeature geoFeature(String uid, String coordinates) {
     return new OrganisationUnitGeoFeature(
-        uid,
+        UID.of(uid),
         null,
         uid,
         null,
         2,
-        "RootUnit001",
-        List.of("RootUnit001"),
+        UID.of("RootUnit001"),
+        List.of(UID.of("RootUnit001")),
         "RootUnit001",
         coordinates == null ? null : "POINT",
         coordinates,
