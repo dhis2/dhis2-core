@@ -180,6 +180,77 @@ class GeoFeatureControllerTest extends PostgresControllerIntegrationTestBase {
     assertTrue(withoutGroupSets.get("ouBBBBBBBBB").getObject("dimensions").isEmpty());
   }
 
+  /**
+   * The SQL path must return exactly what the analytics dimension resolution returns. Passing the
+   * user's own org unit as {@code userOrgUnit} selects the same units but forces the analytics
+   * path, so each request is compared with its analytics twin.
+   */
+  @Test
+  void testSqlPathMatchesAnalyticsPath() {
+    POST("/metadata", HIERARCHY).content(HttpStatus.OK);
+    @Language("json")
+    String metadata =
+        """
+        {"organisationUnits":[
+          {"id":"ouBBBBBBBBB","name":"B","shortName":"B","openingDate":"2020-01-01",
+            "parent":{"id":"ouAAAAAAAAA"},"geometry":{"type":"Point","coordinates":[2.0,2.0]},
+            "translations":[{"property":"NAME","locale":"fr","value":"B fr"},
+              {"property":"SHORT_NAME","locale":"fr","value":"Bfr"}]},
+          {"id":"ouCCCCCCCC4","name":"c4","shortName":"c4","openingDate":"2020-01-01",
+            "parent":{"id":"ouBBBBBBBBB"},"geometry":{"type":"Polygon",
+              "coordinates":[[[3,3],[4,3],[4,4],[3,3]]]}}
+        ],
+        "organisationUnitGroups":[
+          {"id":"ougGGGGGGGG","name":"G","shortName":"G",
+            "organisationUnits":[{"id":"ouBBBBBBBBB"},{"id":"ouCCCCCCCC3"}]}
+        ],
+        "organisationUnitGroupSets":[
+          {"id":"ougsSSSSSSS","name":"S","shortName":"S",
+            "organisationUnitGroups":[{"id":"ougGGGGGGGG"}]}
+        ]}""";
+    POST("/metadata", metadata).content(HttpStatus.OK);
+    User user = makeUser("s");
+    user.setOrganisationUnits(
+        Set.copyOf(manager.getByUid(OrganisationUnit.class, List.of("ouAAAAAAAAA"))));
+    userService.addUser(user);
+    switchToNewUser(user);
+    POST("/userSettings/keyDbLocale?value=fr").content(HttpStatus.OK);
+
+    for (String ou :
+        List.of(
+            "ou:LEVEL-2",
+            "ou:LEVEL-3;LEVEL-2",
+            "ou:USER_ORGUNIT",
+            "ou:USER_ORGUNIT_CHILDREN",
+            "ou:USER_ORGUNIT_GRANDCHILDREN",
+            "ou:USER_ORGUNIT;USER_ORGUNIT_CHILDREN",
+            "ou:ouBBBBBBBB3;LEVEL-3",
+            "ou:ouBBBBBBBBB;LEVEL-3;OU_GROUP-ougGGGGGGGG",
+            "ou:OU_GROUP-ougGGGGGGGG",
+            "ou:ouCCCCCCCCC;ouAAAAAAAAA;ouBBBBBBBB3")) {
+      for (String options :
+          List.of(
+              "", "&displayProperty=SHORTNAME", "&displayProperty=NAME&includeGroupSets=true")) {
+        String sql = GET("/geoFeatures?ou=" + ou + options).content(HttpStatus.OK).toJson();
+        String analytics =
+            GET("/geoFeatures?ou=" + ou + options + "&userOrgUnit=ouAAAAAAAAA")
+                .content(HttpStatus.OK)
+                .toJson();
+        assertEquals(analytics, sql, ou + options);
+      }
+    }
+
+    Map<String, JsonObject> level3 = getFeaturesById("ou:LEVEL-3&displayProperty=SHORTNAME");
+    assertEquals("B fr", level3.get("ouCCCCCCCCC").getString("pn").string());
+    assertEquals(2, level3.get("ouCCCCCCCC4").getNumber("ty").intValue());
+    assertEquals(
+        "Bfr",
+        getFeaturesById("ou:LEVEL-2&displayProperty=SHORTNAME")
+            .get("ouBBBBBBBBB")
+            .getString("na")
+            .string());
+  }
+
   private Map<String, JsonObject> getFeaturesById(String ou) {
     JsonArray features = GET("/geoFeatures?ou=" + ou).content(HttpStatus.OK);
     return features.asList(JsonObject.class).stream()
