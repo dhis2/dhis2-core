@@ -32,15 +32,20 @@ package org.hisp.dhis.webapi.service;
 import static org.hisp.dhis.common.DimensionalObjectUtils.getList;
 import static org.hisp.dhis.user.CurrentUserUtil.injectUserInSecurityContext;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.geotools.geojson.geom.GeometryJSON;
 import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.analytics.data.DefaultDataQueryService;
@@ -48,6 +53,9 @@ import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.attribute.AttributeService;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
+import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeature;
+import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeatureParams;
+import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeatureStore;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.test.random.BeanRandomizer;
 import org.hisp.dhis.user.User;
@@ -56,6 +64,7 @@ import org.hisp.dhis.user.UserService;
 import org.hisp.dhis.webapi.webdomain.GeoFeature;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -72,6 +81,7 @@ class GeoFeatureServiceMockTest {
   @Mock private UserService userService;
   @Mock private AttributeService attributeService;
   @Mock private OrganisationUnitService organisationUnitService;
+  @Mock private OrganisationUnitGeoFeatureStore geoFeatureStore;
 
   private static final String POINT =
       "{"
@@ -86,38 +96,73 @@ class GeoFeatureServiceMockTest {
       BeanRandomizer.create(OrganisationUnit.class, "parent", "geometry");
 
   @Test
-  void verifyGeoFeaturesReturnsOuData() throws Exception {
-    OrganisationUnit ouA = createOrgUnitWithCoordinates();
-    OrganisationUnit ouB = createOrgUnitWithCoordinates();
-    OrganisationUnit ouC = createOrgUnitWithCoordinates();
-    // This ou should be filtered out since it has no Coordinates
-    OrganisationUnit ouD = createOrgUnitWithoutCoordinates();
+  void verifyGeoFeaturesReturnsOuData() {
+    injectUser();
+    when(organisationUnitService.getOrganisationUnitLevelByLevelOrUid("2")).thenReturn(2);
+    when(organisationUnitService.getOrganisationUnitLevelByLevelOrUid("3")).thenReturn(3);
+    when(geoFeatureStore.getGeoFeatures(any()))
+        .thenReturn(
+            List.of(
+                geoFeature("OuAaaaaaaaa", "[1,2]"),
+                geoFeature("OuBbbbbbbbb", "[3,4]"),
+                geoFeature("OuCcccccccc", "[5,6]"),
+                // filtered out since it has no valid geometry
+                geoFeature("OuDdddddddd", null)));
 
+    List<GeoFeature> features = getGeoFeatures("ou:LEVEL-2;LEVEL-3");
+
+    assertEquals(
+        List.of("OuAaaaaaaaa", "OuBbbbbbbbb", "OuCcccccccc"),
+        features.stream().map(GeoFeature::getId).toList());
+    ArgumentCaptor<OrganisationUnitGeoFeatureParams> params =
+        ArgumentCaptor.forClass(OrganisationUnitGeoFeatureParams.class);
+    verify(geoFeatureStore).getGeoFeatures(params.capture());
+    assertEquals(Set.of(2, 3), params.getValue().levels());
+    assertTrue(params.getValue().validGeometryOnly());
+    verifyNoInteractions(dataQueryService);
+  }
+
+  @Test
+  void testUnsupportedOrgUnitItemUsesAnalyticsDimension() {
+    User user = injectUser();
+    when(userService.getUserByUsername(user.getUsername())).thenReturn(user);
+    when(dataQueryService.getFromRequest(any()))
+        .thenReturn(DataQueryParams.newBuilder().withOrganisationUnits(List.of()).build());
+
+    getGeoFeatures("ou:DS-abcdefghijk");
+
+    verify(dataQueryService).getFromRequest(any());
+    verifyNoInteractions(geoFeatureStore);
+  }
+
+  private List<GeoFeature> getGeoFeatures(String ou) {
+    return geoFeatureService.getGeoFeatures(
+        GeoFeatureService.Parameters.builder()
+            .request(mock(HttpServletRequest.class))
+            .response(mock(HttpServletResponse.class))
+            .organisationUnit(ou)
+            .build());
+  }
+
+  private User injectUser() {
     User user = rnd.nextObject(User.class);
-    UserDetails details =
+    injectUserInSecurityContext(
         UserDetails.createUserDetails(
-            user, true, true, new HashSet<>(), new HashSet<>(), new HashSet<>());
-    injectUserInSecurityContext(details);
+            user, true, true, new HashSet<>(), new HashSet<>(), new HashSet<>()));
+    return user;
+  }
 
-    DataQueryParams params =
-        DataQueryParams.newBuilder().withOrganisationUnits(getList(ouA, ouB, ouC, ouD)).build();
-
-    when(dataQueryService.getFromRequest(any())).thenReturn(params);
-
-    when(userService.getUserByUsername(details.getUsername())).thenReturn(user);
-
-    HttpServletRequest request = mock(HttpServletRequest.class);
-    HttpServletResponse response = mock(HttpServletResponse.class);
-
-    List<GeoFeature> features =
-        geoFeatureService.getGeoFeatures(
-            GeoFeatureService.Parameters.builder()
-                .request(request)
-                .response(response)
-                .organisationUnit("ou:LEVEL-2;LEVEL-3")
-                .build());
-
-    assertEquals(3, features.size());
+  private static OrganisationUnitGeoFeature geoFeature(String uid, String coordinates) {
+    return new OrganisationUnitGeoFeature(
+        uid,
+        null,
+        uid,
+        null,
+        List.of("RootUnit001", uid),
+        "RootUnit001",
+        coordinates == null ? null : "POINT",
+        coordinates,
+        new Date());
   }
 
   /**

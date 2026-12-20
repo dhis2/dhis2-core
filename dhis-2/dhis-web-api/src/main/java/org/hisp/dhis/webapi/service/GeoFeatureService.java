@@ -31,8 +31,18 @@ package org.hisp.dhis.webapi.service;
 
 import static java.util.Map.entry;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
+import static org.hisp.dhis.analytics.AnalyticsConstants.KEY_LEVEL;
+import static org.hisp.dhis.analytics.AnalyticsConstants.KEY_ORGUNIT_GROUP;
+import static org.hisp.dhis.analytics.AnalyticsConstants.KEY_USER_ORGUNIT;
+import static org.hisp.dhis.analytics.AnalyticsConstants.KEY_USER_ORGUNIT_CHILDREN;
+import static org.hisp.dhis.analytics.AnalyticsConstants.KEY_USER_ORGUNIT_GRANDCHILDREN;
+import static org.hisp.dhis.common.CodeGenerator.isValidUid;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_GROUP_DIM_ID;
+import static org.hisp.dhis.common.DimensionalObjectUtils.getDimensionFromParam;
+import static org.hisp.dhis.common.DimensionalObjectUtils.getDimensionItemsFromParam;
+import static org.hisp.dhis.common.DimensionalObjectUtils.getUidFromGroupParam;
+import static org.hisp.dhis.common.DimensionalObjectUtils.getValueFromKeywordParam;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -43,6 +53,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -76,19 +88,26 @@ import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.DimensionalObjectUtils;
 import org.hisp.dhis.common.DisplayProperty;
 import org.hisp.dhis.common.IdentifiableObject;
+import org.hisp.dhis.common.IdentifiableObjectUtils;
+import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.common.coordinate.CoordinateObject;
 import org.hisp.dhis.commons.util.DebugUtils;
 import org.hisp.dhis.organisationunit.FeatureType;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
+import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeature;
+import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeatureParams;
+import org.hisp.dhis.organisationunit.OrganisationUnitGeoFeatureStore;
 import org.hisp.dhis.organisationunit.OrganisationUnitGroup;
 import org.hisp.dhis.organisationunit.OrganisationUnitGroupService;
 import org.hisp.dhis.organisationunit.OrganisationUnitGroupSet;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
+import org.hisp.dhis.setting.UserSettings;
 import org.hisp.dhis.system.util.ValidationUtils;
 import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.user.UserService;
 import org.hisp.dhis.util.ObjectUtils;
 import org.hisp.dhis.webapi.utils.ContextUtils;
@@ -117,6 +136,8 @@ public class GeoFeatureService {
 
   private final OrganisationUnitService organisationUnitService;
 
+  private final OrganisationUnitGeoFeatureStore geoFeatureStore;
+
   /** Max number of ids per query when prefetching parent organisation units. */
   private static final int PARENT_PREFETCH_BATCH_SIZE = 10_000;
 
@@ -139,6 +160,10 @@ public class GeoFeatureService {
    * @return a list of geo features or null.
    */
   public List<GeoFeature> getGeoFeatures(Parameters parameters) {
+    if (canReadWithSql(parameters)) {
+      return getGeoFeaturesWithSql(parameters);
+    }
+
     Attribute geoJsonAttribute = validateCoordinateField(parameters.getCoordinateField());
 
     Set<String> dimensionParams = new HashSet<>();
@@ -190,6 +215,307 @@ public class GeoFeatureService {
         geoJsonAttribute);
   }
 
+  // -------------------------------------------------------------------------
+  // SQL path: org units read as records, without Hibernate entities
+  // -------------------------------------------------------------------------
+
+  /** Same order as {@code BaseIdentifiableObject.compareTo}: display name, ignoring case. */
+  private static final Comparator<OrganisationUnitGeoFeature> BY_DISPLAY_NAME_IGNORE_CASE =
+      (a, b) -> {
+        if (a.displayName() == null) {
+          return b.displayName() == null ? 0 : 1;
+        }
+        return b.displayName() == null ? -1 : a.displayName().compareToIgnoreCase(b.displayName());
+      };
+
+  /** Same order as {@code OrganisationUnitDisplayNameComparator}: display name, case-sensitive. */
+  private static final Comparator<OrganisationUnitGeoFeature> BY_DISPLAY_NAME =
+      Comparator.comparing(
+          OrganisationUnitGeoFeature::displayName, Comparator.nullsLast(Comparator.naturalOrder()));
+
+  /**
+   * Whether {@link #getGeoFeaturesWithSql} can answer the request: an {@code ou} dimension whose
+   * items are all levels, groups, UIDs or user org unit keywords, coordinates from the geometry,
+   * and the current user's own org units. Any other request goes through the analytics dimension
+   * resolution as before.
+   */
+  private static boolean canReadWithSql(Parameters parameters) {
+    String ou = parameters.getOrganisationUnit();
+
+    if (ou == null
+        || parameters.getOrganisationUnitGroupId() != null
+        || isNotBlank(parameters.getCoordinateField())
+        || parameters.getUserOrgUnit() != null
+        || !ORGUNIT_DIM_ID.equals(getDimensionFromParam(ou))) {
+      return false;
+    }
+
+    List<String> items = getDimensionItemsFromParam(ou);
+    return items != null
+        && !items.isEmpty()
+        && items.stream().allMatch(GeoFeatureService::isSqlOrgUnitItem);
+  }
+
+  private static boolean isSqlOrgUnitItem(String item) {
+    return item != null
+        && (KEY_USER_ORGUNIT.equals(item)
+            || KEY_USER_ORGUNIT_CHILDREN.equals(item)
+            || KEY_USER_ORGUNIT_GRANDCHILDREN.equals(item)
+            || item.startsWith(KEY_LEVEL)
+            || item.startsWith(KEY_ORGUNIT_GROUP)
+            || isValidUid(item));
+  }
+
+  /**
+   * Returns the same features as the analytics dimension resolution and {@link
+   * #getGeoFeatures(DataQueryParams, List, boolean, boolean, Attribute)}, from records read with
+   * SQL. The org units, their names and their GeoJSON coordinates come from the database in one
+   * query; no {@link OrganisationUnit} entity is loaded.
+   *
+   * @return the features, or null if not modified.
+   */
+  private List<GeoFeature> getGeoFeaturesWithSql(Parameters parameters) {
+    UserDetails user = CurrentUserUtil.getCurrentUserDetails();
+    Locale locale = UserSettings.getCurrentSettings().getUserDbLocale();
+
+    List<OrganisationUnitGeoFeature> units =
+        resolveOrgUnits(getDimensionItemsFromParam(parameters.getOrganisationUnit()), user, locale)
+            .stream()
+            .filter(OrganisationUnitGeoFeature::hasValidGeometry)
+            .toList();
+
+    if (isNotModified(parameters, units)) {
+      return null;
+    }
+
+    Set<UID> parentsWithGeometryChildren =
+        getParentUidsWithGeometryChildren(
+            units.stream()
+                .map(OrganisationUnitGeoFeature::hierarchyLevel)
+                .collect(Collectors.toSet()));
+    Set<String> rootUids = user.getUserDataOrgUnitIds();
+    Map<String, Map<String, String>> groupSetGroups =
+        parameters.isIncludeGroupSets()
+            ? geoFeatureStore.getGroupSetGroups(
+                units.stream().map(OrganisationUnitGeoFeature::uid).toList())
+            : Map.of();
+
+    List<GeoFeature> features = new ArrayList<>(units.size());
+
+    for (OrganisationUnitGeoFeature unit : units) {
+      GeoFeature feature = new GeoFeature();
+      List<String> ancestors = unit.ancestorUids();
+
+      feature.setId(unit.uid());
+      feature.setCode(unit.code());
+      feature.setHcd(parentsWithGeometryChildren.contains(UID.of(unit.uid())));
+      feature.setHcu(hasCoordinatesUp(ancestors, parentsWithGeometryChildren));
+      feature.setLe(unit.hierarchyLevel());
+      feature.setPg(getParentGraph(ancestors, rootUids));
+      feature.setPi(unit.parentUid());
+      feature.setPn(unit.parentDisplayName());
+      feature.getDimensions().putAll(groupSetGroups.getOrDefault(unit.uid(), Map.of()));
+      feature.setTy(getFeatureType(unit.geometryType()));
+      feature.setCo(unit.coordinates());
+      feature.setNa(
+          DisplayProperty.SHORTNAME == parameters.getDisplayProperty()
+                  && unit.displayShortName() != null
+              ? unit.displayShortName()
+              : unit.displayName());
+      features.add(feature);
+    }
+
+    features.sort(Comparator.comparing(GeoFeature::getTy));
+
+    return features;
+  }
+
+  /**
+   * Resolves the org unit items of the {@code ou} dimension the way the analytics dimension
+   * resolution does (see {@code DimensionalObjectProvider.getOrgUnitDimension}): user org unit
+   * keywords and UIDs in item order; when there are levels or groups, those units are only
+   * boundaries and the result is the units at the levels, then the units in the groups, each sorted
+   * by display name. Duplicates are removed, keeping the first.
+   */
+  private List<OrganisationUnitGeoFeature> resolveOrgUnits(
+      List<String> items, UserDetails user, Locale locale) {
+    List<OrganisationUnitGeoFeature> units = new ArrayList<>();
+    Set<Integer> levels = new LinkedHashSet<>();
+    Set<String> groupUids = new LinkedHashSet<>();
+    List<OrganisationUnitGeoFeature> userOrgUnits = null;
+
+    for (String item : items) {
+      if (KEY_USER_ORGUNIT.equals(item)
+          || KEY_USER_ORGUNIT_CHILDREN.equals(item)
+          || KEY_USER_ORGUNIT_GRANDCHILDREN.equals(item)) {
+        if (userOrgUnits == null) {
+          userOrgUnits = getUserOrgUnits(user, locale);
+        }
+
+        if (KEY_USER_ORGUNIT.equals(item)) {
+          units.addAll(userOrgUnits);
+        } else if (KEY_USER_ORGUNIT_CHILDREN.equals(item)) {
+          units.addAll(getSortedChildren(userOrgUnits, locale));
+        } else {
+          units.addAll(getSortedChildren(getSortedChildren(userOrgUnits, locale), locale));
+        }
+      } else if (item.startsWith(KEY_LEVEL)) {
+        Integer level =
+            organisationUnitService.getOrganisationUnitLevelByLevelOrUid(
+                getValueFromKeywordParam(item));
+        if (level != null) {
+          levels.add(level);
+        }
+      } else if (item.startsWith(KEY_ORGUNIT_GROUP)) {
+        String groupUid = getUidFromGroupParam(item);
+        if (organisationUnitGroupService.getOrganisationUnitGroup(groupUid) != null) {
+          groupUids.add(groupUid);
+        }
+      } else {
+        units.addAll(
+            geoFeatureStore.getGeoFeatures(
+                OrganisationUnitGeoFeatureParams.builder()
+                    .uids(Set.of(item))
+                    .locale(locale)
+                    .build()));
+      }
+    }
+
+    if (levels.isEmpty() && groupUids.isEmpty()) {
+      return distinctByUid(units);
+    }
+
+    // with levels or groups, the units above are boundaries
+    Set<String> boundaryUids =
+        units.stream().map(OrganisationUnitGeoFeature::uid).collect(Collectors.toSet());
+    List<OrganisationUnitGeoFeature> expanded = new ArrayList<>();
+
+    if (!levels.isEmpty()) {
+      expanded.addAll(
+          sortedByDisplayName(
+              geoFeatureStore.getGeoFeatures(
+                  OrganisationUnitGeoFeatureParams.builder()
+                      .levels(levels)
+                      .boundaryUids(boundaryUids)
+                      .validGeometryOnly(true)
+                      .locale(locale)
+                      .build())));
+    }
+
+    if (!groupUids.isEmpty()) {
+      expanded.addAll(
+          sortedByDisplayName(
+              geoFeatureStore.getGeoFeatures(
+                  OrganisationUnitGeoFeatureParams.builder()
+                      .groupUids(groupUids)
+                      .boundaryUids(boundaryUids)
+                      .validGeometryOnly(true)
+                      .locale(locale)
+                      .build())));
+    }
+
+    return distinctByUid(expanded);
+  }
+
+  /** The user's data capture org units, sorted by display name ignoring case. */
+  private List<OrganisationUnitGeoFeature> getUserOrgUnits(UserDetails user, Locale locale) {
+    if (user.getUserOrgUnitIds().isEmpty()) {
+      return List.of();
+    }
+
+    return sortedByDisplayName(
+        geoFeatureStore.getGeoFeatures(
+            OrganisationUnitGeoFeatureParams.builder()
+                .uids(user.getUserOrgUnitIds())
+                .locale(locale)
+                .build()));
+  }
+
+  /**
+   * The children of the given units: for each unit in order, its children sorted by display name,
+   * case-sensitive, like {@code OrganisationUnit.getSortedChildren}.
+   */
+  private List<OrganisationUnitGeoFeature> getSortedChildren(
+      List<OrganisationUnitGeoFeature> parents, Locale locale) {
+    if (parents.isEmpty()) {
+      return List.of();
+    }
+
+    Map<String, List<OrganisationUnitGeoFeature>> childrenByParent = new LinkedHashMap<>();
+
+    for (OrganisationUnitGeoFeature child :
+        geoFeatureStore.getGeoFeatures(
+            OrganisationUnitGeoFeatureParams.builder()
+                .parentUids(
+                    parents.stream()
+                        .map(OrganisationUnitGeoFeature::uid)
+                        .collect(Collectors.toSet()))
+                .locale(locale)
+                .build())) {
+      childrenByParent.computeIfAbsent(child.parentUid(), k -> new ArrayList<>()).add(child);
+    }
+
+    List<OrganisationUnitGeoFeature> children = new ArrayList<>();
+
+    for (OrganisationUnitGeoFeature parent : parents) {
+      List<OrganisationUnitGeoFeature> list =
+          new ArrayList<>(childrenByParent.getOrDefault(parent.uid(), List.of()));
+      list.sort(BY_DISPLAY_NAME);
+      children.addAll(list);
+    }
+
+    return children;
+  }
+
+  /** Stable sort by display name ignoring case, on top of the store's order by name. */
+  private static List<OrganisationUnitGeoFeature> sortedByDisplayName(
+      List<OrganisationUnitGeoFeature> units) {
+    List<OrganisationUnitGeoFeature> sorted = new ArrayList<>(units);
+    sorted.sort(BY_DISPLAY_NAME_IGNORE_CASE);
+    return sorted;
+  }
+
+  private static List<OrganisationUnitGeoFeature> distinctByUid(
+      List<OrganisationUnitGeoFeature> units) {
+    Set<String> seen = new HashSet<>();
+    return units.stream().filter(unit -> seen.add(unit.uid())).toList();
+  }
+
+  /**
+   * Same ETag as {@link ContextUtils#isNotModified(HttpServletRequest, HttpServletResponse,
+   * java.util.Collection)}.
+   */
+  private static boolean isNotModified(
+      Parameters parameters, List<OrganisationUnitGeoFeature> units) {
+    Date latest =
+        units.stream()
+            .map(OrganisationUnitGeoFeature::lastUpdated)
+            .filter(Objects::nonNull)
+            .max(Comparator.naturalOrder())
+            .orElse(null);
+
+    if (latest == null) {
+      return ContextUtils.isNotModified(
+          parameters.getRequest(), parameters.getResponse(), List.<IdentifiableObject>of());
+    }
+
+    return ContextUtils.isNotModified(
+        parameters.getRequest(),
+        parameters.getResponse(),
+        IdentifiableObjectUtils.getLastUpdatedTag(units.size(), latest));
+  }
+
+  /** The {@link GeoFeature#getTy} for a PostGIS geometry type. */
+  private static int getFeatureType(String geometryType) {
+    if ("POINT".equals(geometryType)) {
+      return GeoFeature.TYPE_POINT;
+    }
+    if ("POLYGON".equals(geometryType) || "MULTIPOLYGON".equals(geometryType)) {
+      return GeoFeature.TYPE_POLYGON;
+    }
+    return 0;
+  }
+
   /**
    * Returns a list of {@link GeoFeature}.
    *
@@ -221,7 +547,9 @@ public class GeoFeatureService {
 
     List<OrganisationUnit> orgUnits =
         useOrgUnitGroup ? List.of() : DimensionalObjectUtils.asTypedList(dimensionalItemObjects);
-    Set<UID> parentsWithGeometryChildren = getParentUidsWithGeometryChildren(orgUnits);
+    Set<UID> parentsWithGeometryChildren =
+        getParentUidsWithGeometryChildren(
+            orgUnits.stream().map(OrganisationUnit::getHierarchyLevel).collect(Collectors.toSet()));
     prefetchParents(orgUnits);
 
     for (DimensionalItemObject unit : dimensionalItemObjects) {
@@ -280,17 +608,15 @@ public class GeoFeatureService {
    * {@code n - 1} for their grandparents. Child levels deeper than the hierarchy are skipped, so a
    * request for the deepest level does not look for children at all.
    *
-   * @param orgUnits the organisation units of the features.
+   * @param unitLevels the hierarchy levels of the feature units.
    * @return the UIDs of the units (among those units and their grandparents) that have a child with
    *     a geometry.
    */
-  private Set<UID> getParentUidsWithGeometryChildren(List<OrganisationUnit> orgUnits) {
-    if (orgUnits.isEmpty()) {
+  private Set<UID> getParentUidsWithGeometryChildren(Set<Integer> unitLevels) {
+    if (unitLevels.isEmpty()) {
       return Set.of();
     }
 
-    Set<Integer> unitLevels =
-        orgUnits.stream().map(OrganisationUnit::getHierarchyLevel).collect(Collectors.toSet());
     int maxLevel = organisationUnitService.getNumberOfOrganisationalLevels();
 
     Set<Integer> childLevels = new HashSet<>();
