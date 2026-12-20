@@ -29,9 +29,6 @@
  */
 package org.hisp.dhis.organisationunit.jdbc;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -41,7 +38,6 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.common.Locale;
@@ -69,11 +65,6 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
       (o.geometry is not null and (geometrytype(o.geometry) <> 'POINT' or (not st_isempty(o.geometry) \
       and st_x(o.geometry) between -180 and 180 and st_y(o.geometry) between -90 and 90)))""";
 
-  private static final ObjectMapper JSON = new ObjectMapper();
-
-  private static final TypeReference<List<Map<String, String>>> TRANSLATIONS =
-      new TypeReference<>() {};
-
   private final NamedParameterJdbcTemplate jdbcTemplate;
 
   @Nonnull
@@ -86,18 +77,25 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
     StringBuilder sql =
         new StringBuilder(
             """
-            select o.uid, o.code, o.name, o.shortname, o.patharray, o.lastupdated, \
+            select o.uid, o.code, %s as name, %s as shortname, o.patharray, o.lastupdated, \
             geometrytype(o.geometry) as geometrytype, \
             case when %s then (st_asgeojson(o.geometry, 8)::json -> 'coordinates')::text \
             end as coordinates, \
-            p.name as parentname, %s as translations, %s as parenttranslations \
+            %s as parentname \
             from organisationunit o \
             left join organisationunit p on p.organisationunitid = o.parentid \
             where true"""
                 .formatted(
-                    VALID_GEOMETRY, translations("o", translate), translations("p", translate)));
+                    translated("o", "name", "NAME", translate),
+                    translated("o", "shortname", "SHORT_NAME", translate),
+                    VALID_GEOMETRY,
+                    translated("p", "name", "NAME", translate)));
 
     MapSqlParameterSource sqlParams = new MapSqlParameterSource();
+
+    if (translate) {
+      sqlParams.addValue("locale", locale.toString());
+    }
 
     if (!params.uids().isEmpty()) {
       sql.append(" and o.uid = any(cast(:uids as varchar[]))");
@@ -142,7 +140,7 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
 
     sql.append(" order by o.name");
 
-    return jdbcTemplate.query(sql.toString(), sqlParams, (rs, rowNum) -> toGeoFeature(rs, locale));
+    return jdbcTemplate.query(sql.toString(), sqlParams, (rs, rowNum) -> toGeoFeature(rs));
   }
 
   @Nonnull
@@ -179,77 +177,37 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
   }
 
   /**
-   * The translations of a unit as JSON text, only when it has any. Translations are matched in
-   * Java: matching them in SQL for every row made the query cost high enough for Postgres to JIT
-   * compile it, which took longer than running it.
+   * The SQL for the displayed value of a column, the same as {@code
+   * BaseIdentifiableObject.getTranslation}: the value as is when the unit has no translations, else
+   * the translation for the locale, else the trimmed value. The function is only called for units
+   * with translations: called for every row, it made the query 70% slower.
    */
-  private static String translations(String alias, boolean translate) {
-    return translate
-        ? "case when %1$s.translations <> '[]'::jsonb then %1$s.translations::text end"
-            .formatted(alias)
-        : "null::text";
+  private static String translated(
+      String alias, String column, String property, boolean translate) {
+    if (!translate) {
+      return alias + "." + column;
+    }
+
+    return """
+        case when %1$s.translations <> '[]'::jsonb then coalesce(nullif(\
+        jsonb_get_translated_value(%1$s.translations, '%3$s', :locale), ''), trim(%1$s.%2$s)) \
+        else %1$s.%2$s end"""
+        .formatted(alias, column, property);
   }
 
-  private static OrganisationUnitGeoFeature toGeoFeature(ResultSet rs, @CheckForNull Locale locale)
-      throws SQLException {
+  private static OrganisationUnitGeoFeature toGeoFeature(ResultSet rs) throws SQLException {
     Array pathArray = rs.getArray("patharray");
     Timestamp lastUpdated = rs.getTimestamp("lastupdated");
-    List<Map<String, String>> translations = parseTranslations(rs.getString("translations"));
-    List<Map<String, String>> parentTranslations =
-        parseTranslations(rs.getString("parenttranslations"));
 
     return new OrganisationUnitGeoFeature(
         rs.getString("uid"),
         rs.getString("code"),
-        display(rs.getString("name"), translations, locale, "NAME"),
-        display(rs.getString("shortname"), translations, locale, "SHORT_NAME"),
+        rs.getString("name"),
+        rs.getString("shortname"),
         pathArray == null ? List.of() : List.of((String[]) pathArray.getArray()),
-        display(rs.getString("parentname"), parentTranslations, locale, "NAME"),
+        rs.getString("parentname"),
         rs.getString("geometrytype"),
         rs.getString("coordinates"),
         lastUpdated == null ? null : new Date(lastUpdated.getTime()));
-  }
-
-  private static List<Map<String, String>> parseTranslations(@CheckForNull String json) {
-    if (json == null) {
-      return List.of();
-    }
-
-    try {
-      return JSON.readValue(json, TRANSLATIONS);
-    } catch (JsonProcessingException ex) {
-      throw new IllegalStateException("Invalid organisation unit translations: " + json, ex);
-    }
-  }
-
-  /**
-   * Same as {@code BaseIdentifiableObject.getTranslation}: the untranslated value as is when there
-   * is no locale or the object has no translations; else the first non-empty translation for the
-   * locale and property (compared ignoring case); else the trimmed untranslated value.
-   */
-  @CheckForNull
-  private static String display(
-      @CheckForNull String value,
-      List<Map<String, String>> translations,
-      @CheckForNull Locale locale,
-      String property) {
-    if (locale == null || translations.isEmpty()) {
-      return value;
-    }
-
-    String localeName = locale.toString();
-
-    for (Map<String, String> translation : translations) {
-      String translated = translation.get("value");
-
-      if (localeName.equals(translation.get("locale"))
-          && property.equalsIgnoreCase(translation.get("property"))
-          && translated != null
-          && !translated.isEmpty()) {
-        return translated;
-      }
-    }
-
-    return value != null ? value.trim() : null;
   }
 }
