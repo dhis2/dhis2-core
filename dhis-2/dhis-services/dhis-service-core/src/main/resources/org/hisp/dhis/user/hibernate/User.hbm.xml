@@ -9,7 +9,7 @@
 
   <typedef class="org.hibernate.type.PostgresUUIDType" name="pg-uuid" />
 
-  <class name="org.hisp.dhis.user.User" lazy="false" table="userinfo">
+  <class name="org.hisp.dhis.user.User" lazy="false" table="userinfo" batch-size="100">
 
     <cache usage="read-write" />
 
