@@ -398,6 +398,13 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "stageOrgUnitColumnUsesOutputIdScheme",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=pe:2022,A03MvHHogjR.ou:O6uvpzGd5pu&headers=A03MvHHogjR.ou&outputIdScheme=CODE&totalPages=true&pageSize=5&page=1",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }

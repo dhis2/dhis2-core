@@ -58,6 +58,7 @@ services:
     shm_size: 6gb
     volumes:
       - ./docker/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    # docker-compose.sql-stats.yml replaces this command: keep it in sync
     command: postgres -c config_file=/etc/postgresql/postgresql.conf
     environment:
       POSTGRES_USER: &postgres_user dhis

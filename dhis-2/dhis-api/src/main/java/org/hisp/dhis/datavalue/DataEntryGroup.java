@@ -78,11 +78,13 @@ public record DataEntryGroup(
 
     public record Element(
         @Nonnull UID dataElement,
-        @CheckForNull UID categoryOptionCombo,
-        @CheckForNull UID attributeOptionCombo) {
+        @Nonnull UID categoryOptionCombo,
+        @Nonnull UID attributeOptionCombo) {
 
       public Element {
         requireNonNull(dataElement);
+        requireNonNull(categoryOptionCombo);
+        requireNonNull(attributeOptionCombo);
       }
     }
   }
