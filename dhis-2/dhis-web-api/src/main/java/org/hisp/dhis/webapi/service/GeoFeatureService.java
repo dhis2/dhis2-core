@@ -541,9 +541,9 @@ public class GeoFeatureService {
             : new ArrayList<>();
 
     User currentUser = userService.getUserByUsername(CurrentUserUtil.getCurrentUsername());
-    Set<String> rootUids =
+    Set<UID> rootUids =
         currentUser.getDataViewOrganisationUnitsWithFallback().stream()
-            .map(OrganisationUnit::getUid)
+            .map(OrganisationUnit::getUID)
             .collect(Collectors.toSet());
 
     List<OrganisationUnit> orgUnits =
@@ -564,7 +564,7 @@ public class GeoFeatureService {
       } else {
         OrganisationUnit castUnit = (OrganisationUnit) unit;
         feature.setHcd(parentsWithGeometryChildren.contains(castUnit.getUID()));
-        List<String> ancestors = castUnit.getAncestorUids(null);
+        List<UID> ancestors = castUnit.getAncestorUids(null).stream().map(UID::of).toList();
         feature.setHcu(hasCoordinatesUp(ancestors, parentsWithGeometryChildren));
         feature.setLe(castUnit.getLevel());
         feature.setPg(getParentGraph(ancestors, rootUids));
@@ -643,9 +643,9 @@ public class GeoFeatureService {
    * @param ancestors the unit's ancestor UIDs, root first, from {@link
    *     OrganisationUnit#getAncestorUids}.
    */
-  private static boolean hasCoordinatesUp(List<String> ancestors, Set<UID> parentsWithChildren) {
+  private static boolean hasCoordinatesUp(List<UID> ancestors, Set<UID> parentsWithChildren) {
     return ancestors.size() >= 2
-        && parentsWithChildren.contains(UID.of(ancestors.get(ancestors.size() - 2)));
+        && parentsWithChildren.contains(ancestors.get(ancestors.size() - 2));
   }
 
   /**
@@ -658,7 +658,7 @@ public class GeoFeatureService {
    * @return the ancestor UIDs joined by "/", starting at the closest root above the unit, or at the
    *     hierarchy root if no root is an ancestor.
    */
-  private static String getParentGraph(List<String> ancestors, Set<String> rootUids) {
+  private static String getParentGraph(List<UID> ancestors, Set<UID> rootUids) {
     int start = 0;
     for (int i = ancestors.size() - 1; i >= 0; i--) {
       if (rootUids.contains(ancestors.get(i))) {
@@ -666,7 +666,9 @@ public class GeoFeatureService {
         break;
       }
     }
-    return String.join("/", ancestors.subList(start, ancestors.size()));
+    return ancestors.subList(start, ancestors.size()).stream()
+        .map(UID::getValue)
+        .collect(Collectors.joining("/"));
   }
 
   /**
