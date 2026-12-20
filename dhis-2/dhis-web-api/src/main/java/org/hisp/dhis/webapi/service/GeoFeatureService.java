@@ -43,6 +43,8 @@ import static org.hisp.dhis.common.DimensionalObjectUtils.getDimensionFromParam;
 import static org.hisp.dhis.common.DimensionalObjectUtils.getDimensionItemsFromParam;
 import static org.hisp.dhis.common.DimensionalObjectUtils.getUidFromGroupParam;
 import static org.hisp.dhis.common.DimensionalObjectUtils.getValueFromKeywordParam;
+import static org.hisp.dhis.common.IdentifiableObjectUtils.LONG_DATE_FORMAT;
+import static org.hisp.dhis.common.IdentifiableObjectUtils.SEPARATOR;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -88,7 +90,6 @@ import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.DimensionalObjectUtils;
 import org.hisp.dhis.common.DisplayProperty;
 import org.hisp.dhis.common.IdentifiableObject;
-import org.hisp.dhis.common.IdentifiableObjectUtils;
 import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.ValueType;
@@ -112,6 +113,7 @@ import org.hisp.dhis.user.UserService;
 import org.hisp.dhis.util.ObjectUtils;
 import org.hisp.dhis.webapi.utils.ContextUtils;
 import org.hisp.dhis.webapi.webdomain.GeoFeature;
+import org.joda.time.DateTime;
 import org.springframework.stereotype.Service;
 
 /**
@@ -483,7 +485,7 @@ public class GeoFeatureService {
 
   /**
    * Same ETag as {@link ContextUtils#isNotModified(HttpServletRequest, HttpServletResponse,
-   * java.util.Collection)}.
+   * java.util.Collection)}, which also sends {@code "null"} when there is no unit.
    */
   private static boolean isNotModified(
       Parameters parameters, List<OrganisationUnitGeoFeature> units) {
@@ -499,10 +501,9 @@ public class GeoFeatureService {
           parameters.getRequest(), parameters.getResponse(), List.<IdentifiableObject>of());
     }
 
-    return ContextUtils.isNotModified(
-        parameters.getRequest(),
-        parameters.getResponse(),
-        IdentifiableObjectUtils.getLastUpdatedTag(units.size(), latest));
+    String tag = units.size() + SEPARATOR + LONG_DATE_FORMAT.print(new DateTime(latest));
+
+    return ContextUtils.isNotModified(parameters.getRequest(), parameters.getResponse(), tag);
   }
 
   /** The {@link GeoFeature#getTy} for a PostGIS geometry type. */

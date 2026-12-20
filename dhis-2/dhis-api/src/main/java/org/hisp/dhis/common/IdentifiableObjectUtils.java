@@ -327,19 +327,9 @@ public class IdentifiableObjectUtils {
       }
     }
 
-    return objects != null ? getLastUpdatedTag(objects.size(), latest) : null;
-  }
-
-  /**
-   * Generates a tag reflecting when the latest of a number of objects was last updated, the same
-   * tag as {@link #getLastUpdatedTag(Collection)} for that many objects.
-   *
-   * @param count the number of objects.
-   * @param latest the latest last updated date of the objects.
-   * @return a string tag, or null if latest is null.
-   */
-  public static String getLastUpdatedTag(int count, Date latest) {
-    return latest != null ? count + SEPARATOR + LONG_DATE_FORMAT.print(new DateTime(latest)) : null;
+    return latest != null && objects != null
+        ? objects.size() + SEPARATOR + LONG_DATE_FORMAT.print(new DateTime(latest))
+        : null;
   }
 
   /**
