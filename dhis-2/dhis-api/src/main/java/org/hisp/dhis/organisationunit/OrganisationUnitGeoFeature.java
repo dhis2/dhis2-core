@@ -42,7 +42,9 @@ import javax.annotation.Nonnull;
  * @param code the unit code.
  * @param displayName the name, translated to the user's database locale when a translation exists.
  * @param displayShortName the short name, translated like the name; null when the unit has none.
- * @param pathUids the UIDs from the root to the unit itself, the unit last.
+ * @param hierarchyLevel the level of the unit in the hierarchy, 1 for a root.
+ * @param parentUid the UID of the parent; null for a root.
+ * @param ancestorUids the UIDs of the ancestors, root first, without the unit itself.
  * @param parentDisplayName the translated name of the parent; null for a root.
  * @param geometryType the PostGIS geometry type, such as {@code POINT}; null without geometry.
  * @param coordinates the GeoJSON {@code coordinates} array as text; null when the unit has no
@@ -54,31 +56,10 @@ public record OrganisationUnitGeoFeature(
     @CheckForNull String code,
     @CheckForNull String displayName,
     @CheckForNull String displayShortName,
-    @Nonnull List<String> pathUids,
+    int hierarchyLevel,
+    @CheckForNull String parentUid,
+    @Nonnull List<String> ancestorUids,
     @CheckForNull String parentDisplayName,
     @CheckForNull String geometryType,
     @CheckForNull String coordinates,
-    @CheckForNull Date lastUpdated) {
-
-  /** The level of the unit in the hierarchy, 1 for a root. */
-  public int hierarchyLevel() {
-    return pathUids.size();
-  }
-
-  /** The UID of the parent, or null for a root. */
-  @CheckForNull
-  public String parentUid() {
-    return pathUids.size() > 1 ? pathUids.get(pathUids.size() - 2) : null;
-  }
-
-  /** The UIDs of the ancestors, root first, without the unit itself. */
-  @Nonnull
-  public List<String> ancestorUids() {
-    return pathUids.subList(0, Math.max(0, pathUids.size() - 1));
-  }
-
-  /** Whether the unit has a geometry the geoFeatures API can return. */
-  public boolean hasValidGeometry() {
-    return coordinates != null;
-  }
-}
+    @CheckForNull Date lastUpdated) {}

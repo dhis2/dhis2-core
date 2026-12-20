@@ -67,6 +67,12 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
 
   private final NamedParameterJdbcTemplate jdbcTemplate;
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>The array slice has spaces around its colon: without them, {@link
+   * NamedParameterJdbcTemplate} reads {@code :o} as a parameter.
+   */
   @Nonnull
   @Override
   public List<OrganisationUnitGeoFeature> getGeoFeatures(
@@ -77,7 +83,8 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
     StringBuilder sql =
         new StringBuilder(
             """
-            select o.uid, o.code, %s as name, %s as shortname, o.patharray, o.lastupdated, \
+            select o.uid, o.code, %s as name, %s as shortname, o.hierarchylevel, \
+            p.uid as parentuid, o.patharray[1 : o.hierarchylevel - 1] as ancestors, o.lastupdated, \
             geometrytype(o.geometry) as geometrytype, \
             case when %s then (st_asgeojson(o.geometry, 8)::json -> 'coordinates')::text \
             end as coordinates, \
@@ -196,7 +203,7 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
   }
 
   private static OrganisationUnitGeoFeature toGeoFeature(ResultSet rs) throws SQLException {
-    Array pathArray = rs.getArray("patharray");
+    Array ancestors = rs.getArray("ancestors");
     Timestamp lastUpdated = rs.getTimestamp("lastupdated");
 
     return new OrganisationUnitGeoFeature(
@@ -204,7 +211,9 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
         rs.getString("code"),
         rs.getString("name"),
         rs.getString("shortname"),
-        pathArray == null ? List.of() : List.of((String[]) pathArray.getArray()),
+        rs.getInt("hierarchylevel"),
+        rs.getString("parentuid"),
+        ancestors == null ? List.of() : List.of((String[]) ancestors.getArray()),
         rs.getString("parentname"),
         rs.getString("geometrytype"),
         rs.getString("coordinates"),

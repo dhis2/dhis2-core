@@ -283,7 +283,7 @@ public class GeoFeatureService {
     List<OrganisationUnitGeoFeature> units =
         resolveOrgUnits(getDimensionItemsFromParam(parameters.getOrganisationUnit()), user, locale)
             .stream()
-            .filter(OrganisationUnitGeoFeature::hasValidGeometry)
+            .filter(unit -> unit.coordinates() != null)
             .toList();
 
     if (isNotModified(parameters, units)) {
