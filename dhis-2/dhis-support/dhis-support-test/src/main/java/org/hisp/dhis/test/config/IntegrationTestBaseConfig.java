@@ -29,12 +29,12 @@
  */
 package org.hisp.dhis.test.config;
 
+import org.hisp.dhis.user.UsernameKeyedSessionRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.security.core.session.SessionRegistry;
-import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.ldap.authentication.LdapAuthenticator;
@@ -65,7 +65,7 @@ import org.springframework.security.ldap.userdetails.LdapAuthoritiesPopulator;
 public class IntegrationTestBaseConfig {
   @Bean
   public static SessionRegistry sessionRegistry() {
-    return new SessionRegistryImpl();
+    return new UsernameKeyedSessionRegistry();
   }
 
   @Bean

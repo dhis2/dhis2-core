@@ -34,6 +34,7 @@ import jakarta.servlet.http.HttpSession;
 import org.hisp.dhis.condition.RedisDisabledCondition;
 import org.hisp.dhis.external.conf.ConfigurationKey;
 import org.hisp.dhis.external.conf.DhisConfigurationProvider;
+import org.hisp.dhis.user.UsernameKeyedSessionRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -41,7 +42,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.core.session.SessionRegistry;
-import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.web.session.HttpSessionCreatedEvent;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.web.filter.CharacterEncodingFilter;
@@ -65,7 +65,7 @@ public class NonRedisSessionConfig {
 
   @Bean
   public SessionRegistry sessionRegistry() {
-    return new SessionRegistryImpl();
+    return new UsernameKeyedSessionRegistry();
   }
 
   @Bean
