@@ -120,6 +120,7 @@ class SecurityOwnershipValidator implements Validator<org.hisp.dhis.tracker.impo
           bundle,
           event,
           preheatEvent,
+          categoryOptionCombo,
           trackedEntity == null ? null : UID.of(trackedEntity),
           ownerOrgUnit,
           bundle.getUser());
@@ -173,6 +174,7 @@ class SecurityOwnershipValidator implements Validator<org.hisp.dhis.tracker.impo
       TrackerBundle bundle,
       org.hisp.dhis.tracker.imports.domain.Event event,
       Event preheatEvent,
+      CategoryOptionCombo payloadCategoryOptionCombo,
       UID teUid,
       OrganisationUnit ownerOrgUnit,
       UserDetails user) {
@@ -190,6 +192,12 @@ class SecurityOwnershipValidator implements Validator<org.hisp.dhis.tracker.impo
         preheatEvent.isCreatableInSearchScope());
 
     if (strategy.isUpdate()) {
+      if (isAttributeOptionComboChanged(
+          payloadCategoryOptionCombo, preheatEvent.getAttributeOptionCombo())) {
+        checkWriteCategoryOptionComboAccess(
+            reporter, event, payloadCategoryOptionCombo, bundle.getUser());
+      }
+
       if (preheatEvent.getProgramStage().getProgram().isWithoutRegistration()) {
         OrganisationUnit payloadOrgUnit =
             bundle.getPreheat().getOrganisationUnit(event.getOrgUnit());
@@ -265,6 +273,16 @@ class SecurityOwnershipValidator implements Validator<org.hisp.dhis.tracker.impo
             program)) {
       reporter.addError(dto, ValidationCode.E1102, user, trackedEntity, program);
     }
+  }
+
+  /**
+   * Returns true when the payload sets an attribute option combo different from the stored one. A
+   * payload without an attribute option combo does not change it.
+   */
+  private static boolean isAttributeOptionComboChanged(
+      CategoryOptionCombo payloadAoc, CategoryOptionCombo storedAoc) {
+    return payloadAoc != null
+        && (storedAoc == null || !payloadAoc.getUid().equals(storedAoc.getUid()));
   }
 
   private void checkEventWriteAccess(

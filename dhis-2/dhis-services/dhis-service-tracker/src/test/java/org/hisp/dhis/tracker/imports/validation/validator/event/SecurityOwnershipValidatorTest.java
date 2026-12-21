@@ -33,14 +33,18 @@ import static org.hisp.dhis.event.EventStatus.ACTIVE;
 import static org.hisp.dhis.test.utils.Assertions.assertIsEmpty;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1000;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1083;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1099;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1102;
 import static org.hisp.dhis.tracker.imports.validation.validator.AssertValidations.assertHasError;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
 import java.util.Collections;
 import java.util.Set;
+import org.hisp.dhis.category.CategoryOption;
+import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.event.EventStatus;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
@@ -528,6 +532,111 @@ class SecurityOwnershipValidatorTest extends TestBase {
     validator.validate(reporter, bundle, event);
 
     assertIsEmpty(reporter.getErrors());
+  }
+
+  @Test
+  void shouldFailWhenUpdatingEventAndUserHasNoWriteAccessToStoredAttributeOptionCombo() {
+    CategoryOption storedOption = createCategoryOption('A');
+    CategoryOption writableOption = createCategoryOption('B');
+    org.hisp.dhis.tracker.imports.domain.Event event =
+        givenStoredEvent(
+            TrackerImportStrategy.UPDATE,
+            attributeOptionCombo('A', storedOption),
+            attributeOptionCombo('B', writableOption));
+    when(aclService.canDataWrite(bundle.getUser(), storedOption)).thenReturn(false);
+    when(aclService.canDataWrite(bundle.getUser(), writableOption)).thenReturn(true);
+
+    validator.validate(reporter, bundle, event);
+
+    assertHasError(reporter, event, E1099);
+  }
+
+  @Test
+  void shouldFailWhenUpdatingEventAndUserHasNoWriteAccessToNewAttributeOptionCombo() {
+    CategoryOption storedOption = createCategoryOption('A');
+    CategoryOption readOnlyOption = createCategoryOption('B');
+    org.hisp.dhis.tracker.imports.domain.Event event =
+        givenStoredEvent(
+            TrackerImportStrategy.UPDATE,
+            attributeOptionCombo('A', storedOption),
+            attributeOptionCombo('B', readOnlyOption));
+    when(aclService.canDataWrite(bundle.getUser(), storedOption)).thenReturn(true);
+    when(aclService.canDataWrite(bundle.getUser(), readOnlyOption)).thenReturn(false);
+
+    validator.validate(reporter, bundle, event);
+
+    assertHasError(reporter, event, E1099);
+  }
+
+  @Test
+  void shouldPassWhenUpdatingEventToAnotherAttributeOptionComboUserCanWrite() {
+    CategoryOption storedOption = createCategoryOption('A');
+    CategoryOption writableOption = createCategoryOption('B');
+    org.hisp.dhis.tracker.imports.domain.Event event =
+        givenStoredEvent(
+            TrackerImportStrategy.UPDATE,
+            attributeOptionCombo('A', storedOption),
+            attributeOptionCombo('B', writableOption));
+    when(aclService.canDataWrite(bundle.getUser(), storedOption)).thenReturn(true);
+    when(aclService.canDataWrite(bundle.getUser(), writableOption)).thenReturn(true);
+
+    validator.validate(reporter, bundle, event);
+
+    assertIsEmpty(reporter.getErrors());
+  }
+
+  @Test
+  void shouldFailWhenDeletingEventWithoutAttributeOptionComboInPayloadAndNoWriteAccessToStored() {
+    CategoryOption storedOption = createCategoryOption('A');
+    org.hisp.dhis.tracker.imports.domain.Event event =
+        givenStoredEvent(
+            TrackerImportStrategy.DELETE, attributeOptionCombo('A', storedOption), null);
+    when(aclService.canDataWrite(bundle.getUser(), storedOption)).thenReturn(false);
+
+    validator.validate(reporter, bundle, event);
+
+    assertHasError(reporter, event, E1099);
+  }
+
+  private CategoryOptionCombo attributeOptionCombo(char uniqueCharacter, CategoryOption option) {
+    CategoryOptionCombo combo = createCategoryOptionCombo(uniqueCharacter);
+    combo.setCategoryOptions(Set.of(option));
+    return combo;
+  }
+
+  private org.hisp.dhis.tracker.imports.domain.Event givenStoredEvent(
+      TrackerImportStrategy strategy,
+      CategoryOptionCombo storedAoc,
+      CategoryOptionCombo payloadAoc) {
+    UID enrollmentUid = UID.generate();
+    org.hisp.dhis.tracker.imports.domain.Event event =
+        org.hisp.dhis.tracker.imports.domain.Event.builder()
+            .event(UID.generate())
+            .enrollment(enrollmentUid)
+            .orgUnit(MetadataIdentifier.ofUid(ORG_UNIT_ID))
+            .programStage(MetadataIdentifier.ofUid(PS_ID))
+            .program(MetadataIdentifier.ofUid(PROGRAM_ID))
+            .status(EventStatus.COMPLETED)
+            .attributeOptionCombo(payloadAoc == null ? null : MetadataIdentifier.ofUid(payloadAoc))
+            .build();
+
+    when(bundle.getStrategy(event)).thenReturn(strategy);
+    Event preheatEvent = getEvent();
+    preheatEvent.setEnrollment(getEnrollment(enrollmentUid));
+    preheatEvent.setAttributeOptionCombo(storedAoc);
+    when(preheat.getEvent(event.getEvent())).thenReturn(preheatEvent);
+    lenient()
+        .when(preheat.getCategoryOptionCombo(event.getAttributeOptionCombo()))
+        .thenReturn(payloadAoc);
+    lenient()
+        .when(preheat.getOrganisationUnit(MetadataIdentifier.ofUid(ORG_UNIT_ID)))
+        .thenReturn(organisationUnit);
+
+    UserDetails userDetails = setUpUserWithOrgUnit();
+    when(aclService.canDataRead(userDetails, program.getTrackedEntityType())).thenReturn(true);
+    when(aclService.canDataRead(userDetails, program)).thenReturn(true);
+    when(aclService.canDataWrite(userDetails, programStage)).thenReturn(true);
+    return event;
   }
 
   private TrackedEntity teWithNoEnrollments() {
