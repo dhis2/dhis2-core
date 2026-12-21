@@ -41,6 +41,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.IdentifiableObjectManager;
@@ -336,7 +337,10 @@ class EventSecurityImportValidationTest extends TrackerTest {
     createEventWithAttributeOptionComboUser11CanOnlyRead();
     TrackerObjects trackerObjects =
         fromJson("tracker/validations/event-with-orgunit-change-create-data.json");
-    trackerObjects.getEvents().get(0).setAttributeOptionCombo(MetadataIdentifier.EMPTY_UID);
+    trackerObjects
+        .getEvents()
+        .get(0)
+        .setAttributeOptionCombo(MetadataIdentifier.ofUid("OOlvX50cXC0"));
     injectSecurityContextUser(userService.getUser(USER_11));
     TrackerImportParams params = new TrackerImportParams();
     params.setImportStrategy(TrackerImportStrategy.UPDATE);
@@ -374,6 +378,9 @@ class EventSecurityImportValidationTest extends TrackerTest {
         trackerImportService.importTracker(
             new TrackerImportParams(),
             fromJson("tracker/validations/event-with-orgunit-change-create-data.json")));
+    Program program = manager.get(Program.class, "E8o1E9tAppy");
+    program.setCategoryCombo(manager.get(CategoryCombo.class, "pFpCRzMVAbO"));
+    manager.update(program);
     Event event = manager.get(Event.class, "EvUsr11tst1");
     event.setAttributeOptionCombo(manager.get(CategoryOptionCombo.class, "OOlvX50cXC0"));
     manager.update(event);
