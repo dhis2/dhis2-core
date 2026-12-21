@@ -31,6 +31,7 @@ package org.hisp.dhis.tracker.imports.validation.validator.event;
 
 import static org.hisp.dhis.security.Authorities.F_UNCOMPLETE_EVENT;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1083;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.isAttributeOptionComboChanged;
 
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
@@ -83,7 +84,16 @@ class SecuritySingleEventValidator
 
     checkOrgUnitInCaptureScope(reporter, event, organisationUnit, bundle.getUser());
     checkProgramWriteAccess(reporter, event, programStage.getProgram(), bundle.getUser());
-    checkWriteCategoryOptionComboAccess(reporter, event, categoryOptionCombo, bundle.getUser());
+    if (strategy.isUpdateOrDelete()) {
+      checkWriteCategoryOptionComboAccess(
+          reporter, event, preheatEvent.getAttributeOptionCombo(), bundle.getUser());
+    }
+    if (!strategy.isUpdateOrDelete()
+        || (strategy.isUpdate()
+            && isAttributeOptionComboChanged(
+                categoryOptionCombo, preheatEvent.getAttributeOptionCombo()))) {
+      checkWriteCategoryOptionComboAccess(reporter, event, categoryOptionCombo, bundle.getUser());
+    }
 
     if (strategy.isUpdate()) {
       OrganisationUnit payloadOrgUnit = bundle.getPreheat().getOrganisationUnit(event.getOrgUnit());
