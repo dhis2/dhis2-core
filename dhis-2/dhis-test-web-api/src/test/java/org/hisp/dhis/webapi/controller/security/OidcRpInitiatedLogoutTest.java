@@ -56,7 +56,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
@@ -117,6 +116,10 @@ class OidcRpInitiatedLogoutTest extends ControllerWithJwtTokenAuthTestBase {
 
   private static final String REDIRECT_URI = "http://localhost:9000/callback";
   private static final String POST_LOGOUT_REDIRECT_URI = "http://localhost:9000/";
+
+  /** The PKCE code verifier from the example in RFC 7636, appendix B. */
+  private static final String CODE_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+
   private static final Pattern HIDDEN_STATE =
       Pattern.compile("name=\"state\"\\s+value=\"([^\"]+)\"");
 
@@ -398,7 +401,6 @@ class OidcRpInitiatedLogoutTest extends ControllerWithJwtTokenAuthTestBase {
    * Runs /oauth2/authorize (with consent) and /oauth2/token in the session; returns the ID token.
    */
   private String issueIdToken(MockHttpSession session, String clientId) throws Exception {
-    String codeVerifier = codeVerifier();
     MockHttpServletResponse authorize =
         mvc.perform(
                 query(
@@ -414,7 +416,7 @@ class OidcRpInitiatedLogoutTest extends ControllerWithJwtTokenAuthTestBase {
                         "state",
                         "rp-state",
                         "code_challenge",
-                        codeChallenge(codeVerifier),
+                        codeChallenge(CODE_VERIFIER),
                         "code_challenge_method",
                         "S256")
                     .session(session)
@@ -451,7 +453,7 @@ class OidcRpInitiatedLogoutTest extends ControllerWithJwtTokenAuthTestBase {
                     .param("client_id", clientId)
                     .param("code", code)
                     .param("redirect_uri", REDIRECT_URI)
-                    .param("code_verifier", codeVerifier))
+                    .param("code_verifier", CODE_VERIFIER))
             .andReturn()
             .getResponse();
     assertEquals(200, token.getStatus(), token.getContentAsString());
@@ -605,12 +607,6 @@ class OidcRpInitiatedLogoutTest extends ControllerWithJwtTokenAuthTestBase {
     public void close() {
       server.stop(0);
     }
-  }
-
-  private static String codeVerifier() {
-    byte[] randomBytes = new byte[32];
-    new SecureRandom().nextBytes(randomBytes);
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
   }
 
   private static String codeChallenge(String codeVerifier) throws NoSuchAlgorithmException {
