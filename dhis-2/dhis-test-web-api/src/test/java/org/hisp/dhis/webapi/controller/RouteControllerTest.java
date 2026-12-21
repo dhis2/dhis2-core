@@ -31,6 +31,7 @@ package org.hisp.dhis.webapi.controller;
 
 import static org.awaitility.Awaitility.await;
 import static org.hisp.dhis.http.HttpAssertions.assertStatus;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -42,7 +43,10 @@ import static org.mockserver.model.HttpRequest.request;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Part;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.UnsupportedEncodingException;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -52,6 +56,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPOutputStream;
 import org.hisp.dhis.common.auth.ApiHeadersAuthScheme;
 import org.hisp.dhis.common.auth.ApiQueryParamsAuthScheme;
 import org.hisp.dhis.external.conf.ConfigurationKey;
@@ -72,6 +77,7 @@ import org.junit.jupiter.api.Test;
 import org.mockserver.client.MockServerClient;
 import org.mockserver.model.MediaType;
 import org.mockserver.model.NottableString;
+import org.mockserver.version.Version;
 import org.postgresql.util.PGobject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -89,6 +95,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.client.MockMvcHttpConnector;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
@@ -154,6 +161,7 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
                         ImmutableMap.<String, Object>builder()
                             .put("name", "John Doe")
                             .put("headers", headers)
+                            .put("requestUri", ((MockHttpServletRequest) request).getRequestURI())
                             .put("queryString", queryString != null ? queryString : "")
                             .put("contentType", request.getContentType());
 
@@ -190,8 +198,12 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
   @BeforeAll
   static void beforeAll() {
     tokenMockServerContainer =
-        new GenericContainer<>("mockserver/mockserver:5.15.0")
-            .waitingFor(new HttpWaitStrategy().forStatusCode(404))
+        new GenericContainer<>("mockserver/mockserver:" + Version.getVersion())
+            .waitingFor(
+                new HttpWaitStrategy()
+                    .withMethod("PUT")
+                    .forPath("/mockserver/status")
+                    .forStatusCode(200))
             .withExposedPorts(1080);
     tokenMockServerContainer.start();
     tokenMockServerClient =
@@ -219,14 +231,18 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
     @BeforeAll
     public static void beforeAll() {
       upstreamMockServerContainer =
-          new GenericContainer<>("mockserver/mockserver:5.15.0")
-              .waitingFor(new HttpWaitStrategy().forStatusCode(404))
+          new GenericContainer<>("mockserver/mockserver:" + Version.getVersion())
+              .waitingFor(
+                  new HttpWaitStrategy()
+                      .withMethod("PUT")
+                      .forPath("/mockserver/status")
+                      .forStatusCode(200))
               .withExposedPorts(1080);
       upstreamMockServerContainer.start();
     }
 
     @BeforeEach
-    public void beforeEach() {
+    void beforeEach() {
       upstreamMockServerClient =
           new MockServerClient("localhost", upstreamMockServerContainer.getFirstMappedPort());
     }
@@ -336,7 +352,8 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
               request()
                   .withPath("/")
                   .withContentType(MediaType.APPLICATION_JSON)
-                  .withHeader(NottableString.not("Set-Cookie")))
+                  .withHeader("Range")
+                  .withHeader(NottableString.not("Authorization")))
           .respond(org.mockserver.model.HttpResponse.response("{}"));
 
       Map<String, Object> route = new HashMap<>();
@@ -352,11 +369,44 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
                       + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
                       + "/run",
                   List.of(
-                      new Header("Set-Cookie", "sessionId=e8bb43229de9; Domain=foo.example.com")),
+                      new Header("Authorization", "Basic YWxpY2U6c2VjcmV0MTIz"),
+                      new Header("Range", "bytes=0-1023")),
                   "application/json",
                   null));
 
       assertEquals(200, mvcResult.getResponse().getStatus());
+    }
+
+    @Test
+    void testRunRouteFiltersResponseHeaders() throws JsonProcessingException {
+      upstreamMockServerClient
+          .when(request().withPath("/"))
+          .respond(
+              org.mockserver.model.HttpResponse.response("{}")
+                  .withHeader("Accept-Ranges", "bytes")
+                  .withHeader("Content-Range", "bytes 0-1023/1048576")
+                  .withHeader("Set-Cookie", "sessionId=e8bb43229de9; Domain=foo.example.com"));
+
+      Map<String, Object> route = new HashMap<>();
+      route.put("name", "route-under-test");
+      route.put("url", "http://localhost:" + upstreamMockServerContainer.getFirstMappedPort());
+
+      HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
+      MvcResult mvcResult =
+          webRequestWithAsyncMvcResult(
+              buildMockRequest(
+                  HttpMethod.GET,
+                  "/routes/"
+                      + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
+                      + "/run",
+                  new ArrayList<>(),
+                  "application/json",
+                  null));
+
+      assertEquals(200, mvcResult.getResponse().getStatus());
+      assertFalse(mvcResult.getResponse().containsHeader("Set-Cookie"));
+      assertTrue(mvcResult.getResponse().containsHeader("Accept-Ranges"));
+      assertTrue(mvcResult.getResponse().containsHeader("Content-Range"));
     }
 
     @Test
@@ -433,6 +483,47 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
       JsonObject responseBody =
           JsonValue.of(mvcResult.getResponse().getContentAsString()).asObject();
       assertEquals("not found", responseBody.get("message").as(JsonString.class).string());
+    }
+
+    @Test
+    void testRunRouteKeepsUpstreamResponseCompressed() throws IOException {
+      String upstreamResponseBody = "This is a compressed message";
+
+      ByteArrayOutputStream bos = new ByteArrayOutputStream(upstreamResponseBody.length());
+      GZIPOutputStream gzip = new GZIPOutputStream(bos);
+      gzip.write(upstreamResponseBody.getBytes());
+      gzip.close();
+      byte[] compressedUpstreamResponseBody = bos.toByteArray();
+      bos.close();
+
+      upstreamMockServerClient
+          .when(request().withPath("/"))
+          .respond(
+              org.mockserver.model.HttpResponse.response()
+                  .withBody(compressedUpstreamResponseBody)
+                  .withHeader("Content-Encoding", "gzip")
+                  .withStatusCode(200));
+
+      Map<String, Object> route = new HashMap<>();
+      route.put("name", "route-under-test");
+      route.put("url", "http://localhost:" + upstreamMockServerContainer.getFirstMappedPort());
+
+      HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
+      MvcResult mvcResult =
+          webRequestWithAsyncMvcResult(
+              buildMockRequest(
+                  HttpMethod.GET,
+                  "/routes/"
+                      + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
+                      + "/run",
+                  new ArrayList<>(),
+                  "application/json",
+                  null));
+
+      assertEquals(200, mvcResult.getResponse().getStatus());
+      assertArrayEquals(
+          compressedUpstreamResponseBody, mvcResult.getResponse().getContentAsByteArray());
+      assertEquals("gzip", mvcResult.getResponse().getHeader("Content-Encoding"));
     }
   }
 
@@ -767,21 +858,25 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
     route.put("url", "https://stub?fields=code%2Ccreated");
 
     HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
-    MvcResult mvcResult =
-        webRequestWithAsyncMvcResult(
-            buildMockRequest(
-                HttpMethod.GET,
-                "/routes/"
-                    + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
-                    + "/run?clientQuery=[code%2Ccreated]",
-                new ArrayList<>(),
-                "application/json",
-                null));
+
+    MockHttpServletRequestBuilder mockHttpServletRequestBuilder =
+        MockMvcRequestBuilders.get(
+            URI.create(
+                makeApiUrl(
+                    "routes/"
+                        + postHttpResponse
+                            .content()
+                            .get("response.uid")
+                            .as(JsonString.class)
+                            .string()
+                        + "/run?datetime=2024-01-01T00:00:00%2B01:00&filter=a%3D1%26b%3D2&q=x%23y")));
+    mockHttpServletRequestBuilder.contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+    MvcResult mvcResult = webRequestWithAsyncMvcResult(mockHttpServletRequestBuilder);
 
     assertEquals(200, mvcResult.getResponse().getStatus());
     JsonObject responseBody = JsonValue.of(mvcResult.getResponse().getContentAsString()).asObject();
     assertEquals(
-        "fields=code%2Ccreated&clientQuery=[code%2Ccreated]",
+        "fields=code%2Ccreated&datetime=2024-01-01T00:00:00%2B01:00&filter=a%3D1%26b%3D2&q=x%23y",
         responseBody.get("queryString").as(JsonString.class).string());
   }
 
@@ -793,11 +888,11 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
     route.put("url", "https://stub");
 
     HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
-    MockHttpServletRequestBuilder multipartHttpServletRequestBuilder =
+    MockMultipartHttpServletRequestBuilder multipartHttpServletRequestBuilder =
         MockMvcRequestBuilders.multipart(
                 org.springframework.http.HttpMethod.POST,
                 makeApiUrl(
-                    "/routes/"
+                    "routes/"
                         + postHttpResponse
                             .content()
                             .get("response.uid")
@@ -805,6 +900,9 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
                             .string()
                         + "/run"))
             .part(new MockPart("domain", "DOCUMENT".getBytes()))
+            .part(
+                new MockPart(
+                    "file", "foo", "bar".getBytes(), org.springframework.http.MediaType.TEXT_PLAIN))
             .file(new MockMultipartFile("file", "foo", "text/plain", "bar".getBytes()));
     MvcResult mvcResult = webRequestWithAsyncMvcResult(multipartHttpServletRequestBuilder);
 

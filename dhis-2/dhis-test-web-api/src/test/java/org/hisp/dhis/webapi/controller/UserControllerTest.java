@@ -48,6 +48,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
+import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -85,6 +86,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.transaction.annotation.Transactional;
@@ -136,6 +139,7 @@ class UserControllerTest extends H2ControllerIntegrationTestBase {
   @AfterEach
   void afterEach() {
     emailMessageSender.clearMessages();
+    settingsService.put("keyCanGrantOwnUserAuthorityGroups", false);
   }
 
   @Test
@@ -1079,6 +1083,50 @@ class UserControllerTest extends H2ControllerIntegrationTestBase {
             .content(HttpStatus.CREATED));
   }
 
+  @ParameterizedTest
+  @CsvSource({"add, /password, tN7!qR2#vL9@, false", "replace, /firstName, Updated, true"})
+  void testPatchInvitedUser(String operation, String path, String value, boolean invitation) {
+    UserRole role = createUserRole("inviteRole", "ALL");
+    userService.addUserRole(role);
+    POST(
+            "/users/invite",
+            "{'surname':'S.','firstName':'Harry','email':'test@example.com',"
+                + "'username':'harrys','userRoles':[{'id':'"
+                + role.getUid()
+                + "'}]}")
+        .content(HttpStatus.CREATED);
+
+    manager.flush();
+    manager.clear();
+    User invitedUser = userService.getUserByUsername("harrys");
+    String uid = invitedUser.getUid();
+    String token = invitedUser.getRestoreToken();
+    String idToken = invitedUser.getIdToken();
+    var expiry = invitedUser.getRestoreExpiry();
+    assertTrue(invitedUser.isInvitation());
+    assertNotNull(token);
+    assertNotNull(idToken);
+    assertNotNull(expiry);
+
+    PATCH(
+            "/users/" + uid,
+            "[{'op':'" + operation + "','path':'" + path + "','value':'" + value + "'}]")
+        .content(OK);
+
+    manager.flush();
+    manager.clear();
+    assertEquals(
+        invitation,
+        GET("/users/{id}?fields=invitation", uid)
+            .content(OK)
+            .getBoolean("invitation")
+            .booleanValue());
+    User updatedUser = userService.getUser(uid);
+    assertEquals(invitation ? token : null, updatedUser.getRestoreToken());
+    assertEquals(invitation ? idToken : null, updatedUser.getIdToken());
+    assertEquals(invitation ? expiry : null, updatedUser.getRestoreExpiry());
+  }
+
   @Test
   void testPatchUserGroups() {
     UserGroup userGroupA = createUserGroup('A', Set.of());
@@ -1299,6 +1347,39 @@ class UserControllerTest extends H2ControllerIntegrationTestBase {
 
     JsonList<JsonUser> users =
         GET("/users?filter=disabled:eq:true")
+            .content(HttpStatus.OK)
+            .getList("users", JsonUser.class);
+
+    assertEquals(1, users.size());
+    assertEquals(bob.getUid(), users.get(0).getId());
+  }
+
+  @Test
+  @DisplayName("GET /users?invitationStatus=EXPIRED returns only users with expired invitations")
+  void testGetUsersFilterByInvitationStatusExpired() {
+    // regular user (not an invitation)
+    createUserWithAuth("alice");
+
+    // invitation user with expired restore
+    User bob = createUserWithAuth("bob");
+    bob.setInvitation(true);
+    bob.setRestoreToken("fakeHashedToken");
+    Calendar cal = Calendar.getInstance();
+    cal.add(Calendar.DAY_OF_YEAR, -1);
+    bob.setRestoreExpiry(cal.getTime());
+    userService.updateUser(bob);
+
+    // invitation user with non-expired restore (still valid)
+    User carol = createUserWithAuth("carol");
+    carol.setInvitation(true);
+    carol.setRestoreToken("anotherToken");
+    cal = Calendar.getInstance();
+    cal.add(Calendar.DAY_OF_YEAR, 1);
+    carol.setRestoreExpiry(cal.getTime());
+    userService.updateUser(carol);
+
+    JsonList<JsonUser> users =
+        GET("/users?invitationStatus=EXPIRED")
             .content(HttpStatus.OK)
             .getList("users", JsonUser.class);
 

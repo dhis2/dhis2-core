@@ -50,13 +50,13 @@ import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.feedback.NotFoundException;
 import org.hisp.dhis.fileresource.FileResource;
+import org.hisp.dhis.fileresource.FileResourceDomain;
 import org.hisp.dhis.fileresource.FileResourceService;
 import org.hisp.dhis.fileresource.ImageFileDimension;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.trackedentity.TrackedEntity;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityAttributeService;
-import org.hisp.dhis.trackedentity.TrackedEntityProgramOwner;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.trackedentityattributevalue.TrackedEntityAttributeValue;
 import org.hisp.dhis.tracker.Page;
@@ -150,7 +150,11 @@ class DefaultTrackedEntityService implements TrackedEntityService {
               + " could not be found.");
     }
 
-    return fileResourceService.getExistingFileResource(fileResourceUid);
+    // Like the aggregate data value API, only data value files are served as data values.
+    String uid = fileResourceUid;
+    return fileResourceService
+        .getFileResource(uid, FileResourceDomain.DATA_VALUE)
+        .orElseThrow(() -> new NotFoundException(FileResource.class, uid));
   }
 
   @Nonnull
@@ -217,17 +221,6 @@ class DefaultTrackedEntityService implements TrackedEntityService {
     return trackedEntities.getItems().get(0);
   }
 
-  private static Set<TrackedEntityProgramOwner> getTrackedEntityProgramOwners(
-      TrackedEntity trackedEntity, Program program) {
-    if (program == null) {
-      return trackedEntity.getProgramOwners();
-    }
-
-    return trackedEntity.getProgramOwners().stream()
-        .filter(te -> te.getProgram().getUid().equals(program.getUid()))
-        .collect(Collectors.toSet());
-  }
-
   @Nonnull
   @Override
   @IndirectTransactional
@@ -291,13 +284,6 @@ class DefaultTrackedEntityService implements TrackedEntityService {
                 UID.of(trackedEntity),
                 operationParams.getFields().getRelationshipFields(),
                 queryParams.isIncludeDeleted()));
-      }
-    }
-    for (TrackedEntity trackedEntity : trackedEntities) {
-      if (operationParams.getFields().isIncludesProgramOwners()) {
-        trackedEntity.setProgramOwners(
-            getTrackedEntityProgramOwners(
-                trackedEntity, queryParams.getEnrolledInTrackerProgram()));
       }
     }
     if (operationParams.getFields().isIncludesAttributes()) {

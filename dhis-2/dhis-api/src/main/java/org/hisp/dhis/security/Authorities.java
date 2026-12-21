@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -110,10 +110,13 @@ public enum Authorities {
   F_LEGEND_SET_PUBLIC_ADD,
   F_LEGEND_SET_PRIVATE_ADD,
   F_LEGEND_SET_DELETE,
+  F_AGGREGATE_DATA_EXCHANGE_PUBLIC_ADD,
+  F_AGGREGATE_DATA_EXCHANGE_PRIVATE_ADD,
   F_MOBILE_SENDSMS,
   F_JOB_LOG_READ,
   F_MOBILE_SETTINGS,
   F_PREVIOUS_IMPERSONATOR_AUTHORITY,
+  F_SCHEDULING_ADMIN,
   // bundled authority,
   M_DHIS_WEB_APP_MANAGEMENT("M_dhis-web-app-management");
 
