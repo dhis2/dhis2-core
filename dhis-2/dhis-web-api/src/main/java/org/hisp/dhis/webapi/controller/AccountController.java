@@ -72,6 +72,7 @@ import org.hisp.dhis.user.RestoreOptions;
 import org.hisp.dhis.user.RestoreType;
 import org.hisp.dhis.user.SystemUser;
 import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserAccountService;
 import org.hisp.dhis.user.UserLookup;
 import org.hisp.dhis.user.UserRole;
 import org.hisp.dhis.user.UserService;
@@ -106,6 +107,7 @@ public class AccountController {
   private static final int MAX_PHONE_NO_LENGTH = 30;
 
   private final UserService userService;
+  private final UserAccountService userAccountService;
 
   private final TwoFactorAuthenticationProvider twoFactorAuthenticationProvider;
 
@@ -463,6 +465,15 @@ public class AccountController {
     if (!passwordManager.matches(oldPassword, user.getPassword())) {
       result.put("status", "NON_MATCHING_PASSWORD");
       result.put("message", "Old password is wrong, please correct and try again.");
+
+      return ResponseEntity.badRequest().cacheControl(noStore()).body(result);
+    }
+
+    // Checked after the old password, so the answer does not reveal to a caller without the
+    // password whether email recovery applies to the account.
+    if (userAccountService.canUseEmailPasswordRecovery(user)) {
+      result.put("status", "EMAIL_RECOVERY_REQUIRED");
+      result.put("message", "Password must be reset using email recovery for this account");
 
       return ResponseEntity.badRequest().cacheControl(noStore()).body(result);
     }
