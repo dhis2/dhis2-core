@@ -70,6 +70,7 @@ import org.hisp.dhis.tracker.acl.TrackedEntityProgramOwnerService;
 import org.hisp.dhis.tracker.imports.TrackerImportParams;
 import org.hisp.dhis.tracker.imports.TrackerImportService;
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
+import org.hisp.dhis.tracker.imports.domain.MetadataIdentifier;
 import org.hisp.dhis.tracker.imports.domain.TrackerObjects;
 import org.hisp.dhis.tracker.imports.report.ImportReport;
 import org.hisp.dhis.user.User;
@@ -344,7 +345,41 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
   }
 
   @Test
+  void shouldFailToUpdateEventWhenUserCannotWriteStoredAttributeOptionCombo() throws IOException {
+    createEventWithAttributeOptionComboUser11CanOnlyRead();
+    TrackerObjects trackerObjects =
+        testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json");
+    trackerObjects.getEvents().get(0).setAttributeOptionCombo(MetadataIdentifier.EMPTY_UID);
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.UPDATE).build(),
+            TrackerObjects.builder().events(trackerObjects.getEvents()).build());
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1099);
+  }
+
+  @Test
   void shouldFailToDeleteEventWhenUserCannotWriteStoredAttributeOptionCombo() throws IOException {
+    createEventWithAttributeOptionComboUser11CanOnlyRead();
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.DELETE).build(),
+            TrackerObjects.builder()
+                .events(
+                    List.of(
+                        org.hisp.dhis.tracker.imports.domain.Event.builder()
+                            .event(UID.of("EvUsr11tst1"))
+                            .build()))
+                .build());
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1099);
+  }
+
+  private void createEventWithAttributeOptionComboUser11CanOnlyRead() throws IOException {
     assertNoErrors(
         trackerImportService.importTracker(
             TrackerImportParams.builder().importStrategy(TrackerImportStrategy.CREATE).build(),
@@ -363,19 +398,5 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
     manager.update(categoryOption);
     manager.flush();
     manager.clear();
-    injectSecurityContextUser(userService.getUser(USER_11));
-
-    ImportReport importReport =
-        trackerImportService.importTracker(
-            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.DELETE).build(),
-            TrackerObjects.builder()
-                .events(
-                    List.of(
-                        org.hisp.dhis.tracker.imports.domain.Event.builder()
-                            .event(UID.of("EvUsr11tst1"))
-                            .build()))
-                .build());
-
-    assertHasOnlyErrors(importReport, ValidationCode.E1099);
   }
 }
