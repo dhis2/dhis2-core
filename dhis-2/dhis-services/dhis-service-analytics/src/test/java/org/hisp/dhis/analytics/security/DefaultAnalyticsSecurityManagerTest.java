@@ -42,6 +42,7 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.analytics.event.EventQueryParams;
+import org.hisp.dhis.analytics.event.data.DefaultEventQueryValidator;
 import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.common.BaseDimensionalObject;
@@ -240,16 +241,13 @@ class DefaultAnalyticsSecurityManagerTest extends TestBase {
   }
 
   @Test
-  void shouldApplyEventAndEnrollmentCategoryConstraintsInEnrollmentQuery() {
-    CategoryOption eventOption = createCategoryOption('A');
-    Category eventCategory = createCategory('A', eventOption);
+  void shouldApplyOnlyEnrollmentCategoryConstraintsInEnrollmentQuery() {
+    Category eventCategory = createCategory('A', createCategoryOption('A'));
     CategoryOption enrollmentOption = createCategoryOption('E');
     Category enrollmentCategory = createCategory('E', enrollmentOption);
     Program program = programWithCategoryCombos(eventCategory, enrollmentCategory);
 
     when(currentUser.isSuper()).thenReturn(false);
-    when(dimensionService.getCanReadDimensionItems(eventCategory.getUid()))
-        .thenReturn(List.of(eventOption));
     when(dimensionService.getCanReadDimensionItems(enrollmentCategory.getUid()))
         .thenReturn(List.of(enrollmentOption));
 
@@ -262,15 +260,46 @@ class DefaultAnalyticsSecurityManagerTest extends TestBase {
 
     EventQueryParams constrained = securityManager.withUserConstraints(params);
 
-    // The constraint on the (event) category combo is kept as before, and the constraint on the
-    // enrollment category combo is added and marked, so that enrollments with the default
-    // attribute option combo still pass it
-    assertEquals(
-        List.of(eventOption), constrained.getDimensionOrFilterItems(eventCategory.getUid()));
+    // The constraint on the enrollment category combo is added and marked, so that enrollments
+    // with the default attribute option combo still pass it. The (event) category combo is not a
+    // dimension of enrollment queries, so it gets no constraint.
     assertEquals(
         List.of(enrollmentOption),
         constrained.getDimensionOrFilterItems(enrollmentCategory.getUid()));
     assertTrue(constrained.isCategoryConstraintDimension(enrollmentCategory.getUid()));
+    assertFalse(constrained.hasDimensionOrFilter(eventCategory.getUid()));
+  }
+
+  @Test
+  void shouldPassValidationAfterApplyingUserConstraintsInEnrollmentQuery() {
+    // Program with a non-default event category combo (category A) and a non-default
+    // enrollment category combo (category E)
+    CategoryOption eventOption = createCategoryOption('A');
+    Category eventCategory = createCategory('A', eventOption);
+    CategoryOption enrollmentOption = createCategoryOption('E');
+    Category enrollmentCategory = createCategory('E', enrollmentOption);
+    Program program = programWithCategoryCombos(eventCategory, enrollmentCategory);
+
+    // A non-superuser who can read one option of each category
+    when(currentUser.isSuper()).thenReturn(false);
+    when(dimensionService.getCanReadDimensionItems(enrollmentCategory.getUid()))
+        .thenReturn(List.of(enrollmentOption));
+
+    // A plain enrollment query: no category in the request
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.ENROLLMENT)
+            .withProgram(program)
+            .withOrganisationUnits(List.of(ouB))
+            .withStartDate(getDate(2024, 1, 1))
+            .withEndDate(getDate(2024, 12, 31))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+    assertTrue(constrained.hasDimensionOrFilter(enrollmentCategory.getUid()));
+
+    DefaultEventQueryValidator validator = new DefaultEventQueryValidator(null);
+    assertDoesNotThrow(() -> validator.validate(constrained));
   }
 
   private Program programWithCategoryCombos(Category eventCategory, Category enrollmentCategory) {

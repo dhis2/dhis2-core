@@ -389,9 +389,10 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
         Stream.concat(params.getDimensions().stream(), params.getFilters().stream())
             .collect(Collectors.toList());
 
-    // Enrollment queries read the enrollment analytics table, which holds columns for the
-    // categories of both the (event) category combo and the enrollment category combo of the
-    // program.
+    // The attribute option combo of an enrollment belongs to the enrollment category combo of the
+    // program, so enrollment queries are constrained by the categories of that combo only. The
+    // categories of the (event) category combo are not valid dimensions of an enrollment query
+    // (see DefaultEventQueryValidator), and a constraint on them would be rejected by validation.
     boolean enrollmentQuery = isEnrollmentQuery(params);
 
     // Categories the user is constrained to.
@@ -400,14 +401,9 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
     if (currentUser.isSuper()) {
       categories = List.of();
     } else if (enrollmentQuery) {
-      categories =
-          Stream.concat(
-                  getConstrainedCategories(params.getProgram(), dimensionalObjects).stream(),
-                  getConstrainedEnrollmentCategories(params.getProgram(), dimensionalObjects)
-                      .stream())
-              .distinct()
-              .toList();
+      categories = getConstrainedEnrollmentCategories(params.getProgram(), dimensionalObjects);
     } else {
+      // Events categories.
       categories = getConstrainedCategories(params.getProgram(), dimensionalObjects);
     }
 
