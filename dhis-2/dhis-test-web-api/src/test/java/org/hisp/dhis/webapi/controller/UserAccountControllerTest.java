@@ -96,6 +96,11 @@ class UserAccountControllerTest extends H2ControllerIntegrationTestBase {
   @AfterEach
   void afterEach() {
     emailMessageSender.clearMessages();
+    settingsService.put("keyAccountRecovery", false);
+    settingsService.put("credentialsExpires", 0);
+    settingsService.put("keyEmailHostName", "");
+    settingsService.put("keyEmailUsername", "");
+    settingsService.clearCurrentSettings();
   }
 
   @Test
@@ -198,6 +203,9 @@ class UserAccountControllerTest extends H2ControllerIntegrationTestBase {
   void testUpdatePasswordExpiredOk() {
     String oldPassword = "Str0ng_old_1!";
     String newPassword = "Str0ng_new_1!";
+    // Recovery off (default) keeps the emailless path; pin explicitly against suite order.
+    settingsService.put("keyAccountRecovery", false);
+    settingsService.clearCurrentSettings();
     User user = createExpiredUser("expireda", oldPassword);
     clearSecurityContext();
 
@@ -375,6 +383,154 @@ class UserAccountControllerTest extends H2ControllerIntegrationTestBase {
   /** A fresh username per test, so the per-user recovery lockout never carries over. */
   private static String uniqueUsername() {
     return "user" + CodeGenerator.generateUid().toLowerCase();
+  }
+
+  @Test
+  @DisplayName(
+      "Expired user with email recovery available cannot use auth/updatePassword (must use email)")
+  void testUpdatePasswordExpiredEmailRecoveryRequired() {
+    String oldPassword = "Str0ng_old_1!";
+    String newPassword = "Str0ng_new_1!";
+    User user = createExpiredUser("expiredemail", oldPassword);
+    // createUserWithAuth sets email username@dhis2.org; verify it and enable recovery + email
+    // settings so validateRestore succeeds (FakeMessageSender is always configured in tests).
+    user.setVerifiedEmail(user.getEmail());
+    userService.updateUser(user);
+    settingsService.put("keyAccountRecovery", true);
+    settingsService.put("keyEmailHostName", "mail.example.com");
+    settingsService.put("keyEmailUsername", "noreply");
+    settingsService.put("keyEmailPassword", "secret");
+    settingsService.clearCurrentSettings();
+    clearSecurityContext();
+
+    assertWebMessage(
+        "Conflict",
+        409,
+        "ERROR",
+        "Password must be reset using email recovery for this account",
+        POST(
+                "/auth/updatePassword",
+                "{'username':'%s','oldPassword':'%s','newPassword':'%s'}"
+                    .formatted(user.getUsername(), oldPassword, newPassword))
+            .content(HttpStatus.CONFLICT));
+
+    User updated = userService.getUserByUsername(user.getUsername());
+    assertTrue(passwordEncoder.matches(oldPassword, updated.getPassword()));
+    assertFalse(userService.userNonExpired(updated));
+  }
+
+  static Stream<Arguments> expiredOldPasswordPathCases() {
+    return Stream.of(
+        arguments("no email", null, false, "http://localhost:8080"),
+        arguments("unverified email", "expiredold@dhis2.org", false, "http://localhost:8080"),
+        arguments("server base URL unset", "expiredold@dhis2.org", true, ""));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("expiredOldPasswordPathCases")
+  @DisplayName("Expired user keeps auth/updatePassword when email recovery cannot complete")
+  void testUpdatePasswordExpiredOldPasswordPathOk(
+      String description, String email, boolean emailVerified, String serverBaseUrl) {
+    String oldPassword = "Str0ng_old_1!";
+    String newPassword = "Str0ng_new_1!";
+    User user = createExpiredUser("expiredold", oldPassword);
+    user.setEmail(email);
+    user.setVerifiedEmail(emailVerified ? email : null);
+    userService.updateUser(user);
+    configurationProvider
+        .getProperties()
+        .put(ConfigurationKey.SERVER_BASE_URL.getKey(), serverBaseUrl);
+    settingsService.put("keyAccountRecovery", true);
+    settingsService.put("keyEmailHostName", "mail.example.com");
+    settingsService.put("keyEmailUsername", "noreply");
+    settingsService.put("keyEmailPassword", "secret");
+    settingsService.clearCurrentSettings();
+    clearSecurityContext();
+
+    assertWebMessage(
+        "OK",
+        200,
+        "OK",
+        "Password updated",
+        POST(
+                "/auth/updatePassword",
+                "{'username':'%s','oldPassword':'%s','newPassword':'%s'}"
+                    .formatted(user.getUsername(), oldPassword, newPassword))
+            .content(HttpStatus.OK));
+
+    User updated = userService.getUserByUsername(user.getUsername());
+    assertTrue(passwordEncoder.matches(newPassword, updated.getPassword()));
+  }
+
+  static Stream<Arguments> expiredPasswordRecoveryPathCases() {
+    String shared = "shared@recovery.org";
+    return Stream.of(
+        arguments("plain username, shared email", "plainuser", shared, true, true),
+        arguments("username equal to shared email", shared, shared, true, false),
+        arguments(
+            "email-shaped username, other email",
+            "alice.work@recovery.org",
+            "alice@recovery.org",
+            false,
+            false),
+        arguments(
+            "email-shaped username equal to unique email",
+            "alice@recovery.org",
+            "alice@recovery.org",
+            false,
+            true));
+  }
+
+  /**
+   * The login app sends the typed username to {@code forgotPassword}. When email recovery is the
+   * required path (old-password change refused), that request must send the reset mail; otherwise
+   * the old-password change must work, so the account is never locked out of self-service.
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("expiredPasswordRecoveryPathCases")
+  @DisplayName("Expired user keeps one working path: reset mail by username or old-password change")
+  void testExpiredPasswordKeepsWorkingRecoveryPath(
+      String description,
+      String username,
+      String email,
+      boolean emailSharedWithOtherUser,
+      boolean expectEmailRecovery) {
+    String oldPassword = "Str0ng_old_1!";
+    String newPassword = "Str0ng_new_1!";
+    User user = createExpiredUser(username, oldPassword);
+    user.setEmail(email);
+    user.setVerifiedEmail(email);
+    userService.updateUser(user);
+    if (emailSharedWithOtherUser) {
+      User other = createUserWithAuth("sharedmailuser");
+      other.setEmail(email);
+      userService.updateUser(other);
+    }
+    settingsService.put("keyAccountRecovery", true);
+    settingsService.put("keyEmailHostName", "mail.example.com");
+    settingsService.put("keyEmailUsername", "noreply");
+    settingsService.put("keyEmailPassword", "secret");
+    settingsService.clearCurrentSettings();
+    clearSecurityContext();
+
+    sendForgotPasswordRequest(username);
+    HttpStatus updateStatus =
+        POST(
+                "/auth/updatePassword",
+                "{'username':'%s','oldPassword':'%s','newPassword':'%s'}"
+                    .formatted(username, oldPassword, newPassword))
+            .status();
+
+    if (expectEmailRecovery) {
+      assertEquals(1, emailMessageSender.getAllMessages().size());
+      assertEquals(1, emailMessageSender.getMessagesByEmail(email).size());
+      assertEquals(HttpStatus.CONFLICT, updateStatus);
+    } else {
+      assertTrue(emailMessageSender.getAllMessages().isEmpty());
+      assertEquals(HttpStatus.OK, updateStatus);
+      User updated = userService.getUserByUsername(username);
+      assertTrue(passwordEncoder.matches(newPassword, updated.getPassword()));
+    }
   }
 
   @Test
