@@ -58,6 +58,7 @@ import org.hisp.dhis.common.IllegalQueryException;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.commons.util.SqlHelper;
 import org.hisp.dhis.event.EventStatus;
+import org.hisp.dhis.external.conf.ConfigurationKey;
 import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.security.acl.AccessControlStore;
@@ -200,16 +201,19 @@ class JdbcTrackedEntityStore {
    */
   private List<TrackedEntity> query(String sql, MapSqlParameterSource sqlParameters) {
     List<TrackedEntity> trackedEntities = new ArrayList<>();
+    boolean granularAccessEnabled =
+        config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED);
     namedParameterJdbcTemplate.query(
         sql,
         sqlParameters,
         rs -> {
-          trackedEntities.add(mapTrackedEntity(rs));
+          trackedEntities.add(mapTrackedEntity(rs, granularAccessEnabled));
         });
     return trackedEntities;
   }
 
-  private static TrackedEntity mapTrackedEntity(ResultSet rs) throws SQLException {
+  private static TrackedEntity mapTrackedEntity(ResultSet rs, boolean granularAccessEnabled)
+      throws SQLException {
     TrackedEntity te = new TrackedEntity();
     te.setId(rs.getLong("trackedentityid"));
     te.setUid(rs.getString("te_uid"));
@@ -242,9 +246,14 @@ class JdbcTrackedEntityStore {
     te.setDeleted(rs.getBoolean("deleted"));
     te.setPotentialDuplicate(rs.getBoolean("potentialduplicate"));
     te.setGeometry(Geometries.fromWkb(rs.getBytes("geometry")));
-    Array readPermission = rs.getArray("readpermission");
-    te.setReadPermission(
-        readPermission == null ? new String[0] : (String[]) readPermission.getArray());
+    if (granularAccessEnabled) {
+      Array readPermission = rs.getArray("readpermission");
+      te.setReadPermission(
+          readPermission == null ? new String[0] : (String[]) readPermission.getArray());
+    } else {
+      // read permission has no effect when granular access is disabled, so it is not loaded
+      te.setReadPermission(null);
+    }
 
     return te;
   }

@@ -80,4 +80,13 @@ class TrackerPermissionTokensTest {
 
     assertFalse(TrackerPermissionTokens.hasPermission(new String[] {"g_sameUid0001"}, sameUid));
   }
+
+  @Test
+  void shouldIgnoreUnknownTokensWhenReadingUsersAndUserGroups() {
+    String[] permission = {"u_user1", "x_other", "g_group1"};
+
+    assertFalse(TrackerPermissionTokens.isPublic(permission));
+    assertEquals(List.of("user1"), TrackerPermissionTokens.users(permission));
+    assertEquals(List.of("group1"), TrackerPermissionTokens.userGroups(permission));
+  }
 }

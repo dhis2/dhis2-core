@@ -29,18 +29,21 @@
  */
 package org.hisp.dhis.webapi.controller.tracker.export;
 
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.isPublic;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.userGroups;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.users;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
 
-import java.util.Arrays;
-import java.util.List;
 import javax.annotation.CheckForNull;
 import org.hisp.dhis.security.Authorities;
+import org.hisp.dhis.webapi.controller.tracker.view.ReadPermission;
 import org.mapstruct.Mapper;
 import org.mapstruct.Named;
 
 /**
- * Maps the read permission of a tracked entity. It is only returned to users with the {@link
- * Authorities#F_MANAGE_TRACKED_ENTITY_ACCESS} authority, for everyone else it is {@code null} and
+ * Maps the read permission tokens of a tracked entity to who can read it: public, users and user
+ * groups. It is only returned to users with the {@link
+ * Authorities#F_MANAGE_TRACKER_GRANULAR_ACCESS} authority, for everyone else it is {@code null} and
  * thus omitted from the response.
  */
 @Mapper
@@ -49,11 +52,13 @@ public interface ReadPermissionMapper {
 
   @Named(READ_PERMISSION)
   @CheckForNull
-  default List<String> map(@CheckForNull String[] readPermission) {
+  default ReadPermission map(@CheckForNull String[] readPermission) {
     if (readPermission == null
-        || !getCurrentUserDetails().isAuthorized(Authorities.F_MANAGE_TRACKED_ENTITY_ACCESS)) {
+        || !getCurrentUserDetails().isAuthorized(Authorities.F_MANAGE_TRACKER_GRANULAR_ACCESS)) {
       return null;
     }
-    return Arrays.asList(readPermission);
+
+    return new ReadPermission(
+        isPublic(readPermission), users(readPermission), userGroups(readPermission));
   }
 }

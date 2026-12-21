@@ -50,6 +50,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
+import javax.annotation.CheckForNull;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.Type;
@@ -156,6 +157,8 @@ public class TrackedEntity extends BaseTrackerObject
   @Column(name = "lastupdatedbyuserinfo")
   private UserInfoSnapshot lastUpdatedByUserInfo;
 
+  /** Null when loaded for export while granular access control is disabled. */
+  @CheckForNull
   @Type(type = "stringArray")
   @Column(name = "readpermission", nullable = false)
   private String[] readPermission = new String[0];

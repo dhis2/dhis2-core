@@ -30,6 +30,7 @@
 package org.hisp.dhis.webapi.controller.tracker.export.trackedentity;
 
 import static org.hisp.dhis.test.utils.Assertions.assertContains;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
@@ -238,26 +239,44 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
   }
 
   @Test
-  void shouldReturnReadPermissionWhenUserHasManageTrackedEntityAccessAuthority() {
-    setReadPermission(TE, "u_" + USER);
-    grantManageTrackedEntityAccessAuthority();
+  void shouldReturnReadPermissionWhenGranularAccessIsEnabledAndUserHasManageAuthority() {
+    enableGranularAccess();
+    setReadPermission(TE, "p", "u_" + USER, "g_" + USER_GROUP);
+    grantManageTrackerGranularAccessAuthority();
     switchContextToUser(user);
 
-    JsonObject trackedEntity =
+    JsonObject readPermission =
         GET("/tracker/trackedEntities/{id}?fields=trackedEntity,readPermission", TE)
-            .content(HttpStatus.OK);
+            .content(HttpStatus.OK)
+            .getObject("readPermission");
 
-    assertEquals(List.of("u_" + USER), trackedEntity.getArray("readPermission").stringValues());
+    assertReadPermission(true, List.of(USER), List.of(USER_GROUP), readPermission);
+  }
+
+  @Test
+  void shouldReturnEmptyReadPermissionWhenGranularAccessIsEnabledAndNobodyHasReadPermission() {
+    enableGranularAccess();
+    setReadPermission(TE);
+    switchContextToUser(userService.getUser(SUPERUSER));
+
+    JsonObject readPermission =
+        GET("/tracker/trackedEntities/{id}?fields=trackedEntity,readPermission", TE)
+            .content(HttpStatus.OK)
+            .getObject("readPermission");
+
+    assertReadPermission(false, List.of(), List.of(), readPermission);
   }
 
   @Test
   void
-      shouldReturnReadPermissionInTrackedEntityListWhenUserHasManageTrackedEntityAccessAuthority() {
+      shouldReturnReadPermissionInTrackedEntityListWhenGranularAccessIsEnabledAndUserHasManageAuthority() {
+    enableGranularAccess();
     setReadPermission(TE, "u_" + USER);
-    grantManageTrackedEntityAccessAuthority();
+    setReadPermission(OTHER_TE, "p", "g_" + USER_GROUP);
+    grantManageTrackerGranularAccessAuthority();
     switchContextToUser(user);
 
-    Map<String, List<String>> readPermissions =
+    Map<String, JsonObject> readPermissions =
         GET(
                 "/tracker/trackedEntities?trackedEntityType={type}&trackedEntities={te},{other}&fields=trackedEntity,readPermission",
                 TE_TYPE,
@@ -269,13 +288,28 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
             .collect(
                 Collectors.toMap(
                     te -> te.getString("trackedEntity").string(),
-                    te -> te.getArray("readPermission").stringValues()));
+                    te -> te.getObject("readPermission")));
 
-    assertEquals(Map.of(TE, List.of("u_" + USER), OTHER_TE, List.of()), readPermissions);
+    assertReadPermission(false, List.of(USER), List.of(), readPermissions.get(TE));
+    assertReadPermission(true, List.of(), List.of(USER_GROUP), readPermissions.get(OTHER_TE));
   }
 
   @Test
-  void shouldNotReturnReadPermissionWhenUserLacksManageTrackedEntityAccessAuthority() {
+  void shouldNotReturnReadPermissionWhenGranularAccessIsDisabledAndUserHasManageAuthority() {
+    setReadPermission(TE, "u_" + USER);
+    grantManageTrackerGranularAccessAuthority();
+    switchContextToUser(user);
+
+    JsonObject trackedEntity =
+        GET("/tracker/trackedEntities/{id}?fields=trackedEntity,readPermission", TE)
+            .content(HttpStatus.OK);
+
+    assertFalse(trackedEntity.has("readPermission"));
+  }
+
+  @Test
+  void shouldNotReturnReadPermissionWhenGranularAccessIsEnabledAndUserLacksManageAuthority() {
+    enableGranularAccess();
     setReadPermission(TE, "u_" + USER);
     switchContextToUser(user);
 
@@ -357,10 +391,23 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
         .toList();
   }
 
-  private void grantManageTrackedEntityAccessAuthority() {
+  private static void assertReadPermission(
+      boolean expectedPublic,
+      List<String> expectedUsers,
+      List<String> expectedUserGroups,
+      JsonObject readPermission) {
+    assertAll(
+        () -> assertEquals(expectedPublic, readPermission.getBoolean("public").booleanValue()),
+        () -> assertEquals(expectedUsers, readPermission.getArray("users").stringValues()),
+        () ->
+            assertEquals(expectedUserGroups, readPermission.getArray("userGroups").stringValues()));
+  }
+
+  private void grantManageTrackerGranularAccessAuthority() {
     UserRole role = new UserRole();
-    role.setName("Manage tracked entity access");
-    role.setAuthorities(new HashSet<>(List.of(Authorities.F_MANAGE_TRACKED_ENTITY_ACCESS.name())));
+    role.setName("Manage tracker granular access");
+    role.setAuthorities(
+        new HashSet<>(List.of(Authorities.F_MANAGE_TRACKER_GRANULAR_ACCESS.name())));
     manager.save(role);
     user.setUserRoles(new HashSet<>(List.of(manager.get(UserRole.class, BASIC_ROLE), role)));
     manager.update(user);

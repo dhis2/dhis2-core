@@ -30,6 +30,7 @@
 package org.hisp.dhis.tracker.acl;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import javax.annotation.CheckForNull;
@@ -100,5 +101,29 @@ public final class TrackerPermissionTokens {
       }
     }
     return false;
+  }
+
+  /** Returns true if the permission grants access to everyone. */
+  public static boolean isPublic(@Nonnull String[] permission) {
+    return Arrays.asList(permission).contains(PUBLIC);
+  }
+
+  /** Returns the uids of the users the permission grants access to. */
+  @Nonnull
+  public static List<String> users(@Nonnull String[] permission) {
+    return uidsWithPrefix(permission, USER_PREFIX);
+  }
+
+  /** Returns the uids of the user groups the permission grants access to. */
+  @Nonnull
+  public static List<String> userGroups(@Nonnull String[] permission) {
+    return uidsWithPrefix(permission, USER_GROUP_PREFIX);
+  }
+
+  private static List<String> uidsWithPrefix(String[] permission, String prefix) {
+    return Arrays.stream(permission)
+        .filter(token -> token.startsWith(prefix))
+        .map(token -> token.substring(prefix.length()))
+        .toList();
   }
 }
