@@ -43,9 +43,12 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import org.hisp.dhis.category.Category;
+import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.category.CategoryService;
+import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.ValueType;
@@ -371,6 +374,41 @@ class EnrollmentSecurityImportValidationTest extends PostgresIntegrationTestBase
   @Test
   void shouldFailToMoveEnrollmentOutOfStoredAttributeOptionComboUserCannotWrite()
       throws IOException {
+    TrackerObjects enrollments = createEnrollmentWithAttributeOptionComboUser11CanOnlyRead();
+    CategoryOptionCombo writableAoc = createAttributeOptionComboUser11CanWrite();
+    enrollments
+        .getEnrollments()
+        .get(0)
+        .setAttributeOptionCombo(MetadataIdentifier.ofUid(writableAoc.getUid()));
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.UPDATE).build(),
+            enrollments);
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1099);
+  }
+
+  @Test
+  void shouldFailToDeleteEnrollmentWhenUserCannotWriteStoredAttributeOptionCombo()
+      throws IOException {
+    createEnrollmentWithAttributeOptionComboUser11CanOnlyRead();
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.DELETE).build(),
+            TrackerObjects.builder()
+                .enrollments(
+                    List.of(Enrollment.builder().enrollment(UID.of("EnUsr11tst1")).build()))
+                .build());
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1099);
+  }
+
+  private TrackerObjects createEnrollmentWithAttributeOptionComboUser11CanOnlyRead()
+      throws IOException {
     TrackerObjects trackerObjects =
         testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json");
     TrackerObjects enrollments =
@@ -378,6 +416,9 @@ class EnrollmentSecurityImportValidationTest extends PostgresIntegrationTestBase
     assertNoErrors(
         trackerImportService.importTracker(
             TrackerImportParams.builder().importStrategy(CREATE).build(), enrollments));
+    Program program = manager.get(Program.class, "E8o1E9tAppy");
+    program.setEnrollmentCategoryCombo(manager.get(CategoryCombo.class, "pFpCRzMVAbO"));
+    manager.update(program);
     org.hisp.dhis.tracker.model.Enrollment enrollment =
         manager.get(org.hisp.dhis.tracker.model.Enrollment.class, "EnUsr11tst1");
     enrollment.setAttributeOptionCombo(manager.get(CategoryOptionCombo.class, "OOlvX50cXC0"));
@@ -387,13 +428,27 @@ class EnrollmentSecurityImportValidationTest extends PostgresIntegrationTestBase
     manager.update(categoryOption);
     manager.flush();
     manager.clear();
-    injectSecurityContextUser(userService.getUser(USER_11));
+    return enrollments;
+  }
 
-    ImportReport importReport =
-        trackerImportService.importTracker(
-            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.UPDATE).build(),
-            enrollments);
-
-    assertHasOnlyErrors(importReport, ValidationCode.E1099);
+  /** Adds a second attribute option combo to category combo pFpCRzMVAbO that anyone can write. */
+  private CategoryOptionCombo createAttributeOptionComboUser11CanWrite() {
+    CategoryOption categoryOption = createCategoryOption('W');
+    manager.save(categoryOption);
+    categoryOption.getSharing().setPublicAccess(AccessStringHelper.CATEGORY_OPTION_DEFAULT);
+    manager.update(categoryOption);
+    Category category = manager.get(Category.class, "LC4ZMxxHtBA");
+    category.addCategoryOption(categoryOption);
+    manager.update(category);
+    CategoryOptionCombo aoc =
+        createCategoryOptionCombo(
+            "Writable AOC",
+            CodeGenerator.generateUid(),
+            manager.get(CategoryCombo.class, "pFpCRzMVAbO"),
+            categoryOption);
+    manager.save(aoc);
+    manager.flush();
+    manager.clear();
+    return aoc;
   }
 }

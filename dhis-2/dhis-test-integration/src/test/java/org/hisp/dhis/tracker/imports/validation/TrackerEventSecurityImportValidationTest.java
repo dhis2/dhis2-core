@@ -45,6 +45,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.IdentifiableObjectManager;
@@ -69,6 +70,7 @@ import org.hisp.dhis.tracker.acl.TrackedEntityProgramOwnerService;
 import org.hisp.dhis.tracker.imports.TrackerImportParams;
 import org.hisp.dhis.tracker.imports.TrackerImportService;
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
+import org.hisp.dhis.tracker.imports.domain.MetadataIdentifier;
 import org.hisp.dhis.tracker.imports.domain.TrackerObjects;
 import org.hisp.dhis.tracker.imports.report.ImportReport;
 import org.hisp.dhis.tracker.model.Enrollment;
@@ -260,11 +262,12 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
     TrackerEvent zwwuwNp6gVd = manager.get(TrackerEvent.class, "ZwwuwNp6gVd");
     zwwuwNp6gVd.setStatus(EventStatus.COMPLETED);
     manager.update(zwwuwNp6gVd);
-    programA.setPublicAccess(AccessStringHelper.FULL);
-    manager.update(programA);
-    programStageA.setPublicAccess(AccessStringHelper.FULL);
-    manager.update(programStageA);
-    manager.update(maleA);
+    Program program = manager.get(Program.class, programA.getUid());
+    program.setPublicAccess(AccessStringHelper.FULL);
+    manager.update(program);
+    ProgramStage programStage = manager.get(ProgramStage.class, programStageA.getUid());
+    programStage.setPublicAccess(AccessStringHelper.FULL);
+    manager.update(programStage);
     User user = userService.getUser(USER_4);
     user.addOrganisationUnit(organisationUnitA);
     manager.update(user);
@@ -403,16 +406,29 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
   }
 
   @Test
+  void shouldFailToUpdateTrackerEventWhenUserCannotWriteStoredAttributeOptionCombo()
+      throws IOException {
+    createTrackerEventWithAttributeOptionComboUser11CanOnlyRead();
+    TrackerObjects trackerObjects =
+        testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json");
+    trackerObjects
+        .getEvents()
+        .get(0)
+        .setAttributeOptionCombo(MetadataIdentifier.ofUid("OOlvX50cXC0"));
+    injectSecurityContextUser(userService.getUser(USER_11));
+
+    ImportReport importReport =
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.UPDATE).build(),
+            TrackerObjects.builder().events(trackerObjects.getEvents()).build());
+
+    assertHasOnlyErrors(importReport, ValidationCode.E1099);
+  }
+
+  @Test
   void shouldFailToDeleteTrackerEventWhenUserCannotWriteStoredAttributeOptionCombo()
       throws IOException {
-    assertNoErrors(
-        trackerImportService.importTracker(
-            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.CREATE).build(),
-            testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json")));
-    TrackerEvent event = manager.get(TrackerEvent.class, "EvUsr11tst1");
-    event.setAttributeOptionCombo(manager.get(CategoryOptionCombo.class, "OOlvX50cXC0"));
-    manager.update(event);
-    makeDataReadOnly("Aj6SFQQBBFU");
+    createTrackerEventWithAttributeOptionComboUser11CanOnlyRead();
     injectSecurityContextUser(userService.getUser(USER_11));
 
     ImportReport importReport =
@@ -427,6 +443,20 @@ class TrackerEventSecurityImportValidationTest extends PostgresIntegrationTestBa
                 .build());
 
     assertHasOnlyErrors(importReport, ValidationCode.E1099);
+  }
+
+  private void createTrackerEventWithAttributeOptionComboUser11CanOnlyRead() throws IOException {
+    assertNoErrors(
+        trackerImportService.importTracker(
+            TrackerImportParams.builder().importStrategy(TrackerImportStrategy.CREATE).build(),
+            testSetup.fromJson("tracker/validations/event-with-orgunit-change-create-data.json")));
+    Program program = manager.get(Program.class, "E8o1E9tAppy");
+    program.setCategoryCombo(manager.get(CategoryCombo.class, "pFpCRzMVAbO"));
+    manager.update(program);
+    TrackerEvent event = manager.get(TrackerEvent.class, "EvUsr11tst1");
+    event.setAttributeOptionCombo(manager.get(CategoryOptionCombo.class, "OOlvX50cXC0"));
+    manager.update(event);
+    makeDataReadOnly("Aj6SFQQBBFU");
   }
 
   /**
