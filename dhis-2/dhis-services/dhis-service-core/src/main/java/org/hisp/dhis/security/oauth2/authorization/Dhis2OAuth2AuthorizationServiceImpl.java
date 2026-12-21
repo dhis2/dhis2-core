@@ -213,7 +213,7 @@ public class Dhis2OAuth2AuthorizationServiceImpl
    */
   private OAuth2Authorization toObject(Dhis2OAuth2Authorization entity) {
     RegisteredClient registeredClient =
-        this.clientRepository.findByUID(entity.getRegisteredClientId());
+        this.clientRepository.findById(entity.getRegisteredClientId());
     if (registeredClient == null) {
       throw new DataRetrievalFailureException(
           "The RegisteredClient with id '"

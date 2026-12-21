@@ -52,6 +52,7 @@ import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.http.HttpStatus;
+import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.security.twofa.TwoFactorAuthService;
 import org.hisp.dhis.security.twofa.TwoFactorAuthService.Email2FACode;
 import org.hisp.dhis.security.twofa.TwoFactorType;
@@ -59,8 +60,8 @@ import org.hisp.dhis.setting.SystemSettingsService;
 import org.hisp.dhis.test.webapi.AuthenticationApiTestBase;
 import org.hisp.dhis.test.webapi.json.domain.JsonLoginResponse;
 import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
+import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.user.User;
-import org.hisp.dhis.user.UserDetails;
 import org.jboss.aerogear.security.otp.Totp;
 import org.jboss.aerogear.security.otp.api.Base32;
 import org.junit.jupiter.api.AfterEach;
@@ -699,10 +700,18 @@ class AuthenticationControllerTest extends AuthenticationApiTestBase {
     assertNotNull(response);
 
     assertEquals(1, sessionRegistry.getAllPrincipals().size());
-    UserDetails actual = (UserDetails) sessionRegistry.getAllPrincipals().get(0);
+    assertEquals("admin", sessionRegistry.getAllPrincipals().get(0));
+  }
 
-    assertNotNull(actual);
-    assertEquals("admin", actual.getUsername());
+  @Test
+  void testListSessionsShowsUsername() {
+    userService.invalidateAllSessions();
+    sessionRegistry.registerNewSession("session-a", CurrentUserUtil.getCurrentUserDetails());
+
+    JsonObject sessions = GET("/sessions").content(HttpStatus.OK);
+
+    assertEquals(1, sessions.size());
+    assertEquals("admin, (active)", sessions.getString(sessions.names().get(0)).string());
   }
 
   private void loginWith2FACode(String code) {

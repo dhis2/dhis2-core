@@ -72,9 +72,15 @@ public class SessionController {
         .collect(
             Collectors.toMap(
                 s -> HashUtils.hashSHA1(s.getSessionId().getBytes()),
-                s ->
-                    ((UserDetails) s.getPrincipal()).getUsername()
-                        + (s.isExpired() ? ", (inactive)" : ", (active)")));
+                s -> username(s) + (s.isExpired() ? ", (inactive)" : ", (active)")));
+  }
+
+  /** The in-memory and the Redis-backed session registries hold the username as principal. */
+  private static String username(SessionInformation session) {
+    Object principal = session.getPrincipal();
+    return principal instanceof UserDetails userDetails
+        ? userDetails.getUsername()
+        : String.valueOf(principal);
   }
 
   private List<SessionInformation> listAllUserSessions() {
