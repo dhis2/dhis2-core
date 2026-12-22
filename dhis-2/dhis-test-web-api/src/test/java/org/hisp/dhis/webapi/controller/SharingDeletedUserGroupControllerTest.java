@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -43,7 +43,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Tests reading an object that is still shared with a user group that no longer exists. */
+/**
+ * Tests reading an object that is still shared with a user group that no longer exists.
+ *
+ * @author Jason P. Pickering <jason@dhis2.org>
+ */
 @Transactional
 class SharingDeletedUserGroupControllerTest extends PostgresControllerIntegrationTestBase {
 
