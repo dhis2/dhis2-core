@@ -146,6 +146,11 @@ class PostgreSqlBuilderTest {
     assertTrue(sqlBuilder.supportsVacuum());
   }
 
+  @Test
+  void testSupportsCorrelatedSubqueryOnSourceTables() {
+    assertTrue(sqlBuilder.supportsCorrelatedSubqueryOnSourceTables());
+  }
+
   // Utilities
 
   @Test
