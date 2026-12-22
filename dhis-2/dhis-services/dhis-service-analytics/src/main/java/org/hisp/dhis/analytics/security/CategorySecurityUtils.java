@@ -44,7 +44,6 @@ import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.program.Program;
-import org.jspecify.annotations.NonNull;
 
 /**
  * Provides specific methods responsible checking or matching {@link Category} and {@link
@@ -91,11 +90,11 @@ public class CategorySecurityUtils {
         .toList();
   }
 
-  private static @NonNull Stream<Category> getConstrainedCategoriesStream(Program program) {
+  private static Stream<Category> getConstrainedCategoriesStream(Program program) {
     return getConstrainedCategoriesStream(List.of(program));
   }
 
-  private static @NonNull Stream<Category> getConstrainedCategoriesStream(List<Program> programs) {
+  private static Stream<Category> getConstrainedCategoriesStream(List<Program> programs) {
     return programs.stream()
         .filter(Program::hasNonDefaultCategoryCombo)
         .map(Program::getCategoryCombo)
