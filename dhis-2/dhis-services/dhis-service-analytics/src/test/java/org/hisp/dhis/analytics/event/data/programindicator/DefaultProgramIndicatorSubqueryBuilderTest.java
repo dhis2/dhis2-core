@@ -646,6 +646,36 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
   }
 
   @Test
+  void addCte_keepsMissingStageValueNullInFilterOnly() {
+    String item = "#{PgmStgUid1.DataElmUid1}";
+    String filter = item + " < 1";
+    String placeholder =
+        "__PSDE_CTE_PLACEHOLDER__(psUid='PgmStgUid1', deUid='DataElmUid1', offset='0', boundaryHash='noboundaries', piUid='"
+            + piUid
+            + "', replaceNulls='true')";
+    testPI.setExpression(item);
+    testPI.setFilter(filter);
+    testPI.setAggregationType(AggregationType.SUM);
+
+    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
+            eq(item), eq(NUMERIC), eq(testPI), eq(startDate), eq(endDate), eq(subax)))
+        .thenReturn(placeholder);
+    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
+            eq(filter), eq(BOOLEAN), eq(testPI), eq(startDate), eq(endDate), eq(subax)))
+        .thenReturn(placeholder + " < 1::numeric");
+
+    builder.addCte(testPI, null, AnalyticsType.ENROLLMENT, startDate, endDate, cteContext);
+
+    String alias =
+        cteContext
+            .getDefinitionByKey("psdecte_PgmStgUid1_DataElmUid1_0_noboundaries_" + piUid)
+            .getAlias();
+    String mainPiSql = cteContext.getDefinitionByKey(piUid).getCteDefinition();
+    assertTrue(mainPiSql.contains("sum(coalesce(" + alias + ".value, 0)) as value"), mainPiSql);
+    assertTrue(mainPiSql.contains(" where " + alias + ".value < 1::numeric "), mainPiSql);
+  }
+
+  @Test
   void testAddCteWithRelationshipCountFilterUsesJoinInsteadOfCorrelatedSubquery() {
     when(sqlBuilder.supportsCorrelatedSubquery()).thenReturn(false);
     String relationshipCountFilter = "d2:relationshipCount() > 0";
