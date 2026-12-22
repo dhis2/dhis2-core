@@ -37,12 +37,14 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import lombok.NoArgsConstructor;
 import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.program.Program;
+import org.jspecify.annotations.NonNull;
 
 /**
  * Provides specific methods responsible checking or matching {@link Category} and {@link
@@ -60,6 +62,10 @@ public class CategorySecurityUtils {
    */
   public static List<Category> getConstrainedCategories(
       Program program, List<DimensionalObject> dimensionalObjects) {
+    if (getConstrainedCategoriesStream(program).toList().isEmpty()) {
+      return List.of();
+    }
+
     List<Program> programs =
         Optional.ofNullable(program).map(Collections::singletonList).orElse(List.of());
 
@@ -76,17 +82,25 @@ public class CategorySecurityUtils {
    */
   public static List<Category> getConstrainedCategories(
       List<Program> programs, List<DimensionalObject> dimensionalObjects) {
-    return programs.stream()
-        .filter(Program::hasNonDefaultCategoryCombo)
-        .map(Program::getCategoryCombo)
-        .map(CategoryCombo::getCategories)
-        .flatMap(Collection::stream)
+    return getConstrainedCategoriesStream(programs)
         /*
          * If the user has selected a category, we do not want to apply any
          * constraints.
          */
         .filter(category -> !matchDimensionsForCategory(category, dimensionalObjects))
         .toList();
+  }
+
+  private static @NonNull Stream<Category> getConstrainedCategoriesStream(Program program) {
+    return getConstrainedCategoriesStream(List.of(program));
+  }
+
+  private static @NonNull Stream<Category> getConstrainedCategoriesStream(List<Program> programs) {
+    return programs.stream()
+        .filter(Program::hasNonDefaultCategoryCombo)
+        .map(Program::getCategoryCombo)
+        .map(CategoryCombo::getCategories)
+        .flatMap(Collection::stream);
   }
 
   /**
@@ -101,6 +115,10 @@ public class CategorySecurityUtils {
    */
   public static List<Category> getConstrainedEnrollmentCategories(
       Program program, List<DimensionalObject> dimensionalObjects) {
+    if (getEnrollmentCategories(program).isEmpty()) {
+      return List.of();
+    }
+
     return getEnrollmentCategories(program).stream()
         .filter(category -> !matchDimensionsForCategory(category, dimensionalObjects))
         .toList();

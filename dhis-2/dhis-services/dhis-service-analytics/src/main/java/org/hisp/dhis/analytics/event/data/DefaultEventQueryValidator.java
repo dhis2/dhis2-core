@@ -32,8 +32,9 @@ package org.hisp.dhis.analytics.event.data;
 import static org.apache.commons.lang3.StringUtils.trimToEmpty;
 import static org.hisp.dhis.analytics.QueryKey.NO_VALUE;
 import static org.hisp.dhis.analytics.QueryKey.isNoValue;
-import static org.hisp.dhis.analytics.util.EnrollmentCategoryUtils.getEnrollmentCategoryUids;
 import static org.hisp.dhis.common.QueryOperator.IN;
+import static org.hisp.dhis.common.RequestTypeAware.EndpointItem.ENROLLMENT;
+import static org.hisp.dhis.common.RequestTypeAware.EndpointItem.EVENT;
 import static org.hisp.dhis.feedback.ErrorCode.E7229;
 import static org.hisp.dhis.feedback.ErrorCode.E7234;
 import static org.hisp.dhis.feedback.ErrorCode.E7247;
@@ -60,8 +61,6 @@ import org.hisp.dhis.common.IllegalQueryException;
 import org.hisp.dhis.common.QueryFilter;
 import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.common.QueryOperator;
-import org.hisp.dhis.common.RequestTypeAware;
-import org.hisp.dhis.common.RequestTypeAware.EndpointItem;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.commons.collection.ListUtils;
 import org.hisp.dhis.feedback.ErrorCode;
@@ -181,8 +180,7 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
       return new ErrorMessage(ErrorCode.E7241);
     }
 
-    if (params.getEndpointItem() != null
-        && params.getEndpointItem().equals(RequestTypeAware.EndpointItem.EVENT)) {
+    if (params.getEndpointItem() != null && params.getEndpointItem().equals(EVENT)) {
       // Stage-prefixed dimensions must all use the same stage for EVENT queries
       Set<ProgramStage> distinctStages = params.getDistinctStages();
       if (distinctStages.size() > 1) {
@@ -280,10 +278,8 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
   /**
    * Validates category and COGS dimensions, with or without a stage prefix, against the columns of
    * the analytics table. Checks that the program stage belongs to the query's program, that a
-   * category is part of the program's category combo (or, for enrollment queries, of the program's
-   * category combo or enrollment category combo), that no category of the enrollment category combo
-   * only has a stage prefix in an enrollment query, as a stage prefix refers to events, and that no
-   * COGS is used in an enrollment query, as the enrollment analytics table has no COGS columns.
+   * category is part of the program's category combo, and that no COGS is used in an enrollment
+   * query, as the enrollment analytics table has no COGS columns.
    *
    * @param params the {@link EventQueryParams}.
    * @return an {@link ErrorMessage} if validation fails, null otherwise.
@@ -294,10 +290,8 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
     }
 
     Program program = params.getProgram();
-    boolean enrollmentQuery = isEnrollmentQuery(params);
     Set<String> programCategories = getProgramCategoryUids(program);
-    Set<String> enrollmentCategories =
-        enrollmentQuery ? getEnrollmentCategoryUids(program) : Set.of();
+    Set<String> programEnrollmentCategories = getProgramEnrollmentCategoryUids(program);
 
     // Check dimensions and filters for categories/COGS
     List<DimensionalObject> dynamicDimensions =
@@ -314,54 +308,58 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
         }
       }
 
-      String dimName = dim.getDimensionName();
-
       if (dim.getDimensionType() == DimensionType.CATEGORY
-          && !enrollmentCategories.contains(dimName)
-          && isEnrollmentQuery(params)) {
-        return new ErrorMessage(ErrorCode.E7268, dimName, program.getUid());
-      }
-
-      if (dim.getDimensionType() == DimensionType.CATEGORY
-          && !programCategories.contains(dimName)
-          && isEventQuery(params)) {
-        return new ErrorMessage(ErrorCode.E7268, dimName, program.getUid());
+          && !programCategories.contains(dim.getDimensionName())
+          && params.getEndpointItem() == EVENT) {
+        return new ErrorMessage(ErrorCode.E7268, dim.getDimensionName(), program.getUid());
       }
 
       if (dim.getDimensionType() == DimensionType.CATEGORY
           && dim.getProgramStage() != null
-          && enrollmentQuery) {
+          && params.getEndpointItem() == ENROLLMENT) {
         return new ErrorMessage(ErrorCode.E7272, dim.getDimensionName());
       }
 
-      if (dim.getDimensionType() == DimensionType.CATEGORY_OPTION_GROUP_SET && enrollmentQuery) {
-        return new ErrorMessage(ErrorCode.E7269, dimName);
+      if (dim.getDimensionType() == DimensionType.CATEGORY
+          && !programEnrollmentCategories.contains(dim.getDimensionName())
+          && params.getEndpointItem() == ENROLLMENT) {
+        return new ErrorMessage(ErrorCode.E7268, dim.getDimensionName(), program.getUid());
+      }
+
+      if (dim.getDimensionType() == DimensionType.CATEGORY_OPTION_GROUP_SET
+          && params.getEndpointItem() == ENROLLMENT) {
+        return new ErrorMessage(ErrorCode.E7269, dim.getDimensionName());
       }
     }
 
     return null;
   }
 
-  private boolean isEnrollmentQuery(EventQueryParams params) {
-    return params.getEndpointItem() == RequestTypeAware.EndpointItem.ENROLLMENT;
-  }
-
-  private boolean isEventQuery(EventQueryParams params) {
-    return params.getEndpointItem() == EndpointItem.EVENT;
-  }
-
   /**
-   * Returns the uids of the data dimension categories of the program's category combo, or none for
-   * the default category combo. The event and enrollment analytics tables hold a column for each,
-   * named by the category uid. See {@link org.hisp.dhis.analytics.util.EnrollmentCategoryUtils} for
-   * the columns of the enrollment category combo in the enrollment analytics table.
+   * Returns the uids of the event categories the analytics tables hold a column for: the data
+   * dimension categories of the program's category combo, or none for the default category combo.
    */
   private Set<String> getProgramCategoryUids(Program program) {
-    if (!program.hasNonDefaultCategoryCombo()) {
+    if (program.hasDefaultCategoryCombo() || program.getCategoryCombo() == null) {
       return Set.of();
     }
 
     return program.getCategoryCombo().getDataDimensionCategories().stream()
+        .map(Category::getUid)
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * Returns the uids of the enrollment categories the analytics tables hold a column for: the data
+   * dimension categories of the program's category combo, or none for the default category combo.
+   */
+  private Set<String> getProgramEnrollmentCategoryUids(Program program) {
+    if (program.hasDefaultEnrollmentCategoryCombo()
+        || program.getEnrollmentCategoryCombo() == null) {
+      return Set.of();
+    }
+
+    return program.getEnrollmentCategoryCombo().getDataDimensionCategories().stream()
         .map(Category::getUid)
         .collect(Collectors.toSet());
   }

@@ -45,6 +45,7 @@ import org.hisp.dhis.analytics.event.EventQueryParams;
 import org.hisp.dhis.analytics.event.data.DefaultEventQueryValidator;
 import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryOption;
+import org.hisp.dhis.category.CategoryOptionGroupSet;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.DimensionService;
@@ -297,6 +298,132 @@ class DefaultAnalyticsSecurityManagerTest extends TestBase {
 
     EventQueryParams constrained = securityManager.withUserConstraints(params);
     assertTrue(constrained.hasDimensionOrFilter(enrollmentCategory.getUid()));
+
+    DefaultEventQueryValidator validator = new DefaultEventQueryValidator(null);
+    assertDoesNotThrow(() -> validator.validate(constrained));
+  }
+
+  /**
+   * A category dimension restriction of the user on a category that is not in the enrollment
+   * category combo cannot restrict enrollments, so it must not make validation reject an enrollment
+   * query that names no category. This makes the same calls as EnrollmentQueryService.
+   */
+  @Test
+  void shouldIgnoreUserCategoryConstraintOutsideEnrollmentCategoryComboInEnrollmentQuery() {
+    CategoryOption categoryOption = createCategoryOption('R');
+    Category restrictedCategory = createCategory('R', createCategoryOption('R'));
+    restrictedCategory.setDataDimensionType(DataDimensionType.ATTRIBUTE);
+
+    // Program with default category combos
+    Program program = createProgram('A');
+
+    when(currentUser.isSuper()).thenReturn(false);
+    when(currentUser.getDimensionConstraints()).thenReturn(Set.of(restrictedCategory));
+
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.ENROLLMENT)
+            .withProgram(program)
+            .withOrganisationUnits(List.of(ouB))
+            .withStartDate(getDate(2024, 1, 1))
+            .withEndDate(getDate(2024, 12, 31))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+    assertFalse(constrained.hasDimensionOrFilter(restrictedCategory.getUid()));
+
+    DefaultEventQueryValidator validator = new DefaultEventQueryValidator(null);
+    assertDoesNotThrow(() -> validator.validate(constrained));
+  }
+
+  @Test
+  void shouldApplyUserCategoryConstraintInEnrollmentCategoryComboInEnrollmentQuery() {
+    CategoryOption eventOption = createCategoryOption('A');
+    Category eventCategory = createCategory('A', eventOption);
+    CategoryOption enrollmentOption = createCategoryOption('E');
+    Category enrollmentCategory = createCategory('E', enrollmentOption);
+    Category otherCategory = createCategory('R', createCategoryOption('R'));
+    Program program = programWithCategoryCombos(eventCategory, enrollmentCategory);
+
+    when(currentUser.isSuper()).thenReturn(false);
+    when(currentUser.getDimensionConstraints()).thenReturn(Set.of(enrollmentCategory));
+    when(dimensionService.getCanReadDimensionItems(enrollmentCategory.getUid()))
+        .thenReturn(List.of(enrollmentOption));
+
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.ENROLLMENT)
+            .withProgram(program)
+            .withOrganisationUnits(List.of(ouB))
+            .withStartDate(getDate(2024, 1, 1))
+            .withEndDate(getDate(2024, 12, 31))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+
+    assertEquals(
+        List.of(enrollmentOption),
+        constrained.getDimensionOrFilterItems(enrollmentCategory.getUid()));
+    assertTrue(constrained.isCategoryConstraintDimension(enrollmentCategory.getUid()));
+    assertFalse(constrained.hasDimensionOrFilter(eventCategory.getUid()));
+    assertFalse(constrained.hasDimensionOrFilter(otherCategory.getUid()));
+
+    DefaultEventQueryValidator validator = new DefaultEventQueryValidator(null);
+    assertDoesNotThrow(() -> validator.validate(constrained));
+  }
+
+  @Test
+  void shouldIgnoreUserCogsConstraintInEnrollmentQuery() {
+    CategoryOptionGroupSet cogs = createCategoryOptionGroupSet('G');
+
+    when(currentUser.isSuper()).thenReturn(false);
+    when(currentUser.getDimensionConstraints()).thenReturn(Set.of(cogs));
+
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.ENROLLMENT)
+            .withProgram(createProgram('A'))
+            .withOrganisationUnits(List.of(ouB))
+            .withStartDate(getDate(2024, 1, 1))
+            .withEndDate(getDate(2024, 12, 31))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+    assertFalse(constrained.hasDimensionOrFilter(cogs.getUid()));
+
+    DefaultEventQueryValidator validator = new DefaultEventQueryValidator(null);
+    assertDoesNotThrow(() -> validator.validate(constrained));
+  }
+
+  @Test
+  void shouldPassValidationWithUserCategoryRestrictionInEnrollmentQueryAsProgramHasNoCategories() {
+    // Program with the default event and enrollment category combos. Its enrollment analytics
+    // table has no category column.
+    Program program = createProgram('A');
+
+    // Attribute category R (e.g. "Funding Mechanism") that the program does not use
+    CategoryOption restrictedOption = createCategoryOption('R');
+    Category restrictedCategory = createCategory('R', restrictedOption);
+    restrictedCategory.setDataDimensionType(DataDimensionType.ATTRIBUTE);
+    restrictedOption.getCategories().add(restrictedCategory);
+
+    // A non-superuser with a category dimension restriction on R (User.catDimensionConstraints),
+    // who can read one option of R
+    when(currentUser.isSuper()).thenReturn(false);
+    when(currentUser.getDimensionConstraints()).thenReturn(Set.of(restrictedCategory));
+
+    // A plain enrollment query: no category in the request
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.ENROLLMENT)
+            .withProgram(program)
+            .withOrganisationUnits(List.of(ouB))
+            .withStartDate(getDate(2024, 1, 1))
+            .withEndDate(getDate(2024, 12, 31))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+    assertFalse(constrained.hasDimensionOrFilter(restrictedCategory.getUid()));
 
     DefaultEventQueryValidator validator = new DefaultEventQueryValidator(null);
     assertDoesNotThrow(() -> validator.validate(constrained));
