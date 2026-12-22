@@ -261,10 +261,10 @@ class UserDetailsRefreshConcurrencyTest {
   private static void awaitWaiting(Thread thread) throws InterruptedException {
     long deadline = System.nanoTime() + SECONDS.toNanos(10);
     while (thread.getState() != Thread.State.WAITING) {
-      if (System.nanoTime() > deadline) {
+      if (!thread.isAlive() || System.nanoTime() > deadline) {
         fail("Request did not wait for the refresh of the other request");
       }
-      Thread.sleep(1);
+      thread.join(1);
     }
   }
 
