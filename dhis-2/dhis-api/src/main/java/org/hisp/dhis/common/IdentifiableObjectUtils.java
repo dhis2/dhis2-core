@@ -228,7 +228,7 @@ public class IdentifiableObjectUtils {
       return period.getIsoDate();
     }
 
-    return period.getPeriodType().getIsoDate(calendar.fromIso(period.getStartDate()));
+    return period.getPeriodType().getIsoDate(calendar.fromIso(period.getStartDate()), calendar);
   }
 
   /**

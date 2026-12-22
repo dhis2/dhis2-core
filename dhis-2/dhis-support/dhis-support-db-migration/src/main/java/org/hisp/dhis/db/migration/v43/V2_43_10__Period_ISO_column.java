@@ -34,11 +34,42 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Date;
+import java.util.List;
 import org.flywaydb.core.api.migration.BaseJavaMigration;
 import org.flywaydb.core.api.migration.Context;
+import org.hisp.dhis.calendar.Calendar;
+import org.hisp.dhis.calendar.impl.CopticCalendar;
+import org.hisp.dhis.calendar.impl.EthiopianCalendar;
+import org.hisp.dhis.calendar.impl.GregorianCalendar;
+import org.hisp.dhis.calendar.impl.IslamicCalendar;
+import org.hisp.dhis.calendar.impl.Iso8601Calendar;
+import org.hisp.dhis.calendar.impl.JulianCalendar;
+import org.hisp.dhis.calendar.impl.NepaliCalendar;
+import org.hisp.dhis.calendar.impl.PersianCalendar;
+import org.hisp.dhis.calendar.impl.ThaiCalendar;
+import org.hisp.dhis.common.IdentifiableObjectUtils;
+import org.hisp.dhis.period.Period;
 import org.hisp.dhis.period.PeriodType;
 
+/**
+ * Fills the ISO period column. The value is the period identifier in the system calendar, as {@link
+ * Period#getIsoDate()} returns it at runtime, so periods of systems with a non-ISO calendar are
+ * found again by their identifier. Migrations run before the calendar service is available, so the
+ * system calendar is read from the system settings here.
+ */
 public class V2_43_10__Period_ISO_column extends BaseJavaMigration {
+
+  private static final List<Calendar> CALENDARS =
+      List.of(
+          CopticCalendar.getInstance(),
+          EthiopianCalendar.getInstance(),
+          GregorianCalendar.getInstance(),
+          IslamicCalendar.getInstance(),
+          Iso8601Calendar.getInstance(),
+          JulianCalendar.getInstance(),
+          NepaliCalendar.getInstance(),
+          PersianCalendar.getInstance(),
+          ThaiCalendar.getInstance());
 
   @Override
   public void migrate(Context context) throws Exception {
@@ -51,6 +82,8 @@ public class V2_43_10__Period_ISO_column extends BaseJavaMigration {
         ORDER BY pt.name, p.startdate""";
 
     Connection conn = context.getConnection();
+    Calendar calendar = getSystemCalendar(conn);
+
     try (Statement stmt = conn.createStatement()) {
       ResultSet r = stmt.executeQuery(query);
 
@@ -66,7 +99,7 @@ public class V2_43_10__Period_ISO_column extends BaseJavaMigration {
 
           PeriodType type = PeriodType.getPeriodTypeByName(typeName);
 
-          String iso = type.createPeriod(start).getIsoDate();
+          String iso = getIsoPeriod(type, start, calendar);
           ps.setString(1, iso);
           ps.setLong(2, periodId);
           ps.addBatch();
@@ -84,5 +117,41 @@ public class V2_43_10__Period_ISO_column extends BaseJavaMigration {
         }
       }
     }
+  }
+
+  /**
+   * Returns the identifier of the period of the given type starting on the given date, in the given
+   * calendar: the identifier {@link Period#getIsoDate()} returns when that calendar is the system
+   * calendar.
+   */
+  static String getIsoPeriod(PeriodType type, Date start, Calendar calendar) {
+    return IdentifiableObjectUtils.getLocalPeriodIdentifier(
+        type.createPeriod(start, calendar), calendar);
+  }
+
+  private static Calendar getSystemCalendar(Connection conn) throws Exception {
+    try (PreparedStatement ps =
+        conn.prepareStatement("SELECT value FROM systemsetting WHERE name = 'keyCalendar'")) {
+      try (ResultSet r = ps.executeQuery()) {
+        return getCalendar(r.next() ? r.getString(1) : null);
+      }
+    }
+  }
+
+  /**
+   * Returns the calendar of the given {@code keyCalendar} setting value, or ISO 8601 if it is not
+   * set or not known, as the calendar service does. Older settings store the value as a JSON
+   * string.
+   */
+  static Calendar getCalendar(String settingValue) {
+    String key = settingValue == null ? null : settingValue.replace("\"", "").trim();
+
+    for (Calendar calendar : CALENDARS) {
+      if (calendar.name().equals(key)) {
+        return calendar;
+      }
+    }
+
+    return Iso8601Calendar.getInstance();
   }
 }
