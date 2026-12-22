@@ -555,11 +555,10 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
 
       // Relationship counts are shared across indicators. Other value CTEs belong to
       // the expression or filter that resolved their placeholders.
-      if (definition.getCteType() != CteDefinition.CteType.D2_RELATIONSHIP_COUNT
-          && !valueAliases.contains(definition.getAlias())) {
-        continue;
-      }
-      String joinSql = generateJoinForCteDefinition(key, definition);
+      boolean usedByIndicator =
+          definition.getCteType() == CteDefinition.CteType.D2_RELATIONSHIP_COUNT
+              || valueAliases.contains(definition.getAlias());
+      String joinSql = usedByIndicator ? generateJoinForCteDefinition(key, definition) : null;
 
       if (joinSql != null) {
         joinClauses.add(joinSql);
