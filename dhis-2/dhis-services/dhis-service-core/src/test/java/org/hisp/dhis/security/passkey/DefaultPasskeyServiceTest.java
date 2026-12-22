@@ -59,6 +59,12 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.hisp.dhis.cache.Cache;
 import org.hisp.dhis.cache.CacheProvider;
 import org.hisp.dhis.common.CodeGenerator;
@@ -73,6 +79,7 @@ import org.hisp.dhis.feedback.NotFoundException;
 import org.hisp.dhis.jsontree.JsonMixed;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.security.Authorities;
+import org.hisp.dhis.security.ForwardedIpAwareWebAuthenticationDetails;
 import org.hisp.dhis.security.apikey.ApiTokenAuthenticationToken;
 import org.hisp.dhis.security.basic.HttpBasicWebAuthenticationDetails;
 import org.hisp.dhis.security.passkey.PasskeyChallenge.Ceremony;
@@ -86,6 +93,7 @@ import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.user.UserRole;
 import org.hisp.dhis.user.UserService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -105,6 +113,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.web.webauthn.api.Bytes;
@@ -943,6 +952,130 @@ class DefaultPasskeyServiceTest {
 
     service.deletePasskey(signedIn(alice), passkey.id());
     verify(notifier).notifyUser(alice, PasskeyNotifier.Change.REMOVED);
+  }
+
+  @Nested
+  class AuditLog {
+
+    private final List<String> lines = new ArrayList<>();
+    private final Logger logger = (Logger) LogManager.getLogger(PasskeyAuditLog.class);
+    private final AbstractAppender appender =
+        new AbstractAppender("passkeys", null, null, true, Property.EMPTY_ARRAY) {
+          @Override
+          public void append(LogEvent event) {
+            lines.add(event.getMessage().getFormattedMessage());
+          }
+        };
+
+    @BeforeEach
+    void setUp() {
+      appender.start();
+      logger.addAppender(appender);
+      logger.setLevel(Level.INFO);
+      lenient().when(userService.canCurrentUserCanModify(any(), any(), any())).thenReturn(true);
+    }
+
+    @AfterEach
+    void tearDown() {
+      logger.removeAppender(appender);
+      appender.stop();
+      SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void logsChangesByOwner() throws Exception {
+      signInFrom("10.0.0.7");
+      String uid = register(alice, "Laptop\nAuthentication event").id().getValue();
+      service.renamePasskey(signedIn(alice), UID.of(uid), "Work");
+      service.renamePasskey(signedIn(alice), UID.of(uid), "Work");
+      service.deletePasskey(signedIn(alice), UID.of(uid));
+
+      String details = "; username: alice; passkey: " + uid + "; ip: 10.0.0.7";
+      assertEquals(
+          List.of(
+              "Authentication event: PasskeyRegistered" + details,
+              "Authentication event: PasskeyRenamed" + details,
+              "Authentication event: PasskeyDeleted" + details),
+          lines);
+    }
+
+    @Test
+    void logsEachPasskeyResetByAdmin() throws Exception {
+      Passkey laptop = register(bob, "Laptop");
+      Passkey phone = register(bob, "Phone");
+      Passkey key = register(bob, "Security key");
+      lines.clear();
+
+      service.resetPasskey(details(alice), UID.of(bob.getUid()), key.id());
+      service.resetPasskeys(details(alice), UID.of(bob.getUid()));
+
+      assertEquals(
+          Stream.of(key, laptop, phone)
+              .map(
+                  passkey ->
+                      "Authentication event: PasskeyReset; username: bob; passkey: "
+                          + passkey.id()
+                          + "; admin: alice")
+              .toList(),
+          lines);
+    }
+
+    @Test
+    void logsCounterAnomalyAndFailures() throws Exception {
+      String options = service.startRegistration(signedIn(alice));
+      String forged = browser.setOrigin("https://evil.example.net").create(options);
+      assertThrows(
+          ConflictException.class,
+          () -> service.finishRegistration(signedIn(alice), forged, "Laptop"));
+      assertEquals(1, lines.size());
+      assertTrue(
+          lines
+              .get(0)
+              .startsWith(
+                  "Authentication event: PasskeyRegistrationFailed; username: alice; exception: "),
+          lines.get(0));
+
+      browser.setOrigin(ORIGIN).setSignatureCount(9);
+      Passkey passkey = register(alice, "Security key");
+      lines.clear();
+      String assertion =
+          browser.setSignatureCount(3).get(service.startReauthentication(signedIn(alice)));
+      assertThrows(
+          ForbiddenException.class,
+          () -> service.finishReauthentication(signedIn(alice), assertion));
+
+      assertEquals(
+          List.of(
+              "Authentication event: PasskeyCounterAnomaly; username: alice; passkey: "
+                  + passkey.id()
+                  + "; counter: 3; last counter: 9",
+              "Authentication event: PasskeyReauthenticationFailed; username: alice;"
+                  + " exception: signature counter did not increase"),
+          lines);
+    }
+
+    @Test
+    @DisplayName("Client data in an exception message or header can not start a new log line")
+    void removesLineBreaks() {
+      signInFrom("10.0.0.7\r\nforged");
+
+      PasskeyAuditLog.log(
+          PasskeyAuditLog.Event.PASSKEY_REGISTRATION_FAILED, alice, "exception: bad\nforged");
+
+      assertEquals(
+          List.of(
+              "Authentication event: PasskeyRegistrationFailed; username: alice;"
+                  + " exception: badforged; ip: 10.0.0.7forged"),
+          lines);
+    }
+
+    private void signInFrom(String ip) {
+      UsernamePasswordAuthenticationToken authentication =
+          UsernamePasswordAuthenticationToken.authenticated("alice", null, List.of());
+      authentication.setDetails(
+          new ForwardedIpAwareWebAuthenticationDetails("127.0.0.1", null, ip));
+      SecurityContextHolder.getContext().setAuthentication(authentication);
+    }
   }
 
   private PasskeyService createService() {

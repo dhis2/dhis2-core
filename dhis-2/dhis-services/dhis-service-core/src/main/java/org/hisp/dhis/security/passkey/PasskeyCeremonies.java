@@ -41,7 +41,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.function.Function;
 import javax.annotation.Nonnull;
-import lombok.extern.slf4j.Slf4j;
 import org.hisp.dhis.security.passkey.PasskeyChallenge.Ceremony;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.user.User;
@@ -79,7 +78,6 @@ import tools.jackson.core.JacksonException;
  *
  * @author Morten Svanæs <msvanaes@dhis2.org>
  */
-@Slf4j
 @Component
 class PasskeyCeremonies {
 
@@ -215,7 +213,7 @@ class PasskeyCeremonies {
     if (credential == null || credential.getUserId() != user.getId()) {
       throw new PasskeyCeremonyException("credential does not belong to the user");
     }
-    verify(assertion, challenge, credential);
+    verify(user, assertion, challenge, credential);
   }
 
   /**
@@ -225,6 +223,7 @@ class PasskeyCeremonies {
    * update the backup state (spring-security-webauthn 7.1.1), so both are handled here.
    */
   private void verify(
+      User user,
       PublicKeyCredential<AuthenticatorAssertionResponse> assertion,
       Bytes challenge,
       WebAuthnCredential credential)
@@ -253,7 +252,7 @@ class PasskeyCeremonies {
                   .build(),
               assertion));
     } catch (MaliciousCounterValueException ex) {
-      throw suspectedClone(credential, lastCount, ex.getPresentedCounter());
+      throw suspectedClone(user, credential, lastCount, ex.getPresentedCounter());
     } catch (WebAuthnException | IllegalArgumentException ex) {
       throw new PasskeyCeremonyException(ex);
     }
@@ -264,7 +263,7 @@ class PasskeyCeremonies {
     if ((count > 0 || lastCount > 0) && count <= lastCount) {
       credential.setSignatureCount(lastCount);
       credential.setLastUsed(lastUsed);
-      throw suspectedClone(credential, lastCount, count);
+      throw suspectedClone(user, credential, lastCount, count);
     }
     credential.setBackupState((flags & BACKUP_STATE_FLAG) != 0);
     credentialStore.update(credential);
@@ -272,14 +271,14 @@ class PasskeyCeremonies {
 
   /** To call only after the signature was verified, or anybody could mark passkeys as copied. */
   private PasskeyCeremonyException suspectedClone(
-      WebAuthnCredential credential, long lastCount, long count) {
+      User user, WebAuthnCredential credential, long lastCount, long count) {
     credential.setSuspectedClone(true);
     credentialStore.update(credential);
-    log.warn(
-        "Signature counter of passkey {} went from {} to {}, the passkey may have been copied",
-        credential.getUid(),
-        lastCount,
-        count);
+    PasskeyAuditLog.log(
+        PasskeyAuditLog.Event.PASSKEY_COUNTER_ANOMALY,
+        user,
+        "passkey: %s; counter: %d; last counter: %d"
+            .formatted(credential.getUid(), count, lastCount));
     return new PasskeyCeremonyException("signature counter did not increase");
   }
 

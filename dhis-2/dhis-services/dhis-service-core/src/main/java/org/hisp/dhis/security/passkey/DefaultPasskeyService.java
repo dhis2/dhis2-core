@@ -35,7 +35,6 @@ import static org.springframework.security.core.authority.FactorGrantedAuthority
 import java.util.List;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.feedback.BadRequestException;
@@ -43,6 +42,7 @@ import org.hisp.dhis.feedback.ConflictException;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.feedback.NotFoundException;
+import org.hisp.dhis.security.passkey.PasskeyAuditLog.Event;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.user.UserService;
@@ -53,7 +53,6 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * @author Morten Svanæs <msvanaes@dhis2.org>
  */
-@Slf4j
 @RequiredArgsConstructor
 @Service("org.hisp.dhis.security.passkey.PasskeyService")
 public class DefaultPasskeyService implements PasskeyService {
@@ -89,10 +88,11 @@ public class DefaultPasskeyService implements PasskeyService {
     checkCanAddPasskey(user);
     try {
       Passkey passkey = toPasskey(ceremonies.finishRegistration(user, credential, validLabel));
+      PasskeyAuditLog.log(Event.PASSKEY_REGISTERED, user, "passkey: " + passkey.id());
       notifier.notifyUser(user, PasskeyNotifier.Change.ADDED);
       return passkey;
     } catch (PasskeyCeremonyException ex) {
-      log.info("Passkey registration of user '{}' failed: {}", user.getUsername(), ex.getMessage());
+      PasskeyAuditLog.log(Event.PASSKEY_REGISTRATION_FAILED, user, "exception: " + ex.getMessage());
       throw new ConflictException(ErrorCode.E3055);
     }
   }
@@ -117,6 +117,7 @@ public class DefaultPasskeyService implements PasskeyService {
       checkLabelIsUnused(user, validLabel);
       credential.setLabel(validLabel);
       credentialStore.update(credential);
+      PasskeyAuditLog.log(Event.PASSKEY_RENAMED, user, "passkey: " + passkey);
     }
   }
 
@@ -134,6 +135,7 @@ public class DefaultPasskeyService implements PasskeyService {
       throw new ConflictException(ErrorCode.E3059);
     }
     credentialStore.delete(credential);
+    PasskeyAuditLog.log(Event.PASSKEY_DELETED, user, "passkey: " + passkey);
     notifier.notifyUser(user, PasskeyNotifier.Change.REMOVED);
   }
 
@@ -156,8 +158,8 @@ public class DefaultPasskeyService implements PasskeyService {
     try {
       ceremonies.finishReauthentication(user, credential);
     } catch (PasskeyCeremonyException ex) {
-      log.info(
-          "Passkey re-authentication of user '{}' failed: {}", user.getUsername(), ex.getMessage());
+      PasskeyAuditLog.log(
+          Event.PASSKEY_REAUTHENTICATION_FAILED, user, "exception: " + ex.getMessage());
       throw new ForbiddenException(ErrorCode.E3060);
     }
     return PasskeyStepUpPolicy.withRecentFactor(current, WEBAUTHN_AUTHORITY);
@@ -195,8 +197,10 @@ public class DefaultPasskeyService implements PasskeyService {
   public void resetPasskeys(@Nonnull UserDetails admin, @Nonnull UID user)
       throws NotFoundException, ForbiddenException {
     User owner = requireOtherModifiableUser(admin, user);
-    if (credentialStore.deleteByUser(owner.getId()) > 0) {
-      afterReset(owner);
+    List<WebAuthnCredential> credentials = credentialStore.getByUser(owner.getId());
+    if (!credentials.isEmpty()) {
+      credentialStore.deleteByUser(owner.getId());
+      afterReset(admin, owner, credentials);
     }
   }
 
@@ -205,12 +209,19 @@ public class DefaultPasskeyService implements PasskeyService {
   public void resetPasskey(@Nonnull UserDetails admin, @Nonnull UID user, @Nonnull UID passkey)
       throws NotFoundException, ForbiddenException {
     User owner = requireOtherModifiableUser(admin, user);
-    credentialStore.delete(getCredential(owner, passkey));
-    afterReset(owner);
+    WebAuthnCredential credential = getCredential(owner, passkey);
+    credentialStore.delete(credential);
+    afterReset(admin, owner, List.of(credential));
   }
 
   /** Somebody else may have signed in with the passkey. */
-  private void afterReset(User owner) {
+  private void afterReset(UserDetails admin, User owner, List<WebAuthnCredential> deleted) {
+    for (WebAuthnCredential credential : deleted) {
+      PasskeyAuditLog.log(
+          Event.PASSKEY_RESET,
+          owner,
+          "passkey: %s; admin: %s".formatted(credential.getUid(), admin.getUsername()));
+    }
     userService.invalidateUserSessions(owner.getUsername());
     notifier.notifyUser(owner, PasskeyNotifier.Change.RESET);
   }

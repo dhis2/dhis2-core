@@ -237,6 +237,40 @@ class UserPasskeyControllerTest extends H2ControllerIntegrationTestBase {
     assertTrue(new DhisOidcUser(details, Map.of("sub", "alice"), "sub", null).hasPasskeys());
   }
 
+  @Test
+  void testReplicaHasNoPasskeys() {
+    addPasskey(alice, "Laptop", "dhis.example.org");
+
+    assertStatus(
+        HttpStatus.CREATED,
+        POST(
+            "/users/" + alice.getUid() + "/replica",
+            "{'username':'replica','password':'Saf€sEcre1'}"));
+
+    User replica = userService.getUserByUsername("replica");
+    assertEquals(0, GET(passkeysOf(replica)).content().size());
+    assertFalse(userService.createUserDetails(replica).hasPasskeys());
+    assertEquals(1, GET(passkeysOf(alice)).content().size());
+  }
+
+  @Test
+  @DisplayName("Passkeys are not metadata, so they are not exported or synchronized")
+  void testNotExported() {
+    String uid = addPasskey(alice, "Laptop of Alice", "dhis.example.org");
+
+    String metadata = GET("/metadata").content().toString();
+    String user = GET("/users/" + alice.getUid() + "?fields=:all").content().toString();
+    String schemas = GET("/schemas?fields=klass").content().toString();
+
+    assertTrue(metadata.contains(alice.getUid()));
+    for (String response : List.of(metadata, user)) {
+      assertFalse(response.contains(uid));
+      assertFalse(response.contains("Laptop of Alice"));
+    }
+    assertTrue(schemas.contains(User.class.getName()));
+    assertFalse(schemas.contains(WebAuthnCredential.class.getName()));
+  }
+
   private static int difference(String property, JsonObject before, JsonObject after) {
     return after.getNumber(property).intValue() - before.getNumber(property).intValue();
   }
