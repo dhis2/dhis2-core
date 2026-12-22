@@ -190,6 +190,11 @@ class DefaultProgramIndicatorServiceTest {
     }
 
     @Override
+    public Optional<String> getAndInvalidate(String key) {
+      return Optional.empty();
+    }
+
+    @Override
     public void invalidate(String key) {}
 
     @Override

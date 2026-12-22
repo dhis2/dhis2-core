@@ -91,6 +91,11 @@ public class TestCache<V> implements Cache<V> {
   }
 
   @Override
+  public Optional<V> getAndInvalidate(String key) {
+    return Optional.ofNullable(mapCache.remove(key));
+  }
+
+  @Override
   public void invalidate(String key) {
     mapCache.remove(key);
   }

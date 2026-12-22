@@ -121,6 +121,16 @@ public interface Cache<V> {
   boolean putIfAbsent(String key, V value);
 
   /**
+   * Removes the value associated with the {@code key} and returns it, as one atomic step. When
+   * several threads or server nodes call this for the same key, only one of them gets the value.
+   * Use it for values that must not be used twice.
+   *
+   * @param key the key whose value is to be taken out of the cache
+   * @return the value or {@code Optional.empty()} if there is none (never the default value)
+   */
+  Optional<V> getAndInvalidate(String key);
+
+  /**
    * Discards any cached value for the {@code key}. The behavior of this operation is undefined for
    * an entry that is being loaded and is otherwise not present.
    *
