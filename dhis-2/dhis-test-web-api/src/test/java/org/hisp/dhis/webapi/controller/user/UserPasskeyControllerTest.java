@@ -37,17 +37,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonList;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.message.MessageSender;
 import org.hisp.dhis.outboundmessage.OutboundMessage;
+import org.hisp.dhis.security.oidc.DhisOidcUser;
 import org.hisp.dhis.security.passkey.WebAuthnCredential;
 import org.hisp.dhis.security.passkey.WebAuthnCredentialStore;
 import org.hisp.dhis.test.passkey.PasskeyEmulator;
 import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
 import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserDetails;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -164,7 +167,7 @@ class UserPasskeyControllerTest extends H2ControllerIntegrationTestBase {
   @Test
   @DisplayName("Users get an email when they add and remove a passkey, without its label")
   void testEmailOnOwnChanges() {
-    var principal = userService.createUserDetails(alice);
+    UserDetails principal = userService.createUserDetails(alice);
     injectSecurityContext(principal);
     SecurityContextHolder.getContext()
         .setAuthentication(
@@ -217,6 +220,21 @@ class UserPasskeyControllerTest extends H2ControllerIntegrationTestBase {
             "privileged.withAllAuthorityMissing2FA",
             before,
             GET("/users/twoFactor/summary").content()));
+  }
+
+  @Test
+  @DisplayName("The principal knows if the user has a passkey for this server")
+  void testUserDetails() {
+    assertFalse(userService.createUserDetails(alice).hasPasskeys());
+
+    addPasskey(alice, "Before the domain moved", "old.example.org");
+    addPasskey(getAdminUser(), "Laptop", "dhis.example.org");
+    assertFalse(userService.createUserDetails(alice).hasPasskeys());
+
+    addPasskey(alice, "Laptop", "dhis.example.org");
+    UserDetails details = userService.createUserDetails(alice);
+    assertTrue(details.hasPasskeys());
+    assertTrue(new DhisOidcUser(details, Map.of("sub", "alice"), "sub", null).hasPasskeys());
   }
 
   private static int difference(String property, JsonObject before, JsonObject after) {
