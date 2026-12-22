@@ -310,7 +310,6 @@ class DefaultAnalyticsSecurityManagerTest extends TestBase {
    */
   @Test
   void shouldIgnoreUserCategoryConstraintOutsideEnrollmentCategoryComboInEnrollmentQuery() {
-    CategoryOption categoryOption = createCategoryOption('R');
     Category restrictedCategory = createCategory('R', createCategoryOption('R'));
     restrictedCategory.setDataDimensionType(DataDimensionType.ATTRIBUTE);
 
