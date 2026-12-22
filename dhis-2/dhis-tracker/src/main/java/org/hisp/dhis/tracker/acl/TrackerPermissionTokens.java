@@ -91,12 +91,16 @@ public final class TrackerPermissionTokens {
   /** Returns true if the permission list contains at least one of the user's tokens. */
   public static boolean hasPermission(
       @CheckForNull String[] permission, @Nonnull UserDetails user) {
-    if (permission == null || permission.length == 0) {
+    if (permission == null) {
       return false;
     }
-    List<String> tokens = getTokens(user);
+    String userToken = USER_PREFIX + user.getUid();
+    Set<String> userGroupIds = user.getUserGroupIds();
     for (String token : permission) {
-      if (tokens.contains(token)) {
+      if (PUBLIC.equals(token)
+          || userToken.equals(token)
+          || (token.startsWith(USER_GROUP_PREFIX)
+              && userGroupIds.contains(token.substring(USER_GROUP_PREFIX.length())))) {
         return true;
       }
     }

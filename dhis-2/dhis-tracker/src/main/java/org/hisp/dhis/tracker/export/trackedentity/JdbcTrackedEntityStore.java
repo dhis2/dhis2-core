@@ -117,7 +117,10 @@ class JdbcTrackedEntityStore {
       join trackedentitytype tet on te_data.trackedentitytypeid = tet.trackedentitytypeid \
       join organisationunit te_ou on te_data.organisationunitid = te_ou.organisationunitid""";
 
-  /** The wide columns themselves, selected from the tables {@link #HYDRATION_JOINS} brings in. */
+  /**
+   * The wide columns themselves, selected from the tables {@link #HYDRATION_JOINS} brings in. The
+   * {@code readpermission} column is only added when granular access control is enabled.
+   */
   // language=SQL
   private static final String HYDRATION_COLUMNS =
       """
@@ -125,7 +128,6 @@ class JdbcTrackedEntityStore {
       te_data.createdbyuserinfo, te_data.lastupdated, te_data.lastupdatedatclient, \
       te_data.lastupdatedbyuserinfo, te_data.inactive, te_data.deleted, \
       te_data.potentialduplicate, ST_AsBinary(te_data.geometry) as geometry, \
-      te_data.readpermission, \
       tet.trackedentitytypeid as tet_id, tet.uid as tet_uid, tet.code as tet_code, \
       tet.name as tet_name, tet.attributevalues as tet_attributevalues, \
       tet.allowauditlog as tet_allowauditlog, tet.enablechangelog as tet_enablechangelog, \
@@ -173,9 +175,10 @@ class JdbcTrackedEntityStore {
 
     validateMaxTeLimit(params);
 
+    boolean granularAccessEnabled = isGranularAccessEnabled();
     final MapSqlParameterSource sqlParameters = new MapSqlParameterSource();
-    String sql = getQuery(params, null, sqlParameters);
-    return query(sql, sqlParameters);
+    String sql = getQuery(params, null, sqlParameters, granularAccessEnabled);
+    return query(sql, sqlParameters, granularAccessEnabled);
   }
 
   public Page<TrackedEntity> getTrackedEntities(
@@ -189,9 +192,13 @@ class JdbcTrackedEntityStore {
 
     validateMaxTeLimit(params);
 
+    boolean granularAccessEnabled = isGranularAccessEnabled();
     MapSqlParameterSource sqlParameters = new MapSqlParameterSource();
-    String sql = getQuery(params, pageParams, sqlParameters);
-    return new Page<>(query(sql, sqlParameters), pageParams, () -> getTrackedEntityCount(params));
+    String sql = getQuery(params, pageParams, sqlParameters, granularAccessEnabled);
+    return new Page<>(
+        query(sql, sqlParameters, granularAccessEnabled),
+        pageParams,
+        () -> getTrackedEntityCount(params));
   }
 
   /**
@@ -199,10 +206,9 @@ class JdbcTrackedEntityStore {
    * remaining fetches (attributes, enrollments, program owners) can key off it without a second
    * query for the ids.
    */
-  private List<TrackedEntity> query(String sql, MapSqlParameterSource sqlParameters) {
+  private List<TrackedEntity> query(
+      String sql, MapSqlParameterSource sqlParameters, boolean granularAccessEnabled) {
     List<TrackedEntity> trackedEntities = new ArrayList<>();
-    boolean granularAccessEnabled =
-        config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED);
     namedParameterJdbcTemplate.query(
         sql,
         sqlParameters,
@@ -210,6 +216,10 @@ class JdbcTrackedEntityStore {
           trackedEntities.add(mapTrackedEntity(rs, granularAccessEnabled));
         });
     return trackedEntities;
+  }
+
+  private boolean isGranularAccessEnabled() {
+    return config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED);
   }
 
   private static TrackedEntity mapTrackedEntity(ResultSet rs, boolean granularAccessEnabled)
@@ -251,7 +261,7 @@ class JdbcTrackedEntityStore {
       te.setReadPermission(
           readPermission == null ? new String[0] : (String[]) readPermission.getArray());
     } else {
-      // read permission has no effect when granular access is disabled, so it is not loaded
+      // read permission has no effect when granular access is disabled, so it is not selected
       te.setReadPermission(null);
     }
 
@@ -343,12 +353,18 @@ class JdbcTrackedEntityStore {
    * }</pre>
    */
   private String getQuery(
-      TrackedEntityQueryParams params, PageParams pageParams, MapSqlParameterSource sqlParameters) {
+      TrackedEntityQueryParams params,
+      PageParams pageParams,
+      MapSqlParameterSource sqlParameters,
+      boolean granularAccessEnabled) {
     // The subquery narrows to the page's rows; the wide columns are then joined on so they are
     // only read for those rows and stay out of the subquery's DISTINCT. Order-by columns remain
     // in the subquery's select list, so the outer ORDER BY can still see them.
     StringBuilder sql = new StringBuilder("select ");
     sql.append(HYDRATION_COLUMNS);
+    if (granularAccessEnabled) {
+      sql.append(", te_data.readpermission");
+    }
     sql.append(" from (");
     addSubqueryBody(sql, sqlParameters, params);
     sql.append(" ");
