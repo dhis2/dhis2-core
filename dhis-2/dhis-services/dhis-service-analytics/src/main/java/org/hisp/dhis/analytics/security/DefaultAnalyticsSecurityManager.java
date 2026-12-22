@@ -417,11 +417,6 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
       return; // nothing to do - no filters added to query
     }
 
-    if (categories.isEmpty()) // if no constraints
-    {
-      return; // nothing to do - no filters added to query
-    }
-
     for (DimensionalObject dimension : dimensionConstraints) {
       // -----------------------------------------------------------------
       // Check if dimension constraint already is specified with items

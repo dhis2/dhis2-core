@@ -91,6 +91,10 @@ public class CategorySecurityUtils {
   }
 
   private static Stream<Category> getConstrainedCategoriesStream(Program program) {
+    if (program == null) {
+      return getConstrainedCategoriesStream(List.of());
+    }
+
     return getConstrainedCategoriesStream(List.of(program));
   }
 
