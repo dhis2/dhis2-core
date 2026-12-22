@@ -288,13 +288,13 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
 
   @Override
   public String jsonExtract(String json, String property) {
-    return String.format("json_unquote(json_extract(%s, '$.%s'))", json, property);
+    return String.format("json_extract_string(%s, '$.%s')", json, property);
   }
 
   @Override
   public String jsonExtract(String json, String key, String property) {
     String path = "$." + String.join(".", key, property);
-    return String.format("json_unquote(json_extract(%s, '%s'))", json, path);
+    return String.format("json_extract_string(%s, '%s')", json, path);
   }
 
   @Override
