@@ -37,9 +37,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.springframework.security.core.authority.FactorGrantedAuthority.BEARER_AUTHORITY;
 import static org.springframework.security.core.authority.FactorGrantedAuthority.PASSWORD_AUTHORITY;
 import static org.springframework.security.core.authority.FactorGrantedAuthority.WEBAUTHN_AUTHORITY;
@@ -118,6 +122,7 @@ class DefaultPasskeyServiceTest {
   @Mock private UserService userService;
   @Mock private SystemSettingsProvider settingsProvider;
   @Mock private CacheProvider cacheProvider;
+  @Mock private PasskeyNotifier notifier;
 
   private final Properties properties = new Properties();
   private final Cache<Object> challenges = new TestCache<>();
@@ -826,6 +831,120 @@ class DefaultPasskeyServiceTest {
     }
   }
 
+  @Nested
+  class Admin {
+
+    @BeforeEach
+    void allowAdmin() {
+      lenient()
+          .when(userService.canCurrentUserCanModify(any(), any(), any()))
+          .then(i -> i.<UserDetails>getArgument(0).getUsername().equals("alice"));
+    }
+
+    @Test
+    void listsPasskeysOfOtherUser() throws Exception {
+      Passkey passkey = register(bob, "Laptop");
+
+      assertEquals(List.of(passkey), service.getPasskeys(details(alice), uid(bob)));
+      assertThrows(
+          NotFoundException.class, () -> service.getPasskeys(details(alice), UID.generate()));
+      assertThrows(ForbiddenException.class, () -> service.getPasskeys(details(bob), uid(alice)));
+    }
+
+    @Test
+    void resetsAllPasskeysAndEndsSessions() throws Exception {
+      register(bob, "Laptop");
+      register(bob, "Phone");
+      register(alice, "Laptop");
+
+      service.resetPasskeys(details(alice), uid(bob));
+
+      assertEquals(0, store.getByUser(2).size());
+      assertEquals(1, store.getByUser(1).size());
+      verify(userService).invalidateUserSessions("bob");
+      verify(notifier).notifyUser(bob, PasskeyNotifier.Change.RESET);
+    }
+
+    @Test
+    void resetsOnePasskeyAndEndsSessions() throws Exception {
+      Passkey laptop = register(bob, "Laptop");
+      Passkey phone = register(bob, "Phone");
+      Passkey own = register(alice, "Laptop");
+
+      service.resetPasskey(details(alice), uid(bob), laptop.id());
+
+      assertEquals(List.of(phone), service.getPasskeys(details(bob)));
+      verify(userService).invalidateUserSessions("bob");
+      verify(notifier).notifyUser(bob, PasskeyNotifier.Change.RESET);
+      assertThrows(
+          NotFoundException.class, () -> service.resetPasskey(details(alice), uid(bob), own.id()));
+    }
+
+    @Test
+    @DisplayName("The last passkey of a user who needs one can be reset, for lost devices")
+    void resetsLastPasskeyOfRestrictedUser() throws Exception {
+      register(bob, "Laptop");
+      requireTwoFactors(bob);
+
+      service.resetPasskeys(details(alice), uid(bob));
+
+      assertEquals(0, store.getCount());
+    }
+
+    @Test
+    void nothingHappensWithoutPasskeys() throws Exception {
+      service.resetPasskeys(details(alice), uid(bob));
+
+      verify(userService, never()).invalidateUserSessions(any());
+      verify(notifier, never()).notifyUser(any(), any());
+    }
+
+    @Test
+    void refusesOwnPasskeysAndUsersThatCanNotBeModified() throws Exception {
+      UID passkeyOfAlice = register(alice, "Laptop").id();
+
+      for (User admin : List.of(alice, bob)) {
+        assertThrows(
+            ForbiddenException.class, () -> service.resetPasskeys(details(admin), uid(alice)));
+        assertThrows(
+            ForbiddenException.class,
+            () -> service.resetPasskey(details(admin), uid(alice), passkeyOfAlice));
+      }
+      assertEquals(1, store.getCount());
+      verify(userService, never()).invalidateUserSessions(any());
+    }
+
+    @Test
+    void nothingIsFoundWhenDisabled() {
+      properties.setProperty(ConfigurationKey.PASSKEYS_ENABLED.getKey(), "off");
+      service = createService();
+
+      assertThrows(NotFoundException.class, () -> service.getPasskeys(details(alice), uid(bob)));
+      assertThrows(NotFoundException.class, () -> service.resetPasskeys(details(alice), uid(bob)));
+      assertThrows(
+          NotFoundException.class,
+          () -> service.resetPasskey(details(alice), uid(bob), UID.generate()));
+    }
+
+    private static UID uid(User user) {
+      return UID.of(user.getUid());
+    }
+  }
+
+  @Test
+  void userIsNotifiedOfAddedAndRemovedPasskeys() throws Exception {
+    Passkey passkey = register(alice, "Laptop");
+    verify(notifier).notifyUser(alice, PasskeyNotifier.Change.ADDED);
+
+    assertThrows(
+        ConflictException.class, () -> service.finishRegistration(signedIn(alice), "{}", "Phone"));
+    service.renamePasskey(signedIn(alice), passkey.id(), "Work");
+    verifyNoMoreInteractions(notifier);
+
+    service.deletePasskey(signedIn(alice), passkey.id());
+    verify(notifier).notifyUser(alice, PasskeyNotifier.Change.REMOVED);
+  }
+
   private PasskeyService createService() {
     PasskeyRelyingPartyConfig relyingParty =
         new PasskeyRelyingPartyConfig(new TestDhisConfigurationProvider(properties));
@@ -838,7 +957,12 @@ class DefaultPasskeyServiceTest {
             new DhisUserCredentialRepository(store, relyingParty),
             settingsProvider);
     return new DefaultPasskeyService(
-        relyingParty, new PasskeyStepUpPolicy(relyingParty), ceremonies, store, userService);
+        relyingParty,
+        new PasskeyStepUpPolicy(relyingParty),
+        ceremonies,
+        store,
+        userService,
+        notifier);
   }
 
   /** The first passkey is kept in the shared browser, later ones in browsers of their own. */

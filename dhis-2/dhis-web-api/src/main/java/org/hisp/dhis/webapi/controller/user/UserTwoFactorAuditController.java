@@ -56,6 +56,8 @@ import org.springframework.web.bind.annotation.RestController;
  * TwoFactorAuditQueryService}, which runs native SQL against the user tables — no User entities or
  * lazy role collections are hydrated here.
  *
+ * <p>A user with a passkey counts as having 2FA enabled, also when no TOTP or email 2FA is set up.
+ *
  * @author Morten Svanaes
  */
 @OpenApi.Document(
@@ -77,9 +79,7 @@ public class UserTwoFactorAuditController {
   public TwoFactorAuditSummary getSummary() {
     Map<TwoFactorType, Long> byType = auditService.countByType();
     long total = byType.values().stream().mapToLong(Long::longValue).sum();
-    long enabled =
-        byType.getOrDefault(TwoFactorType.TOTP_ENABLED, 0L)
-            + byType.getOrDefault(TwoFactorType.EMAIL_ENABLED, 0L);
+    long enabled = auditService.count(TwoFactorAuditStatus.ENABLED, null);
     long disabled = total - enabled;
     double coverage = total == 0 ? 0d : Math.round((double) enabled / total * 1000d) / 10d;
     PrivilegedCounts privileged = auditService.countPrivileged();
@@ -89,6 +89,7 @@ public class UserTwoFactorAuditController {
         disabled,
         coverage,
         byType,
+        auditService.countWithPasskeys(),
         new PrivilegedUserStats(
             privileged.withAllAuthority(), privileged.withAllAuthorityMissing2FA()));
   }
@@ -124,7 +125,8 @@ public class UserTwoFactorAuditController {
         row.lastLogin(),
         row.email(),
         row.disabled(),
-        row.invitation());
+        row.invitation(),
+        row.hasPasskeys());
   }
 
   public record TwoFactorAuditSummary(
@@ -133,6 +135,7 @@ public class UserTwoFactorAuditController {
       @JsonProperty long disabled,
       @JsonProperty double coveragePercent,
       @JsonProperty Map<TwoFactorType, Long> byType,
+      @JsonProperty long withPasskeys,
       @JsonProperty PrivilegedUserStats privileged) {}
 
   public record PrivilegedUserStats(
@@ -149,5 +152,6 @@ public class UserTwoFactorAuditController {
       @JsonProperty Date lastLogin,
       @JsonProperty String email,
       @JsonProperty boolean disabled,
-      @JsonProperty boolean invitation) {}
+      @JsonProperty boolean invitation,
+      @JsonProperty boolean hasPasskeys) {}
 }

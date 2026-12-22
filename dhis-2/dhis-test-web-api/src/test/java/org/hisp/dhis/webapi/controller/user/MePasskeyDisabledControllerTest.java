@@ -57,5 +57,9 @@ class MePasskeyDisabledControllerTest extends H2ControllerIntegrationTestBase {
     assertStatus(HttpStatus.NOT_FOUND, POST("/me/reauthenticate/password", "{'password':'a'}"));
     assertStatus(HttpStatus.NOT_FOUND, POST("/me/reauthenticate/passkey/options"));
     assertStatus(HttpStatus.NOT_FOUND, POST("/me/reauthenticate/passkey", "{}"));
+    String user = createUserWithAuth("alice").getUid();
+    assertStatus(HttpStatus.NOT_FOUND, GET("/users/" + user + "/passkeys"));
+    assertStatus(HttpStatus.NOT_FOUND, DELETE("/users/" + user + "/passkeys"));
+    assertStatus(HttpStatus.NOT_FOUND, DELETE("/users/" + user + "/passkeys/" + uid));
   }
 }

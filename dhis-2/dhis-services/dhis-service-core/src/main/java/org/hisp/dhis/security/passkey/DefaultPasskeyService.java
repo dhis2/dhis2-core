@@ -63,6 +63,7 @@ public class DefaultPasskeyService implements PasskeyService {
   private final PasskeyCeremonies ceremonies;
   private final WebAuthnCredentialStore credentialStore;
   private final UserService userService;
+  private final PasskeyNotifier notifier;
 
   @Nonnull
   @Override
@@ -87,7 +88,9 @@ public class DefaultPasskeyService implements PasskeyService {
     checkLabelIsUnused(user, validLabel);
     checkCanAddPasskey(user);
     try {
-      return toPasskey(ceremonies.finishRegistration(user, credential, validLabel));
+      Passkey passkey = toPasskey(ceremonies.finishRegistration(user, credential, validLabel));
+      notifier.notifyUser(user, PasskeyNotifier.Change.ADDED);
+      return passkey;
     } catch (PasskeyCeremonyException ex) {
       log.info("Passkey registration of user '{}' failed: {}", user.getUsername(), ex.getMessage());
       throw new ConflictException(ErrorCode.E3055);
@@ -131,6 +134,7 @@ public class DefaultPasskeyService implements PasskeyService {
       throw new ConflictException(ErrorCode.E3059);
     }
     credentialStore.delete(credential);
+    notifier.notifyUser(user, PasskeyNotifier.Change.REMOVED);
   }
 
   @Nonnull
@@ -175,6 +179,64 @@ public class DefaultPasskeyService implements PasskeyService {
       throws NotFoundException, ForbiddenException, ConflictException {
     checkPasswordReauthentication(current);
     return PasskeyStepUpPolicy.withRecentFactor(current, PASSWORD_AUTHORITY);
+  }
+
+  @Nonnull
+  @Override
+  @Transactional(readOnly = true)
+  public List<Passkey> getPasskeys(@Nonnull UserDetails admin, @Nonnull UID user)
+      throws NotFoundException, ForbiddenException {
+    User owner = requireModifiableUser(admin, user);
+    return credentialStore.getByUser(owner.getId()).stream().map(this::toPasskey).toList();
+  }
+
+  @Override
+  @Transactional
+  public void resetPasskeys(@Nonnull UserDetails admin, @Nonnull UID user)
+      throws NotFoundException, ForbiddenException {
+    User owner = requireOtherModifiableUser(admin, user);
+    if (credentialStore.deleteByUser(owner.getId()) > 0) {
+      afterReset(owner);
+    }
+  }
+
+  @Override
+  @Transactional
+  public void resetPasskey(@Nonnull UserDetails admin, @Nonnull UID user, @Nonnull UID passkey)
+      throws NotFoundException, ForbiddenException {
+    User owner = requireOtherModifiableUser(admin, user);
+    credentialStore.delete(getCredential(owner, passkey));
+    afterReset(owner);
+  }
+
+  /** Somebody else may have signed in with the passkey. */
+  private void afterReset(User owner) {
+    userService.invalidateUserSessions(owner.getUsername());
+    notifier.notifyUser(owner, PasskeyNotifier.Change.RESET);
+  }
+
+  /** Same rule as for resetting the two-factor authentication of a user. */
+  private User requireModifiableUser(UserDetails admin, UID uid)
+      throws NotFoundException, ForbiddenException {
+    requireEnabled();
+    User user = userService.getUser(uid.getValue());
+    if (user == null) {
+      throw new NotFoundException(User.class, uid);
+    }
+    if (!userService.canCurrentUserCanModify(admin, user, error -> {})) {
+      throw new ForbiddenException(User.class, uid);
+    }
+    return user;
+  }
+
+  /** Admins must use the endpoints for their own passkeys, where a recent sign-in is needed. */
+  private User requireOtherModifiableUser(UserDetails admin, UID uid)
+      throws NotFoundException, ForbiddenException {
+    User user = requireModifiableUser(admin, uid);
+    if (user.getUid().equals(admin.getUid())) {
+      throw new ForbiddenException("Users can not reset their own passkeys");
+    }
+    return user;
   }
 
   private void requireEnabled() throws NotFoundException {

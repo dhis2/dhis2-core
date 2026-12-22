@@ -124,4 +124,26 @@ public interface PasskeyService {
   @Nonnull
   Authentication finishPasswordReauthentication(@Nonnull Authentication current)
       throws NotFoundException, ForbiddenException, ConflictException;
+
+  /**
+   * The passkeys of another user, oldest first.
+   *
+   * @param admin must be allowed to modify the user
+   */
+  @Nonnull
+  List<Passkey> getPasskeys(@Nonnull UserDetails admin, @Nonnull UID user)
+      throws NotFoundException, ForbiddenException;
+
+  /**
+   * Deletes all passkeys of another user, for example because a device was lost. Ends the sessions
+   * of the user.
+   *
+   * @param admin must be allowed to modify the user
+   */
+  void resetPasskeys(@Nonnull UserDetails admin, @Nonnull UID user)
+      throws NotFoundException, ForbiddenException;
+
+  /** Same as {@link #resetPasskeys(UserDetails, UID)} but only deletes one passkey. */
+  void resetPasskey(@Nonnull UserDetails admin, @Nonnull UID user, @Nonnull UID passkey)
+      throws NotFoundException, ForbiddenException;
 }
