@@ -1365,6 +1365,23 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
   }
 
   @Test
+  void testBuildLeftJoins_SkipsUnreferencedValueCtes() {
+    CteContext localCteContext = new CteContext(EndpointItem.ENROLLMENT);
+    localCteContext.addVariableCte("referenced", "SELECT ...", "enrollment");
+    localCteContext.addVariableCte("unrelatedIndicator", "SELECT ...", "enrollment");
+
+    String referencedAlias = localCteContext.getDefinitionByKey("referenced").getAlias();
+    String unrelatedAlias = localCteContext.getDefinitionByKey("unrelatedIndicator").getAlias();
+    String result = builder.buildLeftJoinsForValueCtes(localCteContext, Set.of(referencedAlias));
+
+    assertTrue(result.contains("left join " + referencedAlias + " "));
+    assertFalse(
+        result.contains("left join " + unrelatedAlias + " "),
+        "Should not join a value CTE that is not referenced by the indicator");
+    assertEquals(1, countOccurrences(result, "left join"));
+  }
+
+  @Test
   void addCte_shouldProcessPlaceholdersAndGenerateCorrectSqlWithJoins() {
     String expression =
         "100 + V{event_date} + #{PgmStgUid1.DataElmUid1} + d2:countIfValue(#{PgmStgUid1.DataElmUid2}, 5)";
