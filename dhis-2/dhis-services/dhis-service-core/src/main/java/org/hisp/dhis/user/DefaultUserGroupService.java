@@ -214,7 +214,12 @@ public class DefaultUserGroupService implements UserGroupService {
   @Override
   @Transactional(readOnly = true)
   public String getDisplayName(String uid) {
-    return userGroupNameCache.get(uid, n -> userGroupStore.getByUidNoAcl(uid).getDisplayName());
+    return userGroupNameCache.get(
+        uid,
+        n -> {
+          UserGroup userGroup = userGroupStore.getByUidNoAcl(uid);
+          return userGroup == null ? null : userGroup.getDisplayName();
+        });
   }
 
   @Override
