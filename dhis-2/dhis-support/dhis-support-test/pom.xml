@@ -189,5 +189,13 @@
       <groupId>net.ttddyy</groupId>
       <artifactId>datasource-proxy</artifactId>
     </dependency>
+    <dependency>
+      <groupId>com.webauthn4j</groupId>
+      <artifactId>webauthn4j-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.webauthn4j</groupId>
+      <artifactId>webauthn4j-test</artifactId>
+    </dependency>
   </dependencies>
 </project>

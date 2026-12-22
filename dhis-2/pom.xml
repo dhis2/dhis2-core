@@ -107,6 +107,8 @@
     <!-- Security -->
     <spring-security.version>7.1.1</spring-security.version>
     <spring-authorization-server.version>7.1.1</spring-authorization-server.version>
+    <!-- Keep equal to the version that spring-security-webauthn depends on -->
+    <webauthn4j.version>0.31.9.RELEASE</webauthn4j.version>
     <bcprov-jdk15on.version>1.70</bcprov-jdk15on.version>
     <jasypt.version>1.9.3</jasypt.version>
     <nimbus.jose.jwt.version>10.10</nimbus.jose.jwt.version>
@@ -615,6 +617,11 @@
         <groupId>org.springframework.security</groupId>
         <artifactId>spring-security-webauthn</artifactId>
         <version>${spring-security.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.webauthn4j</groupId>
+        <artifactId>webauthn4j-core</artifactId>
+        <version>${webauthn4j.version}</version>
       </dependency>
       <dependency>
         <groupId>com.google.api-client</groupId>
@@ -1650,6 +1657,11 @@
         <scope>test</scope>
       </dependency>
       <dependency>
+        <groupId>com.webauthn4j</groupId>
+        <artifactId>webauthn4j-test</artifactId>
+        <version>${webauthn4j.version}</version>
+      </dependency>
+      <dependency>
         <groupId>org.awaitility</groupId>
         <artifactId>awaitility</artifactId>
         <version>${awaitility.version}</version>
@@ -2166,9 +2178,8 @@ jasperreports.version=${jasperreports.version}
               <ignoredUsedUndeclaredDependency>software.amazon.awssdk:regions</ignoredUsedUndeclaredDependency>
               <ignoredUsedUndeclaredDependency>software.amazon.awssdk:http-client-spi</ignoredUsedUndeclaredDependency>
               <ignoredUsedUndeclaredDependency>software.amazon.awssdk:utils</ignoredUsedUndeclaredDependency>
-              <!-- Brought in by spring-security-webauthn, which decides the versions. Jackson 3 is only
-                   used to read and write the WebAuthn JSON types. -->
-              <ignoredUsedUndeclaredDependency>com.webauthn4j:webauthn4j-core</ignoredUsedUndeclaredDependency>
+              <!-- Jackson 3 is brought in by spring-security-webauthn, which decides the version. It is
+                   only used to read and write the WebAuthn JSON types. -->
               <ignoredUsedUndeclaredDependency>tools.jackson.core:jackson-databind</ignoredUsedUndeclaredDependency>
               <ignoredUsedUndeclaredDependency>tools.jackson.core:jackson-core</ignoredUsedUndeclaredDependency>
             </ignoredUsedUndeclaredDependencies>
