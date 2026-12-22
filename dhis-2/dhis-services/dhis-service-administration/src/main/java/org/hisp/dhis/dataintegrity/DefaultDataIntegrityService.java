@@ -60,6 +60,7 @@ import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BinaryOperator;
@@ -390,6 +391,31 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
         .orElse(List.of());
   }
 
+  /**
+   * Reports objects of any shareable type that are shared with a user or user group that no longer
+   * exists. Such an object cannot be saved with its sharing until the reference is removed.
+   */
+  List<DataIntegrityIssue> getSharingWithDeletedUsersOrGroups() {
+    Map<String, Schema> schemasByTable = new TreeMap<>();
+    schemaService.getSchemas().stream()
+        .filter(schema -> schema.isShareable() && schema.isPersisted())
+        .forEach(
+            schema ->
+                // several types can share a table, prefer the one used for metadata
+                schemasByTable.merge(
+                    schema.getTableName(), schema, (a, b) -> b.isMetadata() ? b : a));
+    return schemasByTable.entrySet().stream()
+        .flatMap(
+            e ->
+                dataIntegrityStore
+                    .getSharingWithDeletedUsersOrGroups(
+                        e.getValue().getSingular(),
+                        e.getKey(),
+                        e.getValue().hasPersistedProperty("name") ? "name" : "uid")
+                    .stream())
+        .toList();
+  }
+
   private void registerNonDatabaseIntegrityCheck(
       DataIntegrityCheckType type,
       Class<? extends IdentifiableObject> issueIdType,
@@ -517,6 +543,12 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
         DataIntegrityCheckType.PROGRAM_RULE_ACTIONS_WITHOUT_STAGE_ID,
         ProgramRule.class,
         this::getProgramRuleActionsWithNoProgramStageId);
+    registerNonDatabaseIntegrityCheck(
+        DataIntegrityCheckType.SHARING_WITH_DELETED_USERS_OR_GROUPS,
+        null,
+        true,
+        DataIntegritySeverity.SEVERE,
+        this::getSharingWithDeletedUsersOrGroups);
     registerNonDatabaseIntegrityCheck(
         DataIntegrityCheckType.SERVER_BASE_URL_NOT_CONFIGURED,
         null,

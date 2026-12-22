@@ -30,11 +30,14 @@
 package org.hisp.dhis.dataintegrity.hibernate;
 
 import static java.util.stream.Collectors.toUnmodifiableList;
+import static org.hisp.dhis.commons.util.TextUtils.replace;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.dataintegrity.DataIntegrityCheck;
 import org.hisp.dhis.dataintegrity.DataIntegrityDetails;
@@ -84,6 +87,44 @@ public class HibernateDataIntegrityStore implements DataIntegrityStore {
                     new DataIntegrityIssue(
                         getIndex(row, 0), getIndex(row, 1), getIndex(row, 2), getRefs(row, 3)))
             .collect(toUnmodifiableList()));
+  }
+
+  @Nonnull
+  @Override
+  @Transactional(readOnly = true)
+  public List<DataIntegrityIssue> getSharingWithDeletedUsersOrGroups(
+      @Nonnull String objectType, @Nonnull String tableName, @Nonnull String nameColumn) {
+    // jsonb_object_keys fails for JSON null, so only objects are passed to it
+    String sql =
+        replace(
+            """
+            select o.uid as id, o.${name} as name, string_agg(missing.ref, ', ' order by missing.kind, missing.ref) as refs
+            from ${table} o
+            cross join lateral (
+              select 1 as kind, concat('user ', u.uid) as ref
+              from jsonb_object_keys(
+                case jsonb_typeof(o.sharing->'users') when 'object' then o.sharing->'users' end) u(uid)
+              where not exists (select 1 from userinfo ui where ui.uid = u.uid)
+              union all
+              select 2 as kind, concat('user group ', g.uid) as ref
+              from jsonb_object_keys(
+                case jsonb_typeof(o.sharing->'userGroups') when 'object' then o.sharing->'userGroups' end) g(uid)
+              where not exists (select 1 from usergroup ug where ug.uid = g.uid)
+            ) missing
+            group by o.uid, o.${name}
+            order by o.${name}, o.uid""",
+            Map.of("table", tableName, "name", nameColumn));
+    @SuppressWarnings("unchecked")
+    List<Object[]> rows = entityManager.createNativeQuery(sql).getResultList();
+    return rows.stream()
+        .map(
+            row ->
+                new DataIntegrityIssue(
+                    getIndex(row, 0),
+                    getIndex(row, 1),
+                    "%s: %s".formatted(objectType, getIndex(row, 2)),
+                    null))
+        .toList();
   }
 
   private static String getIndex(Object[] row, int index) {
