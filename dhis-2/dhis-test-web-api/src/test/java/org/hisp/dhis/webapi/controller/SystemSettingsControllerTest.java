@@ -260,4 +260,15 @@ class SystemSettingsControllerTest extends H2ControllerIntegrationTestBase {
         POST("/systemSettings/analyticsFinancialYearStart?value=FINANCIAL_YEAR_AUGUST")
             .content(HttpStatus.OK));
   }
+
+  @Test
+  void testSetSystemSettingAnalyticsFinancialYearStartNov() {
+    assertWebMessage(
+        "OK",
+        200,
+        "OK",
+        "System setting 'analyticsFinancialYearStart' set to value 'FINANCIAL_YEAR_NOVEMBER'.",
+        POST("/systemSettings/analyticsFinancialYearStart?value=FINANCIAL_YEAR_NOVEMBER")
+            .content(HttpStatus.OK));
+  }
 }
