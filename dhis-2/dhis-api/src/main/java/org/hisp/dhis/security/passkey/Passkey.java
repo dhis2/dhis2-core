@@ -56,7 +56,7 @@ import org.hisp.dhis.common.UID;
  * @author Morten Svanæs <msvanaes@dhis2.org>
  */
 public record Passkey(
-    @JsonProperty @Nonnull @OpenApi.Property({UID.class, WebAuthnCredential.class}) UID id,
+    @JsonProperty @Nonnull @OpenApi.Property(String.class) UID id,
     @JsonProperty @Nonnull String label,
     @JsonProperty @Nonnull Date created,
     @JsonProperty @CheckForNull Date lastUsed,

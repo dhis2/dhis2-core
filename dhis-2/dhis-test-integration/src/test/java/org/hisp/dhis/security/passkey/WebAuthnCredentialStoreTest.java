@@ -200,6 +200,25 @@ class WebAuthnCredentialStoreTest extends PostgresIntegrationTestBase {
     assertEquals(0, rowCount("webauthn_user_entity", alice));
   }
 
+  @Test
+  @DisplayName("Deleting a user removes the passkeys, even without the foreign keys")
+  void userDeletionRemovesPasskeys() {
+    addUserEntity(alice, (byte) 1);
+    save(credential(alice, "Laptop"));
+    save(credential(bob, "Laptop"));
+    jdbcTemplate.execute(
+        "alter table webauthn_credential drop constraint fk_webauthn_credential_userinfoid");
+    jdbcTemplate.execute(
+        "alter table webauthn_user_entity drop constraint fk_webauthn_user_entity_userinfoid");
+
+    userService.deleteUser(alice);
+    entityManager.flush();
+
+    assertEquals(0, rowCount("webauthn_credential", alice));
+    assertEquals(0, rowCount("webauthn_user_entity", alice));
+    assertEquals(1, rowCount("webauthn_credential", bob));
+  }
+
   private int rowCount(String table, User user) {
     return jdbcTemplate.queryForObject(
         "select count(*) from " + table + " where userinfoid = ?", Integer.class, user.getId());

@@ -45,11 +45,9 @@ import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.security.basic.HttpBasicWebAuthenticationDetails;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.FactorGrantedAuthority;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.stereotype.Component;
 
 /**
@@ -74,16 +72,15 @@ class PasskeyStepUpPolicy {
   /**
    * Refuses API tokens, basic authentication, JWTs and impersonators.
    *
-   * <p>Basic authentication needs its own check: it goes through the same provider as the login
-   * page, so it has the password factor, and it is also kept in the HTTP session.
+   * <p>API tokens and JWTs have no sign-in factor. Basic authentication needs its own check: it
+   * goes through the same provider as the login page, so it has the password factor, and it is also
+   * kept in the HTTP session.
    */
   @Nonnull
   UserDetails requireInteractiveSession(@Nonnull Authentication current) throws ForbiddenException {
     boolean signedIn =
-        (current instanceof UsernamePasswordAuthenticationToken
-                || current instanceof OAuth2AuthenticationToken)
-            && !(current.getDetails() instanceof HttpBasicWebAuthenticationDetails)
-            && signInFactors(current, SIGN_IN_FACTORS).findAny().isPresent();
+        signInFactors(current, SIGN_IN_FACTORS).findAny().isPresent()
+            && !(current.getDetails() instanceof HttpBasicWebAuthenticationDetails);
     if (!signedIn || !(current.getPrincipal() instanceof UserDetails user)) {
       throw new ForbiddenException("Passkeys can only be managed after signing in on a login page");
     }
