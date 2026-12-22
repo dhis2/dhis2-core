@@ -609,6 +609,13 @@
         <artifactId>spring-security-oauth2-core</artifactId>
         <version>${spring-security.version}</version>
       </dependency>
+
+      <!-- Passkeys (WebAuthn) -->
+      <dependency>
+        <groupId>org.springframework.security</groupId>
+        <artifactId>spring-security-webauthn</artifactId>
+        <version>${spring-security.version}</version>
+      </dependency>
       <dependency>
         <groupId>com.google.api-client</groupId>
         <artifactId>google-api-client</artifactId>
@@ -2159,6 +2166,11 @@ jasperreports.version=${jasperreports.version}
               <ignoredUsedUndeclaredDependency>software.amazon.awssdk:regions</ignoredUsedUndeclaredDependency>
               <ignoredUsedUndeclaredDependency>software.amazon.awssdk:http-client-spi</ignoredUsedUndeclaredDependency>
               <ignoredUsedUndeclaredDependency>software.amazon.awssdk:utils</ignoredUsedUndeclaredDependency>
+              <!-- Brought in by spring-security-webauthn, which decides the versions. Jackson 3 is only
+                   used to read and write the WebAuthn JSON types. -->
+              <ignoredUsedUndeclaredDependency>com.webauthn4j:webauthn4j-core</ignoredUsedUndeclaredDependency>
+              <ignoredUsedUndeclaredDependency>tools.jackson.core:jackson-databind</ignoredUsedUndeclaredDependency>
+              <ignoredUsedUndeclaredDependency>tools.jackson.core:jackson-core</ignoredUsedUndeclaredDependency>
             </ignoredUsedUndeclaredDependencies>
             <ignoredNonTestScopedDependencies>
               <!-- Setting the scope to test makes the build fail -->
