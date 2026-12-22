@@ -2375,6 +2375,7 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     assertThat(generatedSql, startsWith("with "));
     assertThat(generatedSql, containsString("inner join " + pi.getUid()));
     assertThat(generatedSql, containsString("sum("));
+    assertThat(generatedSql, containsString("avg(coalesce("));
   }
 
   @Test
@@ -2663,6 +2664,9 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
             eq(pi.getExpression()), eq(NUMERIC), eq(pi), any(), any()))
         .thenReturn(rawExpressionSql);
     when(programIndicatorService.getAnalyticsSql(
+            eq(pi.getExpression()), eq(NUMERIC), eq(pi), any(), any(), anyString()))
+        .thenReturn(rawExpressionSql);
+    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq(pi.getExpression()), eq(NUMERIC), eq(pi), any(), any(), anyString()))
         .thenReturn(rawExpressionSql);
   }
