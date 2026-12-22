@@ -29,8 +29,17 @@
  */
 package org.hisp.dhis.tracker.export;
 
+import jakarta.persistence.EntityManager;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.cache.Cache;
 import org.hisp.dhis.cache.CacheProvider;
@@ -60,12 +69,16 @@ public class CategoryOptionComboService {
 
   private final IdentifiableObjectManager idObjectManager;
 
+  private final EntityManager entityManager;
+
   public CategoryOptionComboService(
       CategoryService categoryService,
       IdentifiableObjectManager idObjectManager,
-      CacheProvider cacheProvider) {
+      CacheProvider cacheProvider,
+      EntityManager entityManager) {
     this.categoryService = categoryService;
     this.idObjectManager = idObjectManager;
+    this.entityManager = entityManager;
     this.attrOptionComboIdCache = cacheProvider.createAttrOptionComboIdCache();
   }
 
@@ -181,5 +194,48 @@ public class CategoryOptionComboService {
     }
 
     return attrOptCombo;
+  }
+
+  /**
+   * Replaces the attribute option combo of each item, which the export stores set to a placeholder
+   * carrying only the id, by the option combo itself. The distinct option combos of the items are
+   * loaded with their options in one query, as the items are mapped after the transaction ends.
+   *
+   * <p>Access to the option combos is not decided here: the export stores only return items of
+   * attribute option combos the user may read data of.
+   */
+  public <T> void loadAttributeOptionCombos(
+      @Nonnull Collection<T> items,
+      @Nonnull Function<T, CategoryOptionCombo> getter,
+      @Nonnull BiConsumer<T, CategoryOptionCombo> setter) {
+    Set<Long> ids =
+        items.stream()
+            .map(getter)
+            .filter(Objects::nonNull)
+            .map(CategoryOptionCombo::getId)
+            .collect(Collectors.toSet());
+    if (ids.isEmpty()) return;
+    Map<Long, CategoryOptionCombo> loaded = new HashMap<>();
+    for (CategoryOptionCombo aoc : getAttributeOptionCombosWithOptions(ids)) {
+      loaded.put(aoc.getId(), aoc);
+    }
+    for (T item : items) {
+      CategoryOptionCombo placeholder = getter.apply(item);
+      if (placeholder == null) continue;
+      CategoryOptionCombo aoc = loaded.get(placeholder.getId());
+      if (aoc != null) setter.accept(item, aoc);
+    }
+  }
+
+  private List<CategoryOptionCombo> getAttributeOptionCombosWithOptions(Set<Long> ids) {
+    return entityManager
+        .createQuery(
+            """
+            select distinct coc from CategoryOptionCombo coc
+            left join fetch coc.categoryOptions
+            where coc.id in (:ids)""",
+            CategoryOptionCombo.class)
+        .setParameter("ids", ids)
+        .getResultList();
   }
 }

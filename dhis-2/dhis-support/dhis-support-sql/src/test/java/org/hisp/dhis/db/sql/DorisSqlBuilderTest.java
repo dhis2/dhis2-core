@@ -162,6 +162,20 @@ class DorisSqlBuilderTest {
   // Index types
 
   @Test
+  void testJsonExtract() {
+    assertEquals(
+        "json_extract_string(eventdatavalues, '$.value')",
+        sqlBuilder.jsonExtract("eventdatavalues", "value"));
+  }
+
+  @Test
+  void testJsonExtractWithKey() {
+    assertEquals(
+        "json_extract_string(ev.eventdatavalues, '$.GieVkTxp4HH.value')",
+        sqlBuilder.jsonExtract("ev.eventdatavalues", "GieVkTxp4HH", "value"));
+  }
+
+  @Test
   void testIndexTypes() {
     assertThrows(UnsupportedOperationException.class, sqlBuilder::indexTypeBtree);
   }

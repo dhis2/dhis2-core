@@ -1350,8 +1350,22 @@ public abstract class AbstractJdbcEventAnalyticsManager {
     } else if (params.isPiDisagDimension(col)) {
       return piDisagQueryGenerator.getColumnForSelectOrGroupBy(params, col, isGroupByClause);
     } else {
-      return isGroupByClause ? quoteAlias(col) : quoteAlias(col) + " as " + col;
+      String tableColumn = getDimensionColumn(params, dimension);
+      return isGroupByClause ? quoteAlias(tableColumn) : quoteAlias(tableColumn) + " as " + col;
     }
+  }
+
+  /**
+   * Returns the name of the analytics table column holding the given dimension. This is the
+   * dimension name, unless a subclass stores the dimension in a column with another name. The
+   * dimension name is still used as the column alias in the select clause.
+   *
+   * @param params the {@link EventQueryParams}.
+   * @param dimension the {@link DimensionalObject}.
+   * @return the analytics table column name.
+   */
+  protected String getDimensionColumn(EventQueryParams params, DimensionalObject dimension) {
+    return dimension.getDimensionName();
   }
 
   protected Optional<DateFieldPeriodBucketColumnResolver.ResolvedExpression>
