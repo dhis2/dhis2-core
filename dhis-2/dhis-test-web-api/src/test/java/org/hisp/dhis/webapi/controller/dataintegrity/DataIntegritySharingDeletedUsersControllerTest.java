@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2024, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -48,6 +48,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /**
  * Tests the programmatic {@code sharing_with_deleted_users_or_groups} data integrity check, which
  * reports objects of any type that are shared with users or user groups that no longer exist.
+ *
+ * @author Jason P. Pickering <jason@dhis2.org>
  */
 class DataIntegritySharingDeletedUsersControllerTest extends AbstractDataIntegrityIntegrationTest {
 
