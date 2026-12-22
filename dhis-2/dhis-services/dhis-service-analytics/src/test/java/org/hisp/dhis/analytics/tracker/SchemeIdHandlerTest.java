@@ -49,6 +49,7 @@ import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.analytics.common.scheme.SchemeInfo.Settings;
 import org.hisp.dhis.analytics.data.handler.SchemeIdResponseMapper;
 import org.hisp.dhis.analytics.event.EventQueryParams;
+import org.hisp.dhis.analytics.event.data.OrganisationUnitResolver;
 import org.hisp.dhis.common.AnalyticsCustomHeader;
 import org.hisp.dhis.common.BaseDimensionalItemObject;
 import org.hisp.dhis.common.Grid;
@@ -71,9 +72,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 class SchemeIdHandlerTest {
   private final OrganisationUnitService organisationUnitService =
       mock(OrganisationUnitService.class);
+  private final OrganisationUnitResolver organisationUnitResolver =
+      mock(OrganisationUnitResolver.class);
   private final SchemeIdHandler handler =
       new SchemeIdHandler(
-          new SchemeIdResponseMapper(mock(I18nManager.class)), organisationUnitService);
+          new SchemeIdResponseMapper(mock(I18nManager.class)),
+          organisationUnitService,
+          organisationUnitResolver);
 
   @Test
   void schemeSettingsReturnsUIDWhenID() {
@@ -396,6 +401,25 @@ class SchemeIdHandlerTest {
     OptionSet optionSet =
         new OptionSet("Districts", TEXT, List.of(new Option("Bo district", code)));
     return new QueryItem(new BaseDimensionalItemObject("districtDe1"), null, TEXT, null, optionSet);
+  }
+
+  /**
+   * The table layout matches stage org unit cells by the output id of each requested stage org
+   * unit, so the response map must hold those org units as well.
+   */
+  @ParameterizedTest
+  @MethodSource("outputSchemes")
+  void schemeIdResponseMapIncludesStageOrgUnits(IdScheme scheme, String expected) {
+    OrganisationUnit ou = registrationOu();
+    QueryItem stageOu = stageOuItem();
+    EventQueryParams params =
+        new EventQueryParams.Builder().addItem(stageOu).withOutputIdScheme(scheme).build();
+    when(organisationUnitResolver.resolveOrgUnitsGroupedByLevel(params, stageOu))
+        .thenReturn(Map.of(2, List.of(ou)));
+
+    Map<String, String> schemeIdResponseMap = handler.getSchemeIdResponseMap(params);
+
+    assertEquals(expected, schemeIdResponseMap.getOrDefault(ou.getUid(), ou.getUid()));
   }
 
   private GridHeader registrationOuHeader() {
