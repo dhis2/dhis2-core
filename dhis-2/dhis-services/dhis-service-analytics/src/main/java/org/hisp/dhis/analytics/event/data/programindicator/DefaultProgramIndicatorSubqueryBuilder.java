@@ -148,7 +148,9 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
    *       Each processor identifies its relevant placeholders, generates the required supporting
    *       CTE definition (using specific logic like ROW_NUMBER or aggregation), adds the definition
    *       to the {@code cteContext}, and replaces the placeholder in the SQL string with a
-   *       reference to the CTE's value (typically {@code coalesce(alias.value, default)}).
+   *       reference to the CTE's value (typically {@code coalesce(alias.value, default)}). In the
+   *       filter, a {@code #{programStage.dataElement}} item becomes a plain {@code alias.value},
+   *       so that a missing value stays null.
    *   <li><b>Join Clause Construction:</b>
    *       <ul>
    *         <li>Builds INNER JOIN clauses for the simple Filter CTEs identified in step 1.
