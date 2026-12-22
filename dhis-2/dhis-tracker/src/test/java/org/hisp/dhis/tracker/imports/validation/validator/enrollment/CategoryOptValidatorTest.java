@@ -44,10 +44,7 @@ import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.UID;
-import org.hisp.dhis.i18n.I18nFormat;
-import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.program.Program;
-import org.hisp.dhis.test.mock.MockI18nFormat;
 import org.hisp.dhis.tracker.TrackerIdSchemeParams;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.domain.Enrollment;
@@ -64,13 +61,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class CategoryOptValidatorTest extends TrackerTestBase {
 
-  @Mock private I18nManager i18nManager;
-
   @Mock private TrackerPreheat preheat;
 
   private TrackerBundle bundle;
-
-  private static final I18nFormat I18N_FORMAT = new MockI18nFormat();
 
   private CategoryOptValidator validator;
 
@@ -100,7 +93,7 @@ class CategoryOptValidatorTest extends TrackerTestBase {
   void setUp() {
     initServices();
 
-    validator = new CategoryOptValidator(i18nManager);
+    validator = new CategoryOptValidator();
 
     catOption = createCategoryOption('A');
     Category category = createCategory('A', catOption);
@@ -128,7 +121,6 @@ class CategoryOptValidatorTest extends TrackerTestBase {
     bundle = TrackerBundle.builder().preheat(preheat).build();
 
     when(preheat.getProgram(MetadataIdentifier.ofUid(program))).thenReturn(program);
-    when(i18nManager.getI18nFormat()).thenReturn(I18N_FORMAT);
 
     reporter = new Reporter(TrackerIdSchemeParams.builder().build());
   }
@@ -175,7 +167,11 @@ class CategoryOptValidatorTest extends TrackerTestBase {
 
     validator.validate(reporter, bundle, enrollment);
 
-    assertHasError(reporter, enrollment, E1058);
+    assertHasError(
+        reporter,
+        enrollment,
+        E1058,
+        "Enrollment date: `2021-01-01` is before start date: `2022-01-01`");
   }
 
   @Test
@@ -186,7 +182,11 @@ class CategoryOptValidatorTest extends TrackerTestBase {
 
     validator.validate(reporter, bundle, enrollment);
 
-    assertHasError(reporter, enrollment, E1059);
+    assertHasError(
+        reporter,
+        enrollment,
+        E1059,
+        "Enrollment date: `2021-01-01` is after end date: `2020-01-01`");
   }
 
   @Test

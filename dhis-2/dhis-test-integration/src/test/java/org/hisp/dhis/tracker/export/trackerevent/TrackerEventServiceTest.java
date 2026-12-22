@@ -42,8 +42,10 @@ import static org.hisp.dhis.tracker.Assertions.assertHasTimeStamp;
 import static org.hisp.dhis.util.DateUtils.parseDate;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.time.ZoneId;
@@ -57,6 +59,7 @@ import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.UID;
@@ -64,6 +67,7 @@ import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.eventdatavalue.EventDataValue;
 import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.feedback.ForbiddenException;
+import org.hisp.dhis.feedback.NotFoundException;
 import org.hisp.dhis.note.Note;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.Program;
@@ -687,6 +691,24 @@ class TrackerEventServiceTest extends PostgresIntegrationTestBase {
   }
 
   @Test
+  void shouldExistIgnoringAccessButNotExistWhenUserHasNoDataReadAccessToProgram() {
+    Program program = get(Program.class, programStage.getProgram().getUid());
+    updatePublicAccessSharing(program, READ);
+
+    injectSecurityContextUser(userService.getUser("Z7870757a75"));
+
+    assertTrue(trackerEventService.existsIgnoringAccess(UID.of("D9PbzJY8bJM")));
+    assertFalse(trackerEventService.exists(UID.of("D9PbzJY8bJM")));
+    assertThrows(
+        NotFoundException.class, () -> trackerEventService.getEvent(UID.of("D9PbzJY8bJM")));
+  }
+
+  @Test
+  void shouldNotExistIgnoringAccessWhenUidIsOfASingleEvent() {
+    assertFalse(trackerEventService.existsIgnoringAccess(UID.of("QRYjLTiJTrA")));
+  }
+
+  @Test
   void shouldNotReturnEventsWhenUserHasNoMetadataReadAccessToProgramStage()
       throws ForbiddenException, BadRequestException {
     updatePublicAccessSharing(programStage, DATA_READ);
@@ -780,6 +802,7 @@ class TrackerEventServiceTest extends PostgresIntegrationTestBase {
 
     CategoryCombo categoryCombo = createCategoryCombo('Z');
     categoryCombo.setCategories(List.of(category));
+    categoryCombo.setDataDimensionType(DataDimensionType.ATTRIBUTE);
     manager.save(categoryCombo, false);
 
     CategoryOptionCombo attributeOptionCombo = createCategoryOptionCombo('Z');

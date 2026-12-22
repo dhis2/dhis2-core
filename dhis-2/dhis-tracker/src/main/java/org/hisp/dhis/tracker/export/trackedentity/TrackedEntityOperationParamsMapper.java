@@ -127,14 +127,16 @@ class TrackedEntityOperationParamsMapper {
         operationParams.getFilters(),
         program,
         requestedTrackedEntityType,
-        readableTrackedEntityTypes);
+        readableTrackedEntityTypes,
+        programs);
 
     mapOrderParam(
         params,
         operationParams.getOrder(),
         program,
         requestedTrackedEntityType,
-        readableTrackedEntityTypes);
+        readableTrackedEntityTypes,
+        programs);
 
     validateTrackedEntityAttributeFilters(
         program, requestedTrackedEntityType, operationParams, orgUnits, params);
@@ -221,7 +223,8 @@ class TrackedEntityOperationParamsMapper {
       Map<UID, List<QueryFilter>> attributeFilters,
       Program program,
       TrackedEntityType requestedTrackedEntityType,
-      List<TrackedEntityType> readableTrackedEntityTypes)
+      List<TrackedEntityType> readableTrackedEntityTypes,
+      List<Program> readablePrograms)
       throws BadRequestException {
     for (Map.Entry<UID, List<QueryFilter>> attributeFilter : attributeFilters.entrySet()) {
       TrackedEntityAttribute tea =
@@ -234,7 +237,12 @@ class TrackedEntityOperationParamsMapper {
       }
 
       validateAttributeIsAllowed(
-          tea, "filter", program, requestedTrackedEntityType, readableTrackedEntityTypes);
+          tea,
+          "filter",
+          program,
+          requestedTrackedEntityType,
+          readableTrackedEntityTypes,
+          readablePrograms);
 
       validateAttributeOperators(attributeFilter, tea);
 
@@ -275,7 +283,8 @@ class TrackedEntityOperationParamsMapper {
       List<Order> orders,
       Program program,
       TrackedEntityType requestedTrackedEntityType,
-      List<TrackedEntityType> readableTrackedEntityTypes)
+      List<TrackedEntityType> readableTrackedEntityTypes,
+      List<Program> readablePrograms)
       throws BadRequestException {
     if (orders == null || orders.isEmpty()) {
       return;
@@ -293,7 +302,12 @@ class TrackedEntityOperationParamsMapper {
                   + "' as its not a tracked entity attribute. Tracked entities can be ordered by fields and tracked entity attributes.");
         }
         validateAttributeIsAllowed(
-            tea, "order by", program, requestedTrackedEntityType, readableTrackedEntityTypes);
+            tea,
+            "order by",
+            program,
+            requestedTrackedEntityType,
+            readableTrackedEntityTypes,
+            readablePrograms);
 
         params.orderBy(tea, order.getDirection());
       } else {
