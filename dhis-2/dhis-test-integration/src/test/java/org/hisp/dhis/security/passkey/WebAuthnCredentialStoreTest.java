@@ -63,7 +63,7 @@ import org.springframework.transaction.annotation.Transactional;
 class WebAuthnCredentialStoreTest extends PostgresIntegrationTestBase {
 
   private static final String MIGRATION =
-      "org/hisp/dhis/db/migration/2.44/V2_44_40__add_webauthn_credential_tables.sql";
+      "org/hisp/dhis/db/migration/2.44/V2_44_41__add_webauthn_credential_tables.sql";
 
   @Autowired private WebAuthnCredentialStore store;
   @Autowired private JdbcTemplate jdbcTemplate;
