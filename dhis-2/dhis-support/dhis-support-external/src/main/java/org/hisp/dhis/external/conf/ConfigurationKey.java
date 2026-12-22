@@ -839,6 +839,33 @@ public enum ConfigurationKey {
   /** Enable TOTP-based 2FA authentication. (default: true) */
   TOTP_2FA_ENABLED("login.security.totp_2fa.enabled", Constants.ON, false),
 
+  /** Enable sign-in with passkeys (WebAuthn). Needs a valid relying party. (default: off) */
+  PASSKEYS_ENABLED("login.security.passkeys.enabled", Constants.OFF, false),
+
+  /**
+   * The relying party ID passkeys are bound to: a domain name without scheme, port or path.
+   * Changing it makes all registered passkeys unusable. (default: the host of server.base.url)
+   */
+  PASSKEYS_RP_ID("login.security.passkeys.rp_id", "", false),
+
+  /**
+   * Comma separated list of the exact origins users may use passkeys from. Each must be on the
+   * relying party ID or on a subdomain of it. (default: the origin of server.base.url)
+   */
+  PASSKEYS_ALLOWED_ORIGINS("login.security.passkeys.allowed_origins", "", false),
+
+  /** Name shown by some authenticators. (default: the application title system setting) */
+  PASSKEYS_RP_NAME("login.security.passkeys.rp_name", "", false),
+
+  /** Maximum number of passkeys a user can register. (default: 10) */
+  PASSKEYS_MAX_PER_USER("login.security.passkeys.max_per_user", "10", false),
+
+  /**
+   * Number of seconds after signing in (or confirming their identity again) in which users can add,
+   * rename and delete their passkeys. (default: 300)
+   */
+  PASSKEYS_STEP_UP_SECONDS("login.security.passkeys.step_up_seconds", "300", false),
+
   SESSION_COOKIE_SAME_SITE("session.cookie.samesite", "Lax", false),
 
   /**
