@@ -199,15 +199,8 @@ public class MeController {
     JsonMap<JsonMixed> s =
         settingKeys.isEmpty() ? settings.toJson(false) : settings.toJson(true, settingKeys);
     MeDto meDto =
-        new MeDto(
-            user,
-            s,
-            programs,
-            dataSets,
-            patTokens,
-            filteredUserGroups,
-            filteredUserRoles,
-            userDetails.getAllAuthorities());
+        new MeDto(user, s, programs, dataSets, patTokens, filteredUserGroups, filteredUserRoles);
+    meDto.setAuthorities(userDetails.getAllAuthorities().stream().toList());
     determineUserImpersonation(meDto, userDetails.getAllAuthorities(), request);
 
     ObjectNode jsonNodes = fieldFilterService.toObjectNodes(of(meDto, fields)).get(0);
