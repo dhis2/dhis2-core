@@ -30,6 +30,8 @@
 package org.hisp.dhis.analytics.table;
 
 import static org.hisp.dhis.analytics.AnalyticsStringUtils.replaceQualify;
+import static org.hisp.dhis.analytics.util.EnrollmentCategoryUtils.getEnrollmentCategories;
+import static org.hisp.dhis.analytics.util.EnrollmentCategoryUtils.getEnrollmentCategoryColumn;
 import static org.hisp.dhis.db.model.DataType.CHARACTER_11;
 import static org.hisp.dhis.util.DateUtils.toLongDate;
 
@@ -198,33 +200,63 @@ public class JdbcEnrollmentAnalyticsTableManager extends AbstractEventJdbcTableM
     columns.addAll(getTrackedEntityAttributeColumns(program));
     columns.addAll(getTrackedEntityColumns(program));
     columns.addAll(getAttributeCategoryColumns(program));
+    columns.addAll(getEnrollmentAttributeCategoryColumns(program));
 
     return filterDimensionColumns(columns);
   }
 
   /**
-   * Returns columns for attribute categories of the given program.
+   * Returns columns for the attribute categories of the (event) category combo of the given
+   * program, named by the category uid. These columns are kept for event related logic, which
+   * relies on them.
    *
    * @param program the {@link Program}.
    * @return a list of {@link AnalyticsTableColumn}.
    */
   private List<AnalyticsTableColumn> getAttributeCategoryColumns(Program program) {
-    if (program.hasNonDefaultCategoryCombo()) {
-      List<Category> categories = program.getCategoryCombo().getDataDimensionCategories();
-      return categories.stream()
-          .map(
-              category ->
-                  AnalyticsTableColumn.builder()
-                      .name(category.getUid())
-                      .dimensionType(AnalyticsDimensionType.DYNAMIC)
-                      .dataType(CHARACTER_11)
-                      .selectExpression("acs." + quote(category.getUid()))
-                      .created(category.getCreated())
-                      .build())
-          .toList();
+    if (!program.hasNonDefaultCategoryCombo()) {
+      return List.of();
     }
 
-    return List.of();
+    return program.getCategoryCombo().getDataDimensionCategories().stream()
+        .map(category -> getCategoryColumn(category, category.getUid()))
+        .toList();
+  }
+
+  /**
+   * Returns columns for the attribute categories of the enrollment category combo of the given
+   * program, as the attribute option combo of an enrollment belongs to that category combo. The
+   * columns are named by the category uid prefixed with {@link
+   * org.hisp.dhis.analytics.util.EnrollmentCategoryUtils#ENROLLMENT_CATEGORY_COLUMN_PREFIX}, so
+   * they never clash with the columns of {@link #getAttributeCategoryColumns(Program)}. Enrollments
+   * with the default attribute option combo have null in these columns.
+   *
+   * @param program the {@link Program}.
+   * @return a list of {@link AnalyticsTableColumn}.
+   */
+  private List<AnalyticsTableColumn> getEnrollmentAttributeCategoryColumns(Program program) {
+    return getEnrollmentCategories(program).stream()
+        .map(
+            category -> getCategoryColumn(category, getEnrollmentCategoryColumn(category.getUid())))
+        .toList();
+  }
+
+  /**
+   * Returns a column with the given name for the given category, populated from the category
+   * structure resource table joined on the attribute option combo of the enrollment.
+   *
+   * @param category the {@link Category}.
+   * @param name the column name.
+   * @return an {@link AnalyticsTableColumn}.
+   */
+  private AnalyticsTableColumn getCategoryColumn(Category category, String name) {
+    return AnalyticsTableColumn.builder()
+        .name(name)
+        .dimensionType(AnalyticsDimensionType.DYNAMIC)
+        .dataType(CHARACTER_11)
+        .selectExpression("acs." + quote(category.getUid()))
+        .created(category.getCreated())
+        .build();
   }
 
   /**
