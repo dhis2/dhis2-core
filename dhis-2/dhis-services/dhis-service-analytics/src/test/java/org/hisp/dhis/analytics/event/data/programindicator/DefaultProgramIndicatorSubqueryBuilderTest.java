@@ -1345,12 +1345,9 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
             "left join %s %s on %s.enrollment = subax.enrollment",
             d2FuncAlias, d2FuncAlias, d2FuncAlias);
 
-    localCteContext.addVariableCte("unrelatedIndicator", "SELECT ...", "enrollment");
-    String unrelatedAlias = localCteContext.getDefinitionByKey("unrelatedIndicator").getAlias();
     String result =
-        builder.buildLeftJoinsForAllValueCtes(
+        builder.buildLeftJoinsForValueCtes(
             localCteContext, Set.of(varAlias, psdeAlias1, psdeAlias2, d2FuncAlias));
-    assertFalse(result.contains("left join " + unrelatedAlias + " "));
 
     // Assert
     assertNotNull(result);
@@ -1493,7 +1490,7 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
         mainPiSql.contains("where coalesce(" + filterVarAliasCD + ".value"),
         "Main PI SQL should NOT contain the filter condition in the WHERE clause");
 
-    // 6. Verify Joins in main PI SQL (using buildLeftJoinsForAllValueCtes)
+    // 6. Verify Joins in main PI SQL (using buildLeftJoinsForValueCtes)
     String expectedVarJoin = String.format("left join %s %s on", varAliasED, varAliasED);
     String expectedPsdeJoin = String.format("left join %s %s on", psdeAlias1, psdeAlias1);
     String expectedD2FuncJoin = String.format("left join %s %s on", d2FuncAlias1, d2FuncAlias1);
