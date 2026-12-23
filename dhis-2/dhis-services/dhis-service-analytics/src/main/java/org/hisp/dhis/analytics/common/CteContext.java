@@ -405,7 +405,7 @@ public class CteContext {
               List<String> filterItems =
                   org.hisp.dhis.common.QueryFilter.getFilterItems(filter.getFilter());
               // Return true if there is at least one actual value
-              return filterItems.stream().anyMatch(v -> !item.isNoValue(v));
+              return filterItems.stream().anyMatch(v -> !item.isNoValue(filter.getOperator(), v));
             });
   }
 

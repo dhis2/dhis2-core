@@ -35,11 +35,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.hisp.dhis.common.QueryFilter;
+import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.feedback.ErrorMessage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class DefaultEventQueryValidatorTest {
 
@@ -72,5 +75,48 @@ class DefaultEventQueryValidatorTest {
   @DisplayName("NV on a non-option-set dimension is allowed (legacy no-value keyword)")
   void allowsNvOnNonOptionSet() {
     assertNull(validator.validateQueryFilter(new QueryFilter(IN, "NV"), ValueType.NUMBER, false));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = QueryOperator.class,
+      names = {"LIKE", "NLIKE", "ILIKE", "NILIKE", "SW", "EW", "IEQ", "NIEQ"})
+  @DisplayName("NV is ordinary text with operators other than EQ, NE and IN")
+  void allowsNvAsTextOnNonOptionSet(QueryOperator operator) {
+    assertNull(
+        validator.validateQueryFilter(new QueryFilter(operator, "NV"), ValueType.TEXT, false));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = QueryOperator.class,
+      names = {"GT", "GE", "LT", "LE", "IEQ", "NIEQ"})
+  @DisplayName("NV as ordinary text is not a valid number")
+  void rejectsNvAsNumber(QueryOperator operator) {
+    ErrorMessage error =
+        validator.validateQueryFilter(new QueryFilter(operator, "NV"), ValueType.NUMBER, false);
+    assertEquals(ErrorCode.E7234, error.getErrorCode());
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = QueryOperator.class,
+      names = {"EQ", "NE", "NEQ", "IN"})
+  @DisplayName("NV is the no-value keyword with EQ, NE and IN for any value type")
+  void allowsNvKeywordOnNumber(QueryOperator operator) {
+    assertNull(
+        validator.validateQueryFilter(new QueryFilter(operator, "NV"), ValueType.NUMBER, false));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = QueryOperator.class,
+      names = {"LIKE", "NLIKE", "ILIKE", "NILIKE", "SW", "EW"})
+  @DisplayName("D2__NOVALUE with text matching operators on an option-set dimension is rejected")
+  void rejectsNoValueKeywordWithLikeOnOptionSet(QueryOperator operator) {
+    ErrorMessage error =
+        validator.validateQueryFilter(
+            new QueryFilter(operator, "D2__NOVALUE"), ValueType.TEXT, true);
+    assertEquals(ErrorCode.E7229, error.getErrorCode());
   }
 }

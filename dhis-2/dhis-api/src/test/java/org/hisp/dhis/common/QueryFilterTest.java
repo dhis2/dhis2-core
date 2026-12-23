@@ -34,6 +34,8 @@ import static org.hamcrest.MatcherAssert.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class QueryFilterTest {
 
@@ -138,5 +140,52 @@ class QueryFilterTest {
   void testOperatorIsNotReplacedWhenAllowedButRandomTextProvided() {
     QueryFilter queryFilter = new QueryFilter(QueryOperator.EQ, "NVA");
     assertThat(queryFilter.getSqlOperator(true), is("="));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "EQ     | NV | is null",
+        "NE     | NV | is not null",
+        "NEQ    | NV | is not null",
+        "EQ     | nv | = 'nv'",
+        "EQ     | `NV ` | = 'NV '",
+        "NEQ    | Nv | != 'Nv'",
+        "IEQ    | NV | = 'nv'",
+        "NIEQ   | NV | != 'nv'",
+        "IEQ    | nv | = 'nv'",
+        "LIKE   | NV | like '%NV%'",
+        "NLIKE  | NV | not like '%NV%'",
+        "ILIKE  | NV | ilike '%NV%'",
+        "NILIKE | NV | not ilike '%NV%'",
+        "SW     | NV | like 'NV%'",
+        "EW     | NV | like '%NV'"
+      })
+  @DisplayName("Non-option-set NV is the no-value keyword only in upper case with EQ, NE and NEQ")
+  void testNonOptionSetNvDependsOnOperator(QueryOperator operator, String value, String expected) {
+    QueryFilter queryFilter = new QueryFilter(operator, value);
+
+    String sql =
+        queryFilter.getSqlOperator(true)
+            + " "
+            + queryFilter.getSqlFilter(value, ValueType.TEXT, true, false);
+
+    assertThat(sql, is(expected));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"EQ, is null", "NEQ, is not null", "IEQ, is null", "NIEQ, is not null"})
+  @DisplayName("Option-set D2__NOVALUE is the no-value keyword with every equality operator")
+  void testOptionSetNoValueWithEqualityOperators(QueryOperator operator, String expected) {
+    QueryFilter queryFilter = new QueryFilter(operator, "D2__NOVALUE");
+
+    String sql =
+        queryFilter.getSqlOperator(true, true)
+            + " "
+            + queryFilter.getSqlFilter("D2__NOVALUE", ValueType.TEXT, true, true);
+
+    assertThat(sql, is(expected));
   }
 }

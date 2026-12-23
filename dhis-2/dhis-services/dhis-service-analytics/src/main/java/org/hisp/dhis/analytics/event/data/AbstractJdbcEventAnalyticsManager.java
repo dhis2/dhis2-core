@@ -1282,13 +1282,14 @@ public abstract class AbstractJdbcEventAnalyticsManager {
   /**
    * Returns a filter string.
    *
+   * @param operator the {@link QueryOperator}.
    * @param filter the filter string.
    * @param item the {@link QueryItem}.
    * @return a filter string.
    */
-  private String getFilter(String filter, QueryItem item) {
+  private String getFilter(QueryOperator operator, String filter, QueryItem item) {
     try {
-      if (!item.isNoValue(filter) && item.getValueType() == ValueType.DATETIME) {
+      if (!item.isNoValue(operator, filter) && item.getValueType() == ValueType.DATETIME) {
         return DateFormatUtils.format(
             DateUtils.parseDate(
                 filter,
@@ -1312,7 +1313,7 @@ public abstract class AbstractJdbcEventAnalyticsManager {
    * @param item the {@link QueryItem}.
    */
   protected String getSqlFilter(QueryFilter queryFilter, QueryItem item) {
-    String filter = getFilter(queryFilter.getFilter(), item);
+    String filter = getFilter(queryFilter.getOperator(), queryFilter.getFilter(), item);
 
     return item.getSqlFilter(queryFilter, sqlBuilder.escape(filter), true);
   }
@@ -1808,7 +1809,7 @@ public abstract class AbstractJdbcEventAnalyticsManager {
     } else {
       // The no-value keyword has its own specific logic, so skip value
       // comparisons when it is set as the filter
-      if (!item.isNoValue(filter.getFilter())) {
+      if (!item.isNoValue(filter.getOperator(), filter.getFilter())) {
         // Specific handling for null and empty values
         switch (filter.getOperator()) {
           case NEQ:
@@ -1855,7 +1856,8 @@ public abstract class AbstractJdbcEventAnalyticsManager {
       return false;
     }
 
-    return QueryFilter.getFilterItems(filter.getFilter()).stream().anyMatch(item::isNoValue);
+    return QueryFilter.getFilterItems(filter.getFilter()).stream()
+        .anyMatch(value -> item.isNoValue(filter.getOperator(), value));
   }
 
   /**
@@ -3137,7 +3139,7 @@ public abstract class AbstractJdbcEventAnalyticsManager {
             ? organisationUnitResolver.resolveOrgUnits(filter, params.getUserOrgUnits(), item)
             : filter.getFilter();
 
-    if (item.isNoValue(filterValue)) {
+    if (item.isNoValue(filter.getOperator(), filterValue)) {
       return "NULL"; // Special case for 'null' filters
     }
 

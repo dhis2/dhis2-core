@@ -779,6 +779,38 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
     assertThat(sql.getValue(), containsString("= 'NV'"));
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "LIKE   | NV   | and %1$s like '%%NV%%'",
+        "ILIKE  | NV   | and %1$s ilike '%%NV%%'",
+        "SW     | NV   | and %1$s like 'NV%%'",
+        "EW     | NV   | and %1$s like '%%NV'",
+        "ILIKE  | a;NV | and %1$s ilike '%%a;NV%%'",
+        "NLIKE  | NV   | (coalesce(%1$s, '') = '' or %1$s not like '%%NV%%')",
+        "NILIKE | NV   | (coalesce(%1$s, '') = '' or %1$s not ilike '%%NV%%')",
+        "IEQ    | NV   | and lower(%1$s) = 'nv'",
+        "IEQ    | nv   | and lower(%1$s) = 'nv'",
+        "NIEQ   | NV   | (coalesce(lower(%1$s), '') = '' or lower(%1$s) != 'nv')",
+        "EQ     | nv   | and %1$s = 'nv'",
+        "EQ     | NV   | and %1$s is null",
+        "NEQ    | NV   | and %1$s is not null",
+        "NEQ    | nv   | (coalesce(%1$s, '') = '' or %1$s != 'nv')"
+      })
+  void verifyGetEventsWithNvTextFilter(QueryOperator operator, String filter, String expected) {
+    mockEmptyRowSet();
+
+    subject.getEvents(
+        createRequestParamsWithFilter(programStage, ValueType.TEXT, operator, filter),
+        createGrid(),
+        100);
+
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+    assertThat(sql.getValue(), containsString(expected.formatted("ax.\"fWIAEtYVEGk\"")));
+  }
+
   private void testIt(
       QueryOperator operator, String filter, Collection<Consumer<String>> assertions) {
     mockEmptyRowSet();

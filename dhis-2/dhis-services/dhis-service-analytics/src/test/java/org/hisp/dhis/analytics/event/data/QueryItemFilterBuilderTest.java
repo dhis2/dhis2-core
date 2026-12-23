@@ -157,14 +157,16 @@ class QueryItemFilterBuilderTest {
       value = {
         "EQ   | NV | col is null",
         "NEQ  | NV | col is not null",
-        "IEQ  | NV | lower(col) is null",
-        "NIEQ | NV | lower(col) is not null",
         "IN   | NV | col is null",
+        "IEQ  | NV | lower(col) = 'nv'",
+        "NIEQ | NV | lower(col) != 'nv'",
+        "LIKE | NV | col like '%NV%'",
+        "SW   | NV | col like 'NV%'",
         "EQ   | nv | col = 'nv'",
         "IEQ  | nv | lower(col) = 'nv'",
         "NIEQ | nv | lower(col) != 'nv'"
       })
-  void extractFiltersAsSqlTreatsOnlyTheExactKeywordAsNoValue(
+  void extractFiltersAsSqlTreatsNvAsNoValueOnlyInUpperCaseWithEqNeAndIn(
       QueryOperator operator, String value, String expected) {
     QueryItem item = createItem(ValueType.TEXT, null, new QueryFilter(operator, value));
 
@@ -195,7 +197,7 @@ class QueryItemFilterBuilderTest {
       value = {
         "TEXT   | EQ   | NV   | nullif(col, '') is null",
         "TEXT   | NEQ  | NV   | nullif(col, '') is not null",
-        "TEXT   | NIEQ | NV   | lower(nullif(col, '')) is not null",
+        "TEXT   | NIEQ | NV   | lower(col) != 'nv'",
         "TEXT   | NEQ  | Risk | col != 'Risk'",
         "NUMBER | NEQ  | NV   | col is not null"
       })
