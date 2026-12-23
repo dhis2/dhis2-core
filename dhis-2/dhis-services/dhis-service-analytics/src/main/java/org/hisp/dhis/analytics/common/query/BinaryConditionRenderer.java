@@ -81,9 +81,7 @@ public class BinaryConditionRenderer extends BaseRenderable {
       ValueTypeMapping valueTypeMapping,
       QueryContext queryContext) {
     return BinaryConditionRenderer.of(
-        field,
-        AnalyticsQueryOperator.of(queryOperator),
-        ConstantValuesRenderer.of(values, valueTypeMapping, queryContext));
+        field, AnalyticsQueryOperator.of(queryOperator), values, valueTypeMapping, queryContext);
   }
 
   public static BinaryConditionRenderer of(
@@ -110,7 +108,12 @@ public class BinaryConditionRenderer extends BaseRenderable {
     return BinaryConditionRenderer.of(
         field,
         analyticsQueryOperator,
-        ConstantValuesRenderer.of(values, valueTypeMapping, queryContext, isOptionSet));
+        ConstantValuesRenderer.of(
+            values,
+            valueTypeMapping,
+            queryContext,
+            isOptionSet,
+            analyticsQueryOperator.getQueryOperator()));
   }
 
   public static Renderable of(Renderable left, QueryOperator queryOperator, Renderable right) {

@@ -30,20 +30,30 @@
 package org.hisp.dhis.analytics;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.common.HashUtils;
+import org.hisp.dhis.common.QueryOperator;
 
 /**
  * @author Lars Helge Overland
  */
 public class QueryKey {
-  /** Legacy no-value keyword, used to match a missing (null) value on non-option-set dimensions. */
+  /**
+   * Legacy no-value keyword, used to match a missing (null) value on non-option-set dimensions with
+   * the operators EQ, NE and IN.
+   */
   public static final String NV = "NV";
 
   /** Reserved no-value keyword, used to match a missing (null) value on option-set dimensions. */
   public static final String NO_VALUE = "D2__NOVALUE";
+
+  /** Operators which interpret {@link #NV} as a missing value. Any other operator matches text. */
+  private static final Set<QueryOperator> NV_OPERATORS =
+      EnumSet.of(QueryOperator.EQ, QueryOperator.NE, QueryOperator.NEQ, QueryOperator.IN);
 
   /**
    * Returns the no-value filter keyword for the given dimension type: the reserved {@link
@@ -56,13 +66,17 @@ public class QueryKey {
   }
 
   /**
-   * Indicates whether the given filter token is the no-value keyword for the given dimension type.
+   * Indicates whether the given filter token is the no-value keyword for the given operator and
+   * dimension type. {@link #NV} is the keyword only with the operators EQ, NE and IN, and ordinary
+   * text otherwise. {@link #NO_VALUE} is a reserved word, hence the keyword with every operator.
    *
+   * @param operator the {@link QueryOperator} the token is used with.
    * @param token the filter token.
    * @param isOptionSet whether the dimension is backed by an option set.
    */
-  public static boolean isNoValue(String token, boolean isOptionSet) {
-    return noValueKeyword(isOptionSet).equals(token);
+  public static boolean isNoValue(QueryOperator operator, String token, boolean isOptionSet) {
+    return noValueKeyword(isOptionSet).equals(token)
+        && (isOptionSet || NV_OPERATORS.contains(operator));
   }
 
   private static final char VALUE_SEP = ':';

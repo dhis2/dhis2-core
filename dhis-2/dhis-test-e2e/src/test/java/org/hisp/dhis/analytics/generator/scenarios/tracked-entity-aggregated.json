@@ -517,6 +517,13 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "attributeTextFilterContainsNv",
+      "query": "/api/analytics/trackedEntities/aggregate/nEenWmSyUEp.json?program=ur1Edk5Oe2n&dimension=FO4sWYJ64LQ:ILIKE:NV&filter=ou:ImspTQPwCqd,kyIzQsj96BD:ILIKE:NV&totalPages=false",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }

@@ -965,6 +965,20 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "attributeTextFilterContainsNv",
+      "query": "/api/analytics/events/aggregate/ur1Edk5Oe2n.json?dimension=ou:ImspTQPwCqd,pe:2022&filter=kyIzQsj96BD:ILIKE:NV&stage=EPEcjy3FWmI&totalPages=false",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "textFilterNotEqualsNvIgnoringCase",
+      "query": "/api/analytics/events/aggregate/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2021;2022&filter=A03MvHHogjR.H6uSAMO5WLD:!IEQ:NV&stage=A03MvHHogjR&totalPages=false",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }

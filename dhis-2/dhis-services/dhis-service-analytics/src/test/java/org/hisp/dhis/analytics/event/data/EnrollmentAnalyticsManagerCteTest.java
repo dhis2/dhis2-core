@@ -1945,6 +1945,63 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     assertThat(generatedSql, containsString("and " + condition.formatted(alias + ".value")));
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "LIKE   | NV | %s like '%%NV%%'",
+        "NLIKE  | NV | %s not like '%%NV%%'",
+        "ILIKE  | NV | %s ilike '%%NV%%'",
+        "NILIKE | NV | %s not ilike '%%NV%%'",
+        "SW     | NV | %s like 'NV%%'",
+        "EW     | NV | %s like '%%NV'",
+        "IEQ    | NV | lower(%s) = 'nv'",
+        "NIEQ   | NV | lower(%s) != 'nv'",
+        "EQ     | nv | %s = 'nv'"
+      })
+  void verifyEnrollmentStageItemNvTextFilterIsAppliedInCteAndWhere(
+      QueryOperator operator, String filter, String condition) {
+    String deUid = "H6uSAMO5WLD";
+    String key = stageCteKey(deUid);
+
+    QueryItem filterItem = stageScopedSortItem(deUid, ValueType.TEXT);
+    filterItem.addFilter(new QueryFilter(operator, filter));
+    String filterSql = enrollmentQuerySql(params -> params.addItemFilter(filterItem));
+
+    String alias = joinAliasFor(filterSql, "left", key);
+    assertThat(cteBody(filterSql, key), containsString(condition.formatted("\"" + deUid + "\"")));
+    assertThat(filterSql, containsString("and " + condition.formatted(alias + ".value")));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "LIKE   | %s like '%%NV%%'",
+        "NLIKE  | %s not like '%%NV%%'",
+        "ILIKE  | %s ilike '%%NV%%'",
+        "NILIKE | %s not ilike '%%NV%%'",
+        "IEQ    | lower(%s) = 'nv'",
+        "NIEQ   | lower(%s) != 'nv'",
+        "SW     | %s like 'NV%%'",
+        "EW     | %s like '%%NV'"
+      })
+  void verifyEnrollmentStageDimensionNvTextFilterIsAppliedInCte(
+      QueryOperator operator, String condition) {
+    mockEmptyRowSet();
+    String expected = condition.formatted("\"" + dataElementA.getUid() + "\"");
+
+    testIt(
+        operator,
+        NV,
+        ValueType.TEXT,
+        List.of(
+            generatedSql -> assertThat(generatedSql, containsString("and " + expected)),
+            generatedSql -> assertThat(generatedSql, containsString("inner join"))));
+  }
+
   @Test
   void verifyEnrollmentStageNumericItemFilterComparesUnquotedValueInWhere() {
     QueryItem item = stageScopedSortItem("UXz7xuGCEhU", ValueType.NUMBER);

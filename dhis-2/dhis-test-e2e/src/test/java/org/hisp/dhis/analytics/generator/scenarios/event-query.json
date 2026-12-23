@@ -580,6 +580,20 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "attributeTextFilterContainsNv",
+      "query": "/api/analytics/events/query/ur1Edk5Oe2n.json?dimension=ou:ImspTQPwCqd,pe:2022,kyIzQsj96BD:ILIKE:NV&stage=EPEcjy3FWmI&headers=ouname,kyIzQsj96BD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "textFilterNotEqualsLowerCaseNv",
+      "query": "/api/analytics/events/query/ur1Edk5Oe2n.json?dimension=ou:ImspTQPwCqd,pe:2022,kyIzQsj96BD:ILIKE:NV:!EQ:nv:!IEQ:NV&stage=jdRD35YwbRH&headers=ouname,kyIzQsj96BD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }

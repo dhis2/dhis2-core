@@ -32,6 +32,7 @@ package org.hisp.dhis.analytics.common.query;
 import static java.util.Collections.singleton;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.hisp.dhis.analytics.QueryKey.isNoValue;
+import static org.hisp.dhis.common.QueryOperator.EQ;
 
 import java.util.Collection;
 import java.util.List;
@@ -41,6 +42,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.common.ValueTypeMapping;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.QueryContext;
+import org.hisp.dhis.common.QueryOperator;
 
 /**
  * This class represents the constant values renderer. It will render the constant values and bind
@@ -63,6 +65,9 @@ public class ConstantValuesRenderer extends BaseRenderable {
    */
   private final boolean isOptionSet;
 
+  /** The operator the values are compared with, which decides if they can be a no-value keyword. */
+  private final QueryOperator queryOperator;
+
   public static ConstantValuesRenderer of(
       Object values, ValueTypeMapping valueTypeMapping, QueryContext queryContext) {
     return of(values, valueTypeMapping, queryContext, false);
@@ -73,12 +78,22 @@ public class ConstantValuesRenderer extends BaseRenderable {
       ValueTypeMapping valueTypeMapping,
       QueryContext queryContext,
       boolean isOptionSet) {
+    return of(values, valueTypeMapping, queryContext, isOptionSet, EQ);
+  }
+
+  public static ConstantValuesRenderer of(
+      Object values,
+      ValueTypeMapping valueTypeMapping,
+      QueryContext queryContext,
+      boolean isOptionSet,
+      QueryOperator queryOperator) {
     return of(
         values,
         valueTypeMapping,
         queryContext,
         valueTypeMapping.getArgumentTransformer(),
-        isOptionSet);
+        isOptionSet,
+        queryOperator);
   }
 
   @Override
@@ -98,7 +113,7 @@ public class ConstantValuesRenderer extends BaseRenderable {
     List<String> valuesAsStringList =
         values.stream()
             .map(Object::toString)
-            .filter(value -> !isNoValue(value, isOptionSet))
+            .filter(value -> !isNoValue(queryOperator, value, isOptionSet))
             .map(argumentTransformer)
             .toList();
 
@@ -117,11 +132,12 @@ public class ConstantValuesRenderer extends BaseRenderable {
     if (renderableValues instanceof ConstantValuesRenderer constantValuesRenderer) {
       Object values = constantValuesRenderer.getValues();
       boolean isOptionSet = constantValuesRenderer.isOptionSet;
+      QueryOperator queryOperator = constantValuesRenderer.queryOperator;
       if (values instanceof Collection) {
         return ((Collection<?>) values)
-            .stream().anyMatch(value -> isNoValue(value.toString(), isOptionSet));
+            .stream().anyMatch(value -> isNoValue(queryOperator, value.toString(), isOptionSet));
       }
-      return isNoValue(values.toString(), isOptionSet);
+      return isNoValue(queryOperator, values.toString(), isOptionSet);
     }
     return false;
   }
@@ -133,6 +149,6 @@ public class ConstantValuesRenderer extends BaseRenderable {
   }
 
   public ConstantValuesRenderer withArgumentTransformer(UnaryOperator<String> valueTransformer) {
-    return of(values, valueTypeMapping, queryContext, valueTransformer, isOptionSet);
+    return of(values, valueTypeMapping, queryContext, valueTransformer, isOptionSet, queryOperator);
   }
 }
