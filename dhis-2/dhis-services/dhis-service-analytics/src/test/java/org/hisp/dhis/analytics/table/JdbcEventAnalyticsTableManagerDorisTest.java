@@ -67,6 +67,7 @@ import org.hisp.dhis.analytics.AnalyticsTableType;
 import org.hisp.dhis.analytics.AnalyticsTableUpdateParams;
 import org.hisp.dhis.analytics.table.model.AnalyticsTable;
 import org.hisp.dhis.analytics.table.model.AnalyticsTableColumn;
+import org.hisp.dhis.analytics.table.model.AnalyticsTablePartition;
 import org.hisp.dhis.analytics.table.model.Skip;
 import org.hisp.dhis.analytics.table.setting.AnalyticsTableSettings;
 import org.hisp.dhis.analytics.table.util.ColumnMapper;
@@ -303,6 +304,50 @@ class JdbcEventAnalyticsTableManagerDorisTest {
   }
 
   @Test
+  @DisplayName(
+      "Tracker event reads filter by the stages of the program, a filter Doris pushes to the"
+          + " source database")
+  void testTrackerEventReadsFilterByProgramStages() {
+    Program program = createProgram('A');
+    program.setProgramType(ProgramType.WITH_REGISTRATION);
+    ProgramStage stageA =
+        createProgramStage(
+            'A', Set.of(createDataElement('A', ValueType.TEXT, AggregationType.NONE)));
+    stageA.setId(12);
+    ProgramStage stageB =
+        createProgramStage(
+            'B', Set.of(createDataElement('B', ValueType.TEXT, AggregationType.NONE)));
+    stageB.setId(9);
+    program.setProgramStages(Set.of(stageA, stageB));
+
+    when(configurationService.getConfiguration()).thenReturn(configuration);
+    when(configuration.getDataOutputPeriodTypes())
+        .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
+    when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
+    when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, 2019));
+    when(jdbcTemplate.queryForList(Mockito.anyString(), Mockito.eq(Integer.class)))
+        .thenReturn(List.of(2018, 2019));
+
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder().startTime(START_TIME).today(today).build();
+
+    List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
+    assertThat(tables, hasSize(1));
+
+    subject.populateTable(params, new AnalyticsTablePartition(tables.get(0)));
+
+    ArgumentCaptor<String> yearsSql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate).queryForList(yearsSql.capture(), Mockito.eq(Integer.class));
+    assertTrue(
+        yearsSql.getValue().contains("and ev.programstageid in (9,12)"), yearsSql.getValue());
+
+    ArgumentCaptor<String> populateSql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate).execute(populateSql.capture());
+    assertTrue(
+        populateSql.getValue().contains("and ev.programstageid in (9,12)"), populateSql.getValue());
+  }
+
+  @Test
   void testRegularAnalyticsTableHasUniqueKeyOnEvent() {
     Program program = createProgram('A');
     program.setProgramType(ProgramType.WITH_REGISTRATION);
@@ -378,6 +423,11 @@ class JdbcEventAnalyticsTableManagerDorisTest {
   void testRemoveUpdatedDataMaterializesKeysNativelyForRegistration() {
     Program program = createProgram('A');
     program.setProgramType(ProgramType.WITH_REGISTRATION);
+    ProgramStage programStage =
+        createProgramStage(
+            'A', Set.of(createDataElement('A', ValueType.TEXT, AggregationType.NONE)));
+    programStage.setId(7001);
+    program.setProgramStages(Set.of(programStage));
 
     Date lastFullTableUpdate = new DateTime(2019, 3, 1, 2, 0).toDate();
     Date lastLatestPartitionUpdate = new DateTime(2019, 3, 1, 9, 0).toDate();
@@ -403,6 +453,15 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
     assertThat(tables, hasSize(1));
 
+    ArgumentCaptor<String> newEventsSql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate, Mockito.atLeastOnce()).queryForList(newEventsSql.capture());
+    String newEvents =
+        newEventsSql.getAllValues().stream()
+            .filter(s -> s.contains("trackerevent"))
+            .findFirst()
+            .orElseThrow();
+    assertTrue(newEvents.contains("and ev.programstageid in (7001)"), newEvents);
+
     subject.removeUpdatedData(tables);
 
     ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
@@ -425,6 +484,7 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     assertTrue(insert.contains("trackerevent"));
     assertTrue(insert.contains("enrollment"));
     assertTrue(insert.contains("en.programid ="));
+    assertTrue(insert.contains("and ev.programstageid in (7001)"), insert);
     assertTrue(insert.contains("ev.lastupdated >="));
     assertTrue(insert.contains("ev.lastupdated <"));
     assertTrue(
