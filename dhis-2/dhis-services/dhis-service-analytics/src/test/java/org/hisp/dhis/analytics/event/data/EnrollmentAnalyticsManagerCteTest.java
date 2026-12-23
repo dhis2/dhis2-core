@@ -129,6 +129,8 @@ import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
@@ -1914,6 +1916,44 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     assertThat(generatedSql, not(containsString(".rn = 1")));
     String alias = joinAliasFor(generatedSql, "left", key);
     assertThat(generatedSql, containsString("order by " + alias + ".value asc nulls last"));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "EQ    | %s = 'At Risk'",
+        "NEQ   | %s != 'At Risk'",
+        "IEQ   | lower(%s) = 'at risk'",
+        "NIEQ  | lower(%s) != 'at risk'",
+        "LIKE  | %s like '%%At Risk%%'",
+        "ILIKE | %s ilike '%%At Risk%%'",
+        "SW    | %s like 'At Risk%%'",
+        "EW    | %s like '%%At Risk'"
+      })
+  void verifyEnrollmentStageItemFilterHasTheSameConditionInCteAndWhere(
+      QueryOperator operator, String condition) {
+    QueryItem item = stageScopedSortItem("H6uSAMO5WLD", ValueType.TEXT);
+    item.addFilter(new QueryFilter(operator, "At Risk"));
+
+    String generatedSql = enrollmentQuerySql(params -> params.addItemFilter(item));
+
+    String key = stageCteKey("H6uSAMO5WLD");
+    String alias = joinAliasFor(generatedSql, "left", key);
+    assertThat(cteBody(generatedSql, key), containsString(condition.formatted("\"H6uSAMO5WLD\"")));
+    assertThat(generatedSql, containsString("and " + condition.formatted(alias + ".value")));
+  }
+
+  @Test
+  void verifyEnrollmentStageNumericItemFilterComparesUnquotedValueInWhere() {
+    QueryItem item = stageScopedSortItem("UXz7xuGCEhU", ValueType.NUMBER);
+    item.addFilter(new QueryFilter(QueryOperator.IEQ, "3000"));
+
+    String generatedSql = enrollmentQuerySql(params -> params.addItemFilter(item));
+
+    String alias = joinAliasFor(generatedSql, "left", stageCteKey("UXz7xuGCEhU"));
+    assertThat(generatedSql, containsString("and " + alias + ".value = 3000"));
   }
 
   @Test
