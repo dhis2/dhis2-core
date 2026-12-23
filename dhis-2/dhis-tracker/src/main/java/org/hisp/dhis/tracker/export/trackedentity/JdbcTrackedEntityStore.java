@@ -175,10 +175,9 @@ class JdbcTrackedEntityStore {
 
     validateMaxTeLimit(params);
 
-    boolean granularAccessEnabled = isGranularAccessEnabled();
     final MapSqlParameterSource sqlParameters = new MapSqlParameterSource();
-    String sql = getQuery(params, null, sqlParameters, granularAccessEnabled);
-    return query(sql, sqlParameters, granularAccessEnabled);
+    String sql = getQuery(params, null, sqlParameters);
+    return query(sql, sqlParameters);
   }
 
   public Page<TrackedEntity> getTrackedEntities(
@@ -192,13 +191,9 @@ class JdbcTrackedEntityStore {
 
     validateMaxTeLimit(params);
 
-    boolean granularAccessEnabled = isGranularAccessEnabled();
     MapSqlParameterSource sqlParameters = new MapSqlParameterSource();
-    String sql = getQuery(params, pageParams, sqlParameters, granularAccessEnabled);
-    return new Page<>(
-        query(sql, sqlParameters, granularAccessEnabled),
-        pageParams,
-        () -> getTrackedEntityCount(params));
+    String sql = getQuery(params, pageParams, sqlParameters);
+    return new Page<>(query(sql, sqlParameters), pageParams, () -> getTrackedEntityCount(params));
   }
 
   /**
@@ -206,8 +201,8 @@ class JdbcTrackedEntityStore {
    * remaining fetches (attributes, enrollments, program owners) can key off it without a second
    * query for the ids.
    */
-  private List<TrackedEntity> query(
-      String sql, MapSqlParameterSource sqlParameters, boolean granularAccessEnabled) {
+  private List<TrackedEntity> query(String sql, MapSqlParameterSource sqlParameters) {
+    boolean granularAccessEnabled = isGranularAccessEnabled();
     List<TrackedEntity> trackedEntities = new ArrayList<>();
     namedParameterJdbcTemplate.query(
         sql,
@@ -353,16 +348,13 @@ class JdbcTrackedEntityStore {
    * }</pre>
    */
   private String getQuery(
-      TrackedEntityQueryParams params,
-      PageParams pageParams,
-      MapSqlParameterSource sqlParameters,
-      boolean granularAccessEnabled) {
+      TrackedEntityQueryParams params, PageParams pageParams, MapSqlParameterSource sqlParameters) {
     // The subquery narrows to the page's rows; the wide columns are then joined on so they are
     // only read for those rows and stay out of the subquery's DISTINCT. Order-by columns remain
     // in the subquery's select list, so the outer ORDER BY can still see them.
     StringBuilder sql = new StringBuilder("select ");
     sql.append(HYDRATION_COLUMNS);
-    if (granularAccessEnabled) {
+    if (isGranularAccessEnabled()) {
       sql.append(", te_data.readpermission");
     }
     sql.append(" from (");

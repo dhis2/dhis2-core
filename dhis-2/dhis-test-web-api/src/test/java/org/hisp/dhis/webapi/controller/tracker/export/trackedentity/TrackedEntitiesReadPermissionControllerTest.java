@@ -38,6 +38,7 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.hisp.dhis.external.conf.ConfigurationKey;
 import org.hisp.dhis.external.conf.DhisConfigurationProvider;
@@ -46,6 +47,8 @@ import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.relationship.RelationshipType;
 import org.hisp.dhis.security.Authorities;
 import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
+import org.hisp.dhis.tracker.model.Relationship;
+import org.hisp.dhis.tracker.model.RelationshipItem;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserRole;
@@ -68,6 +71,12 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
 
   /** Second tracked entity of the same type and org unit, left without read permission. */
   private static final String OTHER_TE = "QesgJkTyTCk";
+
+  /** Third tracked entity of the same type and org unit. */
+  private static final String THIRD_TE = "QS6w44flWAf";
+
+  /** Tracked entity of the same type in an org unit outside the scope of {@link #USER}. */
+  private static final String OUT_OF_SCOPE_TE = "H8732208127";
 
   /**
    * Program with an enrollment of {@link #TE} and one of another tracked entity, and a single event
@@ -373,6 +382,18 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
   }
 
   @Test
+  void shouldCountAllEnrollmentsWhenGranularAccessIsDisabledAndReadPermissionIsEmpty() {
+    switchContextToUser(user);
+
+    JsonObject response =
+        GET("/tracker/enrollments?program={program}&totalPages=true&fields=enrollment", PROGRAM)
+            .content(HttpStatus.OK);
+
+    assertEquals(2, getUids(response, "enrollments", "enrollment").size());
+    assertEquals(2, response.getObject("pager").getNumber("total").intValue());
+  }
+
+  @Test
   void shouldCountNoEventsWhenGranularAccessIsEnabledAndUserHasNoToken() {
     enableGranularAccess();
     switchContextToUser(user);
@@ -383,6 +404,91 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
 
     assertEquals(List.of(), getUids(response, "events", "event"));
     assertEquals(0, response.getObject("pager").getNumber("total").intValue());
+  }
+
+  @Test
+  void shouldGetEventWhenGranularAccessIsEnabledAndUserHasToken() {
+    setReadPermission(TE, "u_" + USER);
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/events/{id}", TE_EVENT).content(HttpStatus.OK);
+
+    JsonObject response =
+        GET("/tracker/events?program={program}&totalPages=true&fields=event", PROGRAM)
+            .content(HttpStatus.OK);
+
+    assertEquals(List.of(TE_EVENT), getUids(response, "events", "event"));
+    assertEquals(1, response.getObject("pager").getNumber("total").intValue());
+  }
+
+  @Test
+  void shouldNotGetTrackedEntityWhenReadPermissionIsPublicAndOrgUnitIsOutsideUserScope() {
+    setReadPermission(TE, "p");
+    setReadPermission(OUT_OF_SCOPE_TE, "p");
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    GET("/tracker/trackedEntities/{id}", OUT_OF_SCOPE_TE).content(HttpStatus.NOT_FOUND);
+
+    JsonObject response =
+        GET(
+                "/tracker/trackedEntities?trackedEntityType={type}&trackedEntities={te},{outOfScope}&totalPages=true&fields=trackedEntity",
+                TE_TYPE,
+                TE,
+                OUT_OF_SCOPE_TE)
+            .content(HttpStatus.OK);
+
+    assertEquals(List.of(TE), getUids(response, "trackedEntities", "trackedEntity"));
+    assertEquals(1, response.getObject("pager").getNumber("total").intValue());
+  }
+
+  @Test
+  void shouldGetOnlyRelationshipsToReadableTrackedEntitiesWhenGranularAccessIsEnabled() {
+    RelationshipType relationshipType =
+        manager.get(RelationshipType.class, TE_TO_TE_RELATIONSHIP_TYPE);
+    relationshipType.getSharing().setPublicAccess("rwrw----");
+    manager.update(relationshipType);
+    String readable = createRelationship(relationshipType, TE, THIRD_TE);
+    String hidden = createRelationship(relationshipType, TE, OTHER_TE);
+    setReadPermission(TE, "u_" + USER);
+    setReadPermission(THIRD_TE, "u_" + USER);
+    enableGranularAccess();
+    switchContextToUser(user);
+
+    assertEquals(Set.of(readable), getRelationshipsOfTrackedEntity());
+    GET("/tracker/relationships/{id}", hidden).content(HttpStatus.NOT_FOUND);
+
+    setReadPermission(OTHER_TE, "u_" + USER);
+
+    assertEquals(Set.of(readable, hidden), getRelationshipsOfTrackedEntity());
+    GET("/tracker/relationships/{id}", hidden).content(HttpStatus.OK);
+  }
+
+  private String createRelationship(RelationshipType type, String from, String to) {
+    Relationship relationship = new Relationship();
+    relationship.setRelationshipType(type);
+    relationship.setFrom(createRelationshipItem(relationship, from));
+    relationship.setTo(createRelationshipItem(relationship, to));
+    relationship.setAutoFields();
+    relationship.setKey(relationship.getUid());
+    relationship.setInvertedKey(relationship.getUid());
+    manager.save(relationship, false);
+    return relationship.getUid();
+  }
+
+  private RelationshipItem createRelationshipItem(Relationship relationship, String trackedEntity) {
+    RelationshipItem item = new RelationshipItem();
+    item.setRelationship(relationship);
+    item.setTrackedEntity(manager.get(TrackedEntity.class, trackedEntity));
+    return item;
+  }
+
+  private Set<String> getRelationshipsOfTrackedEntity() {
+    JsonObject response =
+        GET("/tracker/relationships?trackedEntity={id}&fields=relationship", TE)
+            .content(HttpStatus.OK);
+    return Set.copyOf(getUids(response, "relationships", "relationship"));
   }
 
   private static List<String> getUids(JsonObject response, String collection, String uidField) {
