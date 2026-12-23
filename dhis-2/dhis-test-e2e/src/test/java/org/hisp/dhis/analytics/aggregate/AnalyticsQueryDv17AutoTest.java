@@ -300,4 +300,136 @@ public class AnalyticsQueryDv17AutoTest extends AnalyticsApiTest {
         .body("errorCode", equalTo("E7154"))
         .body("devMessage", containsString("Check the server logs"));
   }
+
+  @Test
+  @DependsOn(
+      files = {"pi-event-with-program-aoc.json"},
+      delete = true)
+  public void programIndicatorProgramWithCategory() {
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("skipMeta=true")
+            .add("dimension=dx:nOmzZHWGizN,pe:2022,ou:ImspTQPwCqd,LFsZ8v5v7rq:RkbOhHwiOgW");
+
+    // When
+    ApiResponse response = actions.get(params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response, false, 1, 5, 5); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // metaData not found or is empty in response, skipping assertion.
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "dx", "Data", "TEXT", "java.lang.String", false, true);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "pe", "Period", "TEXT", "java.lang.String", false, true);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "ou",
+        "Organisation unit",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "LFsZ8v5v7rq",
+        "Implementing Partner",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "value", "Value", "NUMBER", "java.lang.Double", false, false);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "dx",
+            "nOmzZHWGizN",
+            "pe",
+            "2022",
+            "ou",
+            "ImspTQPwCqd",
+            "LFsZ8v5v7rq",
+            "RkbOhHwiOgW",
+            "value",
+            "2.0"));
+  }
+
+  @Test
+  @DependsOn(
+      files = {"pi-event-with-program-aoc.json"},
+      delete = true)
+  public void programIndicatorProgramWithCategoryInFilter() {
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("skipMeta=true")
+            .add("dimension=dx:nOmzZHWGizN,pe:2022,ou:ImspTQPwCqd")
+            .add("filter=LFsZ8v5v7rq:RkbOhHwiOgW");
+
+    // When
+    ApiResponse response = actions.get(params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response, false, 1, 4, 4); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // metaData not found or is empty in response, skipping assertion.
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "dx", "Data", "TEXT", "java.lang.String", false, true);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "pe", "Period", "TEXT", "java.lang.String", false, true);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "ou",
+        "Organisation unit",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "value", "Value", "NUMBER", "java.lang.Double", false, false);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("dx", "nOmzZHWGizN", "pe", "2022", "ou", "ImspTQPwCqd", "value", "2.0"));
+  }
 }

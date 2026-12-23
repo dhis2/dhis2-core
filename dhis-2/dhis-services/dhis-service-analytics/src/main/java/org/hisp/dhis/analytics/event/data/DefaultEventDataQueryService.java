@@ -81,6 +81,7 @@ import org.hisp.dhis.analytics.event.data.stage.StageQualifiedName;
 import org.hisp.dhis.analytics.event.data.stage.StageSortField;
 import org.hisp.dhis.analytics.table.EnrollmentAnalyticsColumnName;
 import org.hisp.dhis.analytics.table.EventAnalyticsColumnName;
+import org.hisp.dhis.analytics.util.QueryItemFilterParser;
 import org.hisp.dhis.analytics.util.RepeatableStageParamsHelper;
 import org.hisp.dhis.common.BaseDimensionalItemObject;
 import org.hisp.dhis.common.BaseDimensionalObject;
@@ -1000,7 +1001,7 @@ public class DefaultEventDataQueryService implements EventDataQueryService {
 
   private QueryItem getQueryItem(
       String dimensionString, Program program, EventOutputType type, Date relativePeriodDate) {
-    String[] split = dimensionString.split(DIMENSION_NAME_SEP);
+    String[] split = QueryItemFilterParser.split(dimensionString);
     QueryItem queryItem = resolveQueryItem(split[0], dimensionString, program, type);
 
     if (split.length > 1) {

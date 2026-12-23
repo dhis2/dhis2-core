@@ -32,22 +32,30 @@ package org.hisp.dhis.analytics.security;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_DIM_ID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.analytics.event.EventQueryParams;
+import org.hisp.dhis.analytics.event.data.DefaultEventQueryValidator;
+import org.hisp.dhis.category.Category;
+import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.common.BaseDimensionalObject;
+import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.DimensionService;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.IllegalQueryException;
+import org.hisp.dhis.common.RequestTypeAware.EndpointItem;
 import org.hisp.dhis.dataapproval.DataApprovalLevelService;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
+import org.hisp.dhis.program.Program;
 import org.hisp.dhis.security.acl.AclService;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.test.TestBase;
@@ -204,5 +212,139 @@ class DefaultAnalyticsSecurityManagerTest extends TestBase {
 
     assertEquals(1, constrainedOus.size());
     assertEquals(ouB.getUid(), constrainedOus.get(0).getUid());
+  }
+
+  @Test
+  void shouldApplyEventCategoryConstraintsInEventQuery() {
+    CategoryOption eventOption = createCategoryOption('A');
+    Category eventCategory = createCategory('A', eventOption);
+    Category enrollmentCategory = createCategory('E', createCategoryOption('E'));
+    Program program = programWithCategoryCombos(eventCategory, enrollmentCategory);
+
+    when(currentUser.isSuper()).thenReturn(false);
+    when(dimensionService.getCanReadDimensionItems(eventCategory.getUid()))
+        .thenReturn(List.of(eventOption));
+
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.EVENT)
+            .withProgram(program)
+            .withOrganisationUnits(List.of(ouB))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+
+    assertEquals(
+        List.of(eventOption), constrained.getDimensionOrFilterItems(eventCategory.getUid()));
+    assertTrue(constrained.isCategoryConstraintDimension(eventCategory.getUid()));
+    assertFalse(constrained.hasDimensionOrFilter(enrollmentCategory.getUid()));
+  }
+
+  @Test
+  void shouldApplyOnlyEnrollmentCategoryConstraintsInEnrollmentQuery() {
+    Category eventCategory = createCategory('A', createCategoryOption('A'));
+    CategoryOption enrollmentOption = createCategoryOption('E');
+    Category enrollmentCategory = createCategory('E', enrollmentOption);
+    Program program = programWithCategoryCombos(eventCategory, enrollmentCategory);
+
+    when(currentUser.isSuper()).thenReturn(false);
+    when(dimensionService.getCanReadDimensionItems(enrollmentCategory.getUid()))
+        .thenReturn(List.of(enrollmentOption));
+
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.ENROLLMENT)
+            .withProgram(program)
+            .withOrganisationUnits(List.of(ouB))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+
+    // The constraint on the enrollment category combo is added and marked, so that enrollments
+    // with the default attribute option combo still pass it. The (event) category combo is not a
+    // dimension of enrollment queries, so it gets no constraint.
+    assertEquals(
+        List.of(enrollmentOption),
+        constrained.getDimensionOrFilterItems(enrollmentCategory.getUid()));
+    assertTrue(constrained.isCategoryConstraintDimension(enrollmentCategory.getUid()));
+    assertFalse(constrained.hasDimensionOrFilter(eventCategory.getUid()));
+  }
+
+  @Test
+  void shouldPassValidationAfterApplyingUserConstraintsInEnrollmentQuery() {
+    // Program with a non-default event category combo (category A) and a non-default
+    // enrollment category combo (category E)
+    CategoryOption eventOption = createCategoryOption('A');
+    Category eventCategory = createCategory('A', eventOption);
+    CategoryOption enrollmentOption = createCategoryOption('E');
+    Category enrollmentCategory = createCategory('E', enrollmentOption);
+    Program program = programWithCategoryCombos(eventCategory, enrollmentCategory);
+
+    // A non-superuser who can read one option of each category
+    when(currentUser.isSuper()).thenReturn(false);
+    when(dimensionService.getCanReadDimensionItems(enrollmentCategory.getUid()))
+        .thenReturn(List.of(enrollmentOption));
+
+    // A plain enrollment query: no category in the request
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.ENROLLMENT)
+            .withProgram(program)
+            .withOrganisationUnits(List.of(ouB))
+            .withStartDate(getDate(2024, 1, 1))
+            .withEndDate(getDate(2024, 12, 31))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+    assertTrue(constrained.hasDimensionOrFilter(enrollmentCategory.getUid()));
+
+    DefaultEventQueryValidator validator = new DefaultEventQueryValidator(null);
+    assertDoesNotThrow(() -> validator.validate(constrained));
+  }
+
+  @Test
+  void shouldApplyUserCategoryConstraintInEnrollmentCategoryComboInEnrollmentQuery() {
+    CategoryOption eventOption = createCategoryOption('A');
+    Category eventCategory = createCategory('A', eventOption);
+    CategoryOption enrollmentOption = createCategoryOption('E');
+    Category enrollmentCategory = createCategory('E', enrollmentOption);
+    Category otherCategory = createCategory('R', createCategoryOption('R'));
+    Program program = programWithCategoryCombos(eventCategory, enrollmentCategory);
+
+    when(currentUser.isSuper()).thenReturn(false);
+    when(currentUser.getDimensionConstraints()).thenReturn(Set.of(enrollmentCategory));
+    when(dimensionService.getCanReadDimensionItems(enrollmentCategory.getUid()))
+        .thenReturn(List.of(enrollmentOption));
+
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withEndpointItem(EndpointItem.ENROLLMENT)
+            .withProgram(program)
+            .withOrganisationUnits(List.of(ouB))
+            .withStartDate(getDate(2024, 1, 1))
+            .withEndDate(getDate(2024, 12, 31))
+            .build();
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+
+    assertEquals(
+        List.of(enrollmentOption),
+        constrained.getDimensionOrFilterItems(enrollmentCategory.getUid()));
+    assertTrue(constrained.isCategoryConstraintDimension(enrollmentCategory.getUid()));
+    assertFalse(constrained.hasDimensionOrFilter(eventCategory.getUid()));
+    assertFalse(constrained.hasDimensionOrFilter(otherCategory.getUid()));
+
+    DefaultEventQueryValidator validator = new DefaultEventQueryValidator(null);
+    assertDoesNotThrow(() -> validator.validate(constrained));
+  }
+
+  private Program programWithCategoryCombos(Category eventCategory, Category enrollmentCategory) {
+    eventCategory.setDataDimensionType(DataDimensionType.ATTRIBUTE);
+    enrollmentCategory.setDataDimensionType(DataDimensionType.ATTRIBUTE);
+
+    Program program = createProgram('A');
+    program.setCategoryCombo(createCategoryCombo('A', eventCategory));
+    program.setEnrollmentCategoryCombo(createCategoryCombo('E', enrollmentCategory));
+    return program;
   }
 }

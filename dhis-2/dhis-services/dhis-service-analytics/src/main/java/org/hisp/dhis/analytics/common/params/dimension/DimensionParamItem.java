@@ -100,15 +100,16 @@ public class DimensionParamItem {
   }
 
   /**
-   * This method parses a string in the queryItem format into a DimensionParamItem by simply
-   * splitting the string by the dimension name separator (:). The first part is the operator and
-   * the second part is the value (or values, separated by (;) ).
+   * This method parses a string in the queryItem format into a DimensionParamItem by splitting the
+   * string on the first dimension name separator (:). The first part is the operator and the rest
+   * is the value (or values, separated by (;) ), which may itself contain (:), as in {@code
+   * ILIKE:http://domain.com}.
    *
    * @param item String to be parsed.
    * @return parsed DimensionParamItem.
    */
   private static DimensionParamItem ofQueryItemFormat(String item) {
-    String[] parts = item.split(DIMENSION_NAME_SEP);
+    String[] parts = item.split(DIMENSION_NAME_SEP, 2);
     AnalyticsQueryOperator queryOperator = AnalyticsQueryOperator.ofString(parts[0].trim());
     return new DimensionParamItem(queryOperator, getValues(parts[1]));
   }

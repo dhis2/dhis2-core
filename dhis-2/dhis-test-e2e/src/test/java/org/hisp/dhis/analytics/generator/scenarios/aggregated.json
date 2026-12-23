@@ -260,6 +260,20 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "programIndicatorProgramWithCategory",
+      "query": "/api/analytics.json?dimension=dx:JUDwywDtmEM&dimension=pe:2022&dimension=ou:ImspTQPwCqd&dimension=LFsZ8v5v7rq:RkbOhHwiOgW&skipMeta=true",
+      "version": {
+        "min": 41
+      }
+    },
+    {
+      "name": "programIndicatorProgramWithCategoryInFilter",
+      "query": "/api/analytics.json?dimension=dx:JUDwywDtmEM&dimension=pe:2022&dimension=ou:ImspTQPwCqd&filter=LFsZ8v5v7rq:RkbOhHwiOgW&skipMeta=true",
+      "version": {
+        "min": 41
+      }
     }
   ]
 }

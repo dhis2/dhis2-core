@@ -33,6 +33,8 @@ import static org.apache.commons.lang3.StringUtils.trimToEmpty;
 import static org.hisp.dhis.analytics.QueryKey.NO_VALUE;
 import static org.hisp.dhis.analytics.QueryKey.isNoValue;
 import static org.hisp.dhis.common.QueryOperator.IN;
+import static org.hisp.dhis.common.RequestTypeAware.EndpointItem.ENROLLMENT;
+import static org.hisp.dhis.common.RequestTypeAware.EndpointItem.EVENT;
 import static org.hisp.dhis.feedback.ErrorCode.E7229;
 import static org.hisp.dhis.feedback.ErrorCode.E7234;
 import static org.hisp.dhis.feedback.ErrorCode.E7247;
@@ -59,7 +61,6 @@ import org.hisp.dhis.common.IllegalQueryException;
 import org.hisp.dhis.common.QueryFilter;
 import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.common.QueryOperator;
-import org.hisp.dhis.common.RequestTypeAware;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.commons.collection.ListUtils;
 import org.hisp.dhis.feedback.ErrorCode;
@@ -179,8 +180,7 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
       return new ErrorMessage(ErrorCode.E7241);
     }
 
-    if (params.getEndpointItem() != null
-        && params.getEndpointItem().equals(RequestTypeAware.EndpointItem.EVENT)) {
+    if (params.getEndpointItem() != null && params.getEndpointItem().equals(EVENT)) {
       // Stage-prefixed dimensions must all use the same stage for EVENT queries
       Set<ProgramStage> distinctStages = params.getDistinctStages();
       if (distinctStages.size() > 1) {
@@ -291,6 +291,7 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
 
     Program program = params.getProgram();
     Set<String> programCategories = getProgramCategoryUids(program);
+    Set<String> programEnrollmentCategories = getProgramEnrollmentCategoryUids(program);
 
     // Check dimensions and filters for categories/COGS
     List<DimensionalObject> dynamicDimensions =
@@ -309,12 +310,24 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
 
       if (dim.getDimensionType() == DimensionType.CATEGORY
           && !programCategories.contains(dim.getDimensionName())
-          && !isIgnoredEnrollmentFilter(params, dim)) {
+          && params.getEndpointItem() == EVENT) {
+        return new ErrorMessage(ErrorCode.E7268, dim.getDimensionName(), program.getUid());
+      }
+
+      if (dim.getDimensionType() == DimensionType.CATEGORY
+          && dim.getProgramStage() != null
+          && params.getEndpointItem() == ENROLLMENT) {
+        return new ErrorMessage(ErrorCode.E7272, dim.getDimensionName());
+      }
+
+      if (dim.getDimensionType() == DimensionType.CATEGORY
+          && !programEnrollmentCategories.contains(dim.getDimensionName())
+          && params.getEndpointItem() == ENROLLMENT) {
         return new ErrorMessage(ErrorCode.E7268, dim.getDimensionName(), program.getUid());
       }
 
       if (dim.getDimensionType() == DimensionType.CATEGORY_OPTION_GROUP_SET
-          && params.getEndpointItem() == RequestTypeAware.EndpointItem.ENROLLMENT) {
+          && params.getEndpointItem() == ENROLLMENT) {
         return new ErrorMessage(ErrorCode.E7269, dim.getDimensionName());
       }
     }
@@ -323,26 +336,30 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
   }
 
   /**
-   * Checks if a category filter is left out of the enrollment SQL. Enrollment queries skip
-   * attribute category filters, such as user category dimension constraints, so they never
-   * reference an analytics table column.
-   */
-  private boolean isIgnoredEnrollmentFilter(EventQueryParams params, DimensionalObject dim) {
-    return params.getEndpointItem() == RequestTypeAware.EndpointItem.ENROLLMENT
-        && params.getFilters().contains(dim)
-        && JdbcEnrollmentAnalyticsManager.isAttributeCategory(dim);
-  }
-
-  /**
-   * Returns the uids of the categories the analytics tables hold a column for: the data dimension
-   * categories of the program's category combo, or none for the default category combo.
+   * Returns the uids of the event categories the analytics tables hold a column for: the data
+   * dimension categories of the program's category combo, or none for the default category combo.
    */
   private Set<String> getProgramCategoryUids(Program program) {
-    if (!program.hasNonDefaultCategoryCombo()) {
+    if (program.hasDefaultCategoryCombo() || program.getCategoryCombo() == null) {
       return Set.of();
     }
 
     return program.getCategoryCombo().getDataDimensionCategories().stream()
+        .map(Category::getUid)
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * Returns the uids of the enrollment categories the analytics tables hold a column for: the data
+   * dimension categories of the program's category combo, or none for the default category combo.
+   */
+  private Set<String> getProgramEnrollmentCategoryUids(Program program) {
+    if (program.hasDefaultEnrollmentCategoryCombo()
+        || program.getEnrollmentCategoryCombo() == null) {
+      return Set.of();
+    }
+
+    return program.getEnrollmentCategoryCombo().getDataDimensionCategories().stream()
         .map(Category::getUid)
         .collect(Collectors.toSet());
   }
@@ -435,34 +452,6 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
    */
   private String replaceDateTimeSeparators(String dateTime) {
     return Strings.CS.replace(dateTime, ".", ":", 2);
-  }
-
-  @Override
-  public void validateTableLayout(
-      EventQueryParams params, List<String> columns, List<String> rows) {
-    ErrorMessage violation = null;
-
-    if (columns != null) {
-      for (String column : columns) {
-        if (!params.hasDimension(column)) {
-          violation = new ErrorMessage(ErrorCode.E7126, column);
-        }
-      }
-    }
-
-    if (rows != null) {
-      for (String row : rows) {
-        if (!params.hasDimension(row)) {
-          violation = new ErrorMessage(ErrorCode.E7127, row);
-        }
-      }
-    }
-
-    if (violation != null) {
-      log.warn("Validation failed: {}", violation);
-
-      throw new IllegalQueryException(violation);
-    }
   }
 
   @Override

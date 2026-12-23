@@ -34,8 +34,10 @@ import static org.hisp.dhis.common.IdScheme.CODE;
 import static org.hisp.dhis.common.IdScheme.ID;
 import static org.hisp.dhis.common.IdScheme.NAME;
 import static org.hisp.dhis.common.IdScheme.UID;
+import static org.hisp.dhis.common.ValueType.ORGANISATION_UNIT;
 import static org.hisp.dhis.common.ValueType.TEXT;
 import static org.hisp.dhis.test.TestBase.createOrganisationUnit;
+import static org.hisp.dhis.test.TestBase.createProgramStage;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -47,12 +49,19 @@ import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.analytics.common.scheme.SchemeInfo.Settings;
 import org.hisp.dhis.analytics.data.handler.SchemeIdResponseMapper;
 import org.hisp.dhis.analytics.event.EventQueryParams;
+import org.hisp.dhis.analytics.event.data.OrganisationUnitResolver;
+import org.hisp.dhis.common.AnalyticsCustomHeader;
+import org.hisp.dhis.common.BaseDimensionalItemObject;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.GridHeader;
 import org.hisp.dhis.common.IdScheme;
+import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.i18n.I18nManager;
+import org.hisp.dhis.option.Option;
+import org.hisp.dhis.option.OptionSet;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
+import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.system.grid.ListGrid;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -63,9 +72,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 class SchemeIdHandlerTest {
   private final OrganisationUnitService organisationUnitService =
       mock(OrganisationUnitService.class);
+  private final OrganisationUnitResolver organisationUnitResolver =
+      mock(OrganisationUnitResolver.class);
   private final SchemeIdHandler handler =
       new SchemeIdHandler(
-          new SchemeIdResponseMapper(mock(I18nManager.class)), organisationUnitService);
+          new SchemeIdResponseMapper(mock(I18nManager.class)),
+          organisationUnitService,
+          organisationUnitResolver);
 
   @Test
   void schemeSettingsReturnsUIDWhenID() {
@@ -254,6 +267,194 @@ class SchemeIdHandlerTest {
     verifyNoInteractions(organisationUnitService);
   }
 
+  @ParameterizedTest
+  @MethodSource("outputSchemes")
+  void mapsStageOuColumn(IdScheme scheme, String expected) {
+    OrganisationUnit ou = registrationOu();
+    QueryItem stageOu = stageOuItem();
+    EventQueryParams params =
+        new EventQueryParams.Builder().addItem(stageOu).withOutputIdScheme(scheme).build();
+    when(organisationUnitService.getOrganisationUnitsByUid(Set.of(ou.getUid())))
+        .thenReturn(List.of(ou));
+    Grid grid = stageOuGrid(stageOu, ou.getUid());
+
+    handler.applyScheme(grid, params);
+
+    assertEquals(List.of(List.of(expected)), grid.getRows());
+  }
+
+  @Test
+  void resolvesStageOuAndRegistrationOuFacilitiesInOneBatch() {
+    OrganisationUnit stageFacility = createOrganisationUnit('B');
+    stageFacility.setCode("FACILITY_B");
+    OrganisationUnit registrationFacility = createOrganisationUnit('C');
+    registrationFacility.setCode("FACILITY_C");
+    QueryItem stageOu = stageOuItem();
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addItem(stageOu)
+            .withRegistrationOuDimension(List.of())
+            .withOutputIdScheme(CODE)
+            .build();
+    Set<String> uids = Set.of(stageFacility.getUid(), registrationFacility.getUid());
+    when(organisationUnitService.getOrganisationUnitsByUid(uids))
+        .thenReturn(List.of(stageFacility, registrationFacility));
+    Grid grid = new ListGrid().addHeader(stageOuHeader(stageOu)).addHeader(registrationOuHeader());
+    grid.addRow().addValue(stageFacility.getUid()).addValue(registrationFacility.getUid());
+
+    handler.applyScheme(grid, params);
+
+    assertEquals(List.of(List.of("FACILITY_B", "FACILITY_C")), grid.getRows());
+    verify(organisationUnitService).getOrganisationUnitsByUid(uids);
+    verifyNoMoreInteractions(organisationUnitService);
+  }
+
+  @Test
+  void reusesOrdinaryOuItemsForStageOuColumn() {
+    OrganisationUnit ou = registrationOu();
+    QueryItem stageOu = stageOuItem();
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addItem(stageOu)
+            .withOrganisationUnits(List.of(ou))
+            .withOutputIdScheme(CODE)
+            .build();
+    Grid grid = stageOuGrid(stageOu, ou.getUid());
+
+    handler.applyScheme(grid, params);
+
+    assertEquals(List.of(List.of("OU_264")), grid.getRows());
+    verifyNoInteractions(organisationUnitService);
+  }
+
+  @ParameterizedTest
+  @MethodSource("unmappedSchemes")
+  void doesNotFetchStageOuFacilitiesWhenNoOuConversionIsNeeded(IdScheme general, IdScheme orgUnit) {
+    QueryItem stageOu = stageOuItem();
+    EventQueryParams params =
+        new EventQueryParams.Builder().addItem(stageOu).withOutputIdScheme(general).build();
+    params.setOutputOrgUnitIdScheme(orgUnit);
+    Grid grid = stageOuGrid(stageOu, "facility001");
+
+    handler.applyScheme(grid, params);
+
+    assertEquals(List.of(List.of("facility001")), grid.getRows());
+    verifyNoInteractions(organisationUnitService);
+  }
+
+  @Test
+  void mapsReturnedStageOuOnlyInItsOwnColumn() {
+    OrganisationUnit facility = registrationOu();
+    QueryItem stageOu = stageOuItem();
+    EventQueryParams params =
+        new EventQueryParams.Builder().addItem(stageOu).withOutputIdScheme(NAME).build();
+    when(organisationUnitService.getOrganisationUnitsByUid(Set.of(facility.getUid())))
+        .thenReturn(List.of(facility));
+    Grid grid = new ListGrid().addHeader(stageOuHeader(stageOu)).addHeader(enrollmentOuHeader());
+    grid.addRow().addValue(facility.getUid()).addValue(facility.getUid());
+
+    handler.applyScheme(grid, params);
+
+    assertEquals(List.of(List.of("Bo", facility.getUid())), grid.getRows());
+  }
+
+  @Test
+  void mapsReturnedRegistrationOuOnlyInItsOwnColumn() {
+    OrganisationUnit facility = registrationOu();
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withRegistrationOuDimension(List.of())
+            .withOutputIdScheme(NAME)
+            .build();
+    when(organisationUnitService.getOrganisationUnitsByUid(Set.of(facility.getUid())))
+        .thenReturn(List.of(facility));
+    Grid grid = new ListGrid().addHeader(registrationOuHeader()).addHeader(enrollmentOuHeader());
+    grid.addRow().addValue(facility.getUid()).addValue(facility.getUid());
+
+    handler.applyScheme(grid, params);
+
+    assertEquals(List.of(List.of("Bo", facility.getUid())), grid.getRows());
+  }
+
+  @Test
+  void convertsReturnedOrgUnitsOnceWhenTheNameMatchesAnOptionCode() {
+    OrganisationUnit facility = registrationOu();
+    QueryItem stageOu = stageOuItem();
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addItem(stageOu)
+            .addItemFilter(optionItemWithCode(facility.getName()))
+            .withRegistrationOuDimension(List.of())
+            .withOutputIdScheme(NAME)
+            .build();
+    when(organisationUnitService.getOrganisationUnitsByUid(Set.of(facility.getUid())))
+        .thenReturn(List.of(facility));
+    Grid grid = new ListGrid().addHeader(stageOuHeader(stageOu)).addHeader(registrationOuHeader());
+    grid.addRow().addValue(facility.getUid()).addValue(facility.getUid());
+
+    handler.applyScheme(grid, params);
+
+    assertEquals(List.of(List.of("Bo", "Bo")), grid.getRows());
+  }
+
+  private QueryItem optionItemWithCode(String code) {
+    OptionSet optionSet =
+        new OptionSet("Districts", TEXT, List.of(new Option("Bo district", code)));
+    return new QueryItem(new BaseDimensionalItemObject("districtDe1"), null, TEXT, null, optionSet);
+  }
+
+  /**
+   * The table layout matches stage org unit cells by the output id of each requested stage org
+   * unit, so the response map must hold those org units as well.
+   */
+  @ParameterizedTest
+  @MethodSource("outputSchemes")
+  void schemeIdResponseMapIncludesStageOrgUnits(IdScheme scheme, String expected) {
+    OrganisationUnit ou = registrationOu();
+    QueryItem stageOu = stageOuItem();
+    EventQueryParams params =
+        new EventQueryParams.Builder().addItem(stageOu).withOutputIdScheme(scheme).build();
+    when(organisationUnitResolver.resolveOrgUnitsGroupedByLevel(params, stageOu))
+        .thenReturn(Map.of(2, List.of(ou)));
+
+    Map<String, String> schemeIdResponseMap = handler.getSchemeIdResponseMap(params);
+
+    assertEquals(expected, schemeIdResponseMap.getOrDefault(ou.getUid(), ou.getUid()));
+  }
+
+  private GridHeader registrationOuHeader() {
+    return new GridHeader("registrationou", "Registration org unit", TEXT, false, true);
+  }
+
+  private GridHeader enrollmentOuHeader() {
+    return new GridHeader("enrollmentou", "Enrollment org unit", TEXT, false, true);
+  }
+
+  private QueryItem stageOuItem() {
+    ProgramStage stage = createProgramStage('A', 0);
+    stage.setUid("Zj7UnCAulEk");
+    QueryItem item =
+        new QueryItem(new BaseDimensionalItemObject("ou"), null, ORGANISATION_UNIT, null, null)
+            .withCustomHeader(AnalyticsCustomHeader.forOrgUnit(stage));
+    item.setProgramStage(stage);
+    return item;
+  }
+
+  private GridHeader stageOuHeader(QueryItem stageOu) {
+    return new GridHeader(
+        stageOu.getProgramStage().getUid() + ".ou",
+        "Organisation unit",
+        ORGANISATION_UNIT,
+        false,
+        true);
+  }
+
+  private Grid stageOuGrid(QueryItem stageOu, String... uids) {
+    Grid grid = new ListGrid().addHeader(stageOuHeader(stageOu));
+    for (String uid : uids) grid.addRow().addValue(uid);
+    return grid;
+  }
+
   private OrganisationUnit registrationOu() {
     OrganisationUnit ou = createOrganisationUnit('A');
     ou.setUid("O6uvpzGd5pu");
@@ -263,10 +464,7 @@ class SchemeIdHandlerTest {
   }
 
   private Grid registrationGrid(String... uids) {
-    Grid grid =
-        new ListGrid()
-            .addHeader(
-                new GridHeader("registrationou", "Registration org unit", TEXT, false, true));
+    Grid grid = new ListGrid().addHeader(registrationOuHeader());
     for (String uid : uids) grid.addRow().addValue(uid);
     return grid;
   }
