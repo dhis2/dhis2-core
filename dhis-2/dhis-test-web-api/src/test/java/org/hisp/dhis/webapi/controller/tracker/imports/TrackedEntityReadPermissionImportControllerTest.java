@@ -158,7 +158,12 @@ class TrackedEntityReadPermissionImportControllerTest
 
   @Test
   void shouldFailWhenReadPermissionHasInvalidUid() {
-    postTrackedEntities(trackedEntity(TE, "{\"users\": [\"abc\"]}")).error(HttpStatus.BAD_REQUEST);
+    String message =
+        postTrackedEntities(trackedEntity(TE, "{\"users\": [\"abc\"]}"))
+            .error(HttpStatus.BAD_REQUEST)
+            .getMessage();
+
+    assertTrue(message.contains("UID must be an alphanumeric string"), message);
   }
 
   /** An async import stores the payload as JSON, which the import job then reads. */
