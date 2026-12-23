@@ -45,6 +45,7 @@ import org.hisp.dhis.test.e2e.helpers.QueryParamsBuilder;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIf;
 
 /** Groups e2e tests for "/events/query" endpoint. */
 public class EventsQuery10AutoTest extends AnalyticsApiTest {
@@ -557,6 +558,7 @@ public class EventsQuery10AutoTest extends AnalyticsApiTest {
   }
 
   @Test
+  @DisabledIf(value = "isDoris", disabledReason = "Doris does not support ILIKE (DHIS2-22847)")
   public void attributeTextFilterContainsNv() throws JSONException {
     // Read the 'expect.postgis' system property at runtime to adapt assertions.
     boolean expectPostgis = isPostgres();
@@ -633,6 +635,7 @@ public class EventsQuery10AutoTest extends AnalyticsApiTest {
   }
 
   @Test
+  @DisabledIf(value = "isDoris", disabledReason = "Doris does not support ILIKE (DHIS2-22847)")
   public void textFilterNotEqualsLowerCaseNv() throws JSONException {
     // Read the 'expect.postgis' system property at runtime to adapt assertions.
     boolean expectPostgis = isPostgres();
