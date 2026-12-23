@@ -38,6 +38,7 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1102;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1105;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1324;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1325;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1327;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4019;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4020;
 
@@ -48,6 +49,7 @@ import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
@@ -75,6 +77,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
   private final AclService aclService;
   private final TrackerOwnershipManager ownershipAccessManager;
   private final TrackerProgramService trackerProgramService;
+  private final DhisConfigurationProvider config;
 
   @Override
   public List<ErrorMessage> canRead(
@@ -94,6 +97,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
       errors.add(new ErrorMessage(E1325, user.getUid(), List.of(user.getUid())));
     }
     checkTrackedEntityProgramAccess(errors, user, tetPrograms, trackedEntity);
+    checkTrackedEntityGranularReadPermission(errors, user, trackedEntity);
 
     return errors;
   }
@@ -174,6 +178,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     List<ErrorMessage> errors = new ArrayList<>();
     checkDataReadAccessToProgram(errors, user, program);
     checkDataReadAccessToProgramTrackedEntityType(errors, user, program);
+    checkTrackedEntityGranularReadPermission(errors, user, enrollment.getTrackedEntity());
     checkOwnershipAccess(errors, user, enrollment.getTrackedEntity(), program);
     checkDataReadAccessToCategoryOptionCombo(errors, user, enrollment.getAttributeOptionCombo());
 
@@ -255,6 +260,8 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     checkDataReadAccessToProgram(errors, user, program);
     checkDataReadAccessToProgramStage(errors, user, programStage);
     checkDataReadAccessToProgramTrackedEntityType(errors, user, program);
+    checkTrackedEntityGranularReadPermission(
+        errors, user, event.getEnrollment().getTrackedEntity());
     checkOwnershipAccess(errors, user, event.getEnrollment().getTrackedEntity(), program);
     checkDataReadAccessToCategoryOptionCombo(errors, user, event.getAttributeOptionCombo());
     checkDataReadAccessToCategoryOptionCombo(
@@ -657,6 +664,14 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
         .noneMatch(p -> ownershipAccessManager.hasAccess(user, trackedEntity, p))) {
       errors.add(
           new ErrorMessage(E1324, user.getUid(), List.of(user.getUid(), trackedEntity.getUid())));
+    }
+  }
+
+  private void checkTrackedEntityGranularReadPermission(
+      List<ErrorMessage> errors, UserDetails user, TrackedEntity trackedEntity) {
+    if (!TrackerPermissionTokens.canRead(trackedEntity.getReadPermission(), user, config)) {
+      errors.add(
+          new ErrorMessage(E1327, user.getUid(), List.of(user.getUid(), trackedEntity.getUid())));
     }
   }
 }

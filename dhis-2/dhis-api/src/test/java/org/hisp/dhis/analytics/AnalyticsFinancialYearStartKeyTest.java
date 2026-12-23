@@ -33,6 +33,7 @@ import static org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey.FINANCIAL_Y
 import static org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey.FINANCIAL_YEAR_AUGUST;
 import static org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey.FINANCIAL_YEAR_FEBRUARY;
 import static org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey.FINANCIAL_YEAR_JULY;
+import static org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey.FINANCIAL_YEAR_NOVEMBER;
 import static org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey.FINANCIAL_YEAR_OCTOBER;
 import static org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey.FINANCIAL_YEAR_SEPTEMBER;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -41,6 +42,7 @@ import org.hisp.dhis.period.FinancialAprilPeriodType;
 import org.hisp.dhis.period.FinancialAugustPeriodType;
 import org.hisp.dhis.period.FinancialFebruaryPeriodType;
 import org.hisp.dhis.period.FinancialJulyPeriodType;
+import org.hisp.dhis.period.FinancialNovemberPeriodType;
 import org.hisp.dhis.period.FinancialOctoberPeriodType;
 import org.hisp.dhis.period.FinancialSeptemberPeriodType;
 import org.junit.jupiter.api.Test;
@@ -57,5 +59,7 @@ class AnalyticsFinancialYearStartKeyTest {
     assertEquals(
         FINANCIAL_YEAR_SEPTEMBER.getFinancialPeriodType(), new FinancialSeptemberPeriodType());
     assertEquals(FINANCIAL_YEAR_OCTOBER.getFinancialPeriodType(), new FinancialOctoberPeriodType());
+    assertEquals(
+        FINANCIAL_YEAR_NOVEMBER.getFinancialPeriodType(), new FinancialNovemberPeriodType());
   }
 }

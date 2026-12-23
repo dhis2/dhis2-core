@@ -30,6 +30,7 @@
 package org.hisp.dhis.analytics.table;
 
 import static java.lang.String.join;
+import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
 import static org.apache.commons.collections4.CollectionUtils.isEmpty;
@@ -92,6 +93,7 @@ import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.period.PeriodDataProvider;
 import org.hisp.dhis.period.PeriodType;
 import org.hisp.dhis.program.Program;
+import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.program.ProgramType;
 import org.hisp.dhis.resourcetable.ResourceTableService;
 import org.hisp.dhis.setting.SystemSettings;
@@ -376,11 +378,13 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 from ${trackerevent} ev \
                 inner join ${enrollment} en on ev.enrollmentid=en.enrollmentid \
                 where en.programid = ${programId} \
+                and ${programStageFilter} \
                 and ev.lastupdated >= '${startDate}' \
                 and ev.lastupdated < '${endDate}' \
                 limit 1;""",
             Map.of(
                 "programId", String.valueOf(program.getId()),
+                "programStageFilter", getProgramStageFilter(program),
                 "startDate", toLongDate(startDate),
                 "endDate", toLongDate(endDate)));
 
@@ -425,11 +429,13 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                   from ${trackerevent} ev \
                   inner join ${enrollment} en on ev.enrollmentid=en.enrollmentid \
                   where en.programid = ${programId} \
+                  and ${programStageFilter} \
                   and ev.lastupdated >= '${startDate}' \
                   and ev.lastupdated < '${endDate}');""",
               Map.of(
                   "tableName", sqlBuilder.qualifyTable(table.getMainName()),
                   "programId", String.valueOf(program.getId()),
+                  "programStageFilter", getProgramStageFilter(program),
                   "startDate", toLongDate(partition.getStartDate()),
                   "endDate", toLongDate(partition.getEndDate())));
     } else {
@@ -508,10 +514,12 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
             from ${trackerevent} ev \
             inner join ${enrollment} en on ev.enrollmentid=en.enrollmentid \
             where en.programid = ${programId} \
+            and ${programStageFilter} \
             and ev.lastupdated >= '${startDate}' and ev.lastupdated < '${endDate}';""",
             Map.of(
                 "keysTableName", quote(keysTableName),
                 "programId", String.valueOf(program.getId()),
+                "programStageFilter", getProgramStageFilter(program),
                 "startDate", toLongDate(partition.getStartDate()),
                 "endDate", toLongDate(partition.getEndDate())));
 
@@ -724,6 +732,7 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 ${extraJoinClause}\
                 where ev.lastupdated < '${startTime}' ${partitionClause} \
                 and pr.programid = ${programId} \
+                and ${programStageFilter} \
                 and (${eventDateExpression}) is not null \
                 and (ougs.startdate is null or dps.monthstartdate=ougs.startdate) \
                 and dps.year >= ${firstYear} \
@@ -736,6 +745,7 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 Map.entry("attributeJoinClause", attributeJoinClause),
                 Map.entry("startTime", toLongDate(params.getStartTime())),
                 Map.entry("programId", String.valueOf(program.getId())),
+                Map.entry("programStageFilter", getProgramStageFilter(program)),
                 Map.entry("enDeletedClause", sqlBuilder.isFalse("en", "deleted")),
                 Map.entry("teDeletedClause", sqlBuilder.isFalse("te", "deleted")),
                 Map.entry("firstYear", String.valueOf(firstYear)),
@@ -1238,6 +1248,7 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 from ${trackerevent} ev \
                 inner join ${enrollment} en on ev.enrollmentid = en.enrollmentid \
                 where ev.lastupdated <= '${startTime}' and en.programid = ${programId} \
+                and ${programStageFilter} \
                 and (${eventDateExpression}) is not null \
                 and (${eventDateExpression}) > '1000-01-01' \
                 and ${evDeletedClause} \
@@ -1249,9 +1260,35 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 "evDeletedClause", sqlBuilder.isFalse("ev", "deleted"),
                 "startTime", toLongDate(params.getStartTime()),
                 "programId", String.valueOf(program.getId()),
+                "programStageFilter", getProgramStageFilter(program),
                 "fromDateClause", fromDateClause,
                 "firstYear", String.valueOf(firstYear),
                 "latestYear", String.valueOf(lastYear))));
+  }
+
+  /**
+   * Returns a filter on the stage of a tracker event, for the stages of the given program. The
+   * program of a tracker event is only reachable through a join. A database which reads the event
+   * table through a federated connection (Doris) does not push a filter on a joined table to the
+   * source database, so it reads every tracker event of every program for each program. It does
+   * push a filter on a column of the event table itself. A program without stages has no events, so
+   * the filter for it matches no row.
+   *
+   * @param program the {@link Program}.
+   * @return a filter on {@code ev.programstageid}.
+   */
+  private String getProgramStageFilter(Program program) {
+    if (program.getProgramStages().isEmpty()) {
+      return "1 = 0";
+    }
+
+    String ids =
+        program.getProgramStages().stream()
+            .mapToLong(ProgramStage::getId)
+            .sorted()
+            .mapToObj(String::valueOf)
+            .collect(joining(","));
+    return "ev.programstageid in (" + ids + ")";
   }
 
   /**
