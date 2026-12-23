@@ -168,21 +168,18 @@ public class Dhis2OAuth2ClientServiceImpl
     this.clientStore.save(client, userDetails, false);
   }
 
-  @Transactional(readOnly = true)
-  @Override
-  @CheckForNull
-  public RegisteredClient findByUID(String uid) {
-    Assert.hasText(uid, "uid cannot be empty");
-    Dhis2OAuth2Client client = this.clientStore.getByUidNoAcl(uid);
-    return client != null ? toObject(client) : null;
-  }
-
+  /**
+   * {@inheritDoc}
+   *
+   * <p>{@link #toObject} builds every {@link RegisteredClient} with the client UID as its id, so
+   * the id is looked up as a UID, never as the OAuth2 {@code client_id}.
+   */
   @Transactional(readOnly = true)
   @Override
   @CheckForNull
   public RegisteredClient findById(String id) {
     Assert.hasText(id, "id cannot be empty");
-    Dhis2OAuth2Client client = this.clientStore.getByClientId(id);
+    Dhis2OAuth2Client client = this.clientStore.getByUidNoAcl(id);
     return client != null ? toObject(client) : null;
   }
 

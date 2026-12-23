@@ -1294,11 +1294,11 @@ public class DefaultUserService implements UserService {
   }
 
   /**
-   * Creates a minimal principal used only to look up sessions in the {@link SessionRegistry}. The
-   * in-memory registry matches principals by {@link UserDetailsImpl} equality, which includes the
-   * username only, and the Redis-backed registry resolves principals by name (username). Building
-   * this instead of loading the full user avoids one user fetch plus full {@code UserDetails}
-   * hydration (groups, roles, org units) per invalidated user.
+   * Creates a minimal principal used only to look up sessions in the {@link SessionRegistry}. Both
+   * the in-memory and the Redis-backed registry resolve principals by name (username), and {@link
+   * UserDetailsImpl} equality also covers the username only. Building this instead of loading the
+   * full user avoids one user fetch plus full {@code UserDetails} hydration (groups, roles, org
+   * units) per invalidated user.
    */
   private static UserDetails sessionLookupPrincipal(String username) {
     return UserDetailsImpl.builder()
