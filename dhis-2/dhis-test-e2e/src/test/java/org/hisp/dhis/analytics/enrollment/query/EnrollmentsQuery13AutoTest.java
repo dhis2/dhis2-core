@@ -45,6 +45,8 @@ import org.hisp.dhis.test.e2e.helpers.QueryParamsBuilder;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIf;
+import org.junit.jupiter.api.condition.EnabledIf;
 
 /** Groups e2e tests for "/enrollments/query" endpoint. */
 public class EnrollmentsQuery13AutoTest extends AnalyticsApiTest {
@@ -584,6 +586,7 @@ public class EnrollmentsQuery13AutoTest extends AnalyticsApiTest {
   }
 
   @Test
+  @DisabledIf(value = "isDoris", disabledReason = "Doris does not support ILIKE (DHIS2-22847)")
   public void attributeTextFilterContainsNv() throws JSONException {
     // Read the 'expect.postgis' system property at runtime to adapt assertions.
     boolean expectPostgis = isPostgres();
@@ -709,6 +712,10 @@ public class EnrollmentsQuery13AutoTest extends AnalyticsApiTest {
   }
 
   @Test
+  @EnabledIf(
+      value = "isPostgres",
+      disabledReason =
+          "Doris does not support ILIKE (DHIS2-22847), ClickHouse returns missing values (DHIS2-22846)")
   public void stageTextFilterDoesNotContainNv() throws JSONException {
     // Read the 'expect.postgis' system property at runtime to adapt assertions.
     boolean expectPostgis = isPostgres();
@@ -787,6 +794,10 @@ public class EnrollmentsQuery13AutoTest extends AnalyticsApiTest {
   }
 
   @Test
+  @EnabledIf(
+      value = "isPostgres",
+      disabledReason =
+          "Doris does not support ILIKE (DHIS2-22847), ClickHouse returns missing values (DHIS2-22846)")
   public void stageTextItemFilterDoesNotContainNv() throws JSONException {
     // Read the 'expect.postgis' system property at runtime to adapt assertions.
     boolean expectPostgis = isPostgres();
