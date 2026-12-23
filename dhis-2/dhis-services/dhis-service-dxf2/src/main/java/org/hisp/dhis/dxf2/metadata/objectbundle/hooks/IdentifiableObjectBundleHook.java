@@ -30,26 +30,33 @@
 package org.hisp.dhis.dxf2.metadata.objectbundle.hooks;
 
 import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
 import lombok.AllArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.ListUtils;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectUtils;
 import org.hisp.dhis.common.SortableObject;
 import org.hisp.dhis.dxf2.metadata.objectbundle.ObjectBundle;
+import org.hisp.dhis.dxf2.metadata.objectbundle.StaleSharing;
 import org.hisp.dhis.hibernate.HibernateProxyUtils;
 import org.hisp.dhis.preheat.PreheatIdentifier;
 import org.hisp.dhis.schema.Property;
 import org.hisp.dhis.schema.Schema;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.sharing.AccessObject;
 import org.hisp.dhis.system.util.ReflectionUtils;
 import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.sharing.Sharing;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 /**
  * @author Morten Olav Hansen <mortenoh@gmail.com>
  */
+@Slf4j
 @Component
 @Order(0)
 @AllArgsConstructor
@@ -132,6 +139,7 @@ public class IdentifiableObjectBundleHook extends AbstractObjectBundleHook<Ident
     object.setLastUpdatedBy(getSession().getReference(User.class, bundle.getUserDetails().getId()));
 
     handleCreatedByProperty(object, persistedObject, bundle);
+    removeStaleSharing(object, persistedObject, bundle);
 
     Schema schema = schemaService.getSchema(HibernateProxyUtils.getRealClass(object));
     handleSortOrder(object, bundle, schema);
@@ -156,6 +164,37 @@ public class IdentifiableObjectBundleHook extends AbstractObjectBundleHook<Ident
       object.setCreatedBy(persistedObject.getCreatedBy());
       bundle.getPreheat().put(PreheatIdentifier.UID, object.getCreatedBy());
     }
+  }
+
+  /** Removes deleted users and user groups, so that the update does not store them again. */
+  private void removeStaleSharing(
+      IdentifiableObject object, IdentifiableObject persistedObject, ObjectBundle bundle) {
+    if (bundle.isSkipSharing()) return;
+
+    Sharing sharing = object.getSharing();
+    if (!sharing.hasUserAccesses() && !sharing.hasUserGroupAccesses()) return;
+
+    StaleSharing staleSharing = StaleSharing.of(object, persistedObject, bundle);
+    if (sharing.hasUserAccesses()) {
+      removeEntries(object, sharing.getUsers(), staleSharing::isStaleUser);
+    }
+    if (sharing.hasUserGroupAccesses()) {
+      removeEntries(object, sharing.getUserGroups(), staleSharing::isStaleUserGroup);
+    }
+  }
+
+  private static <T extends AccessObject> void removeEntries(
+      IdentifiableObject object, Map<String, T> entries, Predicate<Map.Entry<String, T>> isStale) {
+    List<String> stale =
+        entries.entrySet().stream().filter(isStale).map(Map.Entry::getKey).toList();
+    if (stale.isEmpty()) return;
+
+    stale.forEach(entries::remove);
+    log.info(
+        "Removed deleted users or user groups {} from the sharing of {} {}",
+        stale,
+        object.getClass().getSimpleName(),
+        object.getUid());
   }
 
   private void handleSkipSharing(IdentifiableObject identifiableObject, ObjectBundle bundle) {
