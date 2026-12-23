@@ -36,7 +36,6 @@ import static org.hisp.dhis.user.UserService.RECOVERY_LOCKOUT_MINS;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.Objects;
-import javax.annotation.CheckForNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -52,7 +51,6 @@ import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.feedback.HiddenNotFoundException;
 import org.hisp.dhis.setting.SystemSettings;
-import org.hisp.dhis.system.util.ValidationUtils;
 import org.hisp.dhis.user.CredentialsInfo;
 import org.hisp.dhis.user.PasswordValidationResult;
 import org.hisp.dhis.user.PasswordValidationService;
@@ -213,7 +211,7 @@ public class UserAccountController {
   @PostMapping("/updatePassword")
   @ResponseStatus(HttpStatus.OK)
   public WebMessage updatePassword(@RequestBody UpdatePasswordRequest request)
-      throws BadRequestException, ForbiddenException {
+      throws BadRequestException, ConflictException, ForbiddenException {
     userAccountService.updateExpiredPassword(
         request.getUsername(), request.getOldPassword(), request.getNewPassword());
     return ok("Password updated");
@@ -238,22 +236,14 @@ public class UserAccountController {
    * so an exact match wins over the stripped form.
    */
   private User getUser(String input) throws HiddenNotFoundException {
-    User user = findUserByEmailOrUsername(input);
+    User user = userAccountService.findUserByEmailOrUsername(input);
     String stripped = Usernames.stripEdgeWhitespace(input);
     if (user == null && !Objects.equals(stripped, input)) {
-      user = findUserByEmailOrUsername(stripped);
+      user = userAccountService.findUserByEmailOrUsername(stripped);
     }
     if (user == null) {
       throw new HiddenNotFoundException("User does not exist: " + input);
     }
     return user;
-  }
-
-  @CheckForNull
-  private User findUserByEmailOrUsername(String emailOrUsername) {
-    if (ValidationUtils.emailIsValid(emailOrUsername)) {
-      return userService.getUserByEmail(emailOrUsername);
-    }
-    return userService.getUserByUsername(emailOrUsername);
   }
 }
