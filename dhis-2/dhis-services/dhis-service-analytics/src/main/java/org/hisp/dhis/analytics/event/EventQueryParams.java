@@ -40,6 +40,7 @@ import static org.hisp.dhis.common.DimensionalObject.PERIOD_DIM_ID;
 import static org.hisp.dhis.common.DimensionalObjectUtils.asList;
 import static org.hisp.dhis.common.DimensionalObjectUtils.asTypedList;
 import static org.hisp.dhis.common.RequestTypeAware.EndpointAction.QUERY;
+import static org.hisp.dhis.organisationunit.OrganisationUnit.KEY_USER_ORGUNIT;
 
 import com.google.common.base.MoreObjects;
 import java.util.ArrayList;
@@ -51,10 +52,12 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Getter;
 import org.apache.commons.collections4.MapUtils;
 import org.hisp.dhis.analytics.AggregationType;
@@ -80,6 +83,7 @@ import org.hisp.dhis.common.DisplayProperty;
 import org.hisp.dhis.common.IdScheme;
 import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.common.OrganisationUnitSelectionMode;
+import org.hisp.dhis.common.QueryFilter;
 import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.common.RequestTypeAware.EndpointAction;
 import org.hisp.dhis.common.RequestTypeAware.EndpointItem;
@@ -562,6 +566,19 @@ public class EventQueryParams extends DataQueryParams {
     }
   }
 
+  /**
+   * Returns true if a query item or item filter has a filter with a user org unit keyword
+   * (USER_ORGUNIT, USER_ORGUNIT_CHILDREN, USER_ORGUNIT_GRANDCHILDREN), for example an org unit data
+   * element filter.
+   */
+  private boolean hasUserOrgUnitItemFilter() {
+    return Stream.concat(items.stream(), itemFilters.stream())
+        .flatMap(item -> item.getFilters().stream())
+        .map(QueryFilter::getFilter)
+        .filter(Objects::nonNull)
+        .anyMatch(filter -> filter.contains(KEY_USER_ORGUNIT));
+  }
+
   /** Returns a unique key representing this query. The key is suitable for caching. */
   @Override
   public String getKey() {
@@ -574,6 +591,15 @@ public class EventQueryParams extends DataQueryParams {
     eventStatus.forEach(status -> key.add("eventStatus", "[" + status + "]"));
     asc.forEach(e -> e.getItem().getUid());
     desc.forEach(e -> e.getItem().getUid());
+
+    // Item filters such as an org unit data element filter with USER_ORGUNIT are resolved against
+    // the user org units only when the SQL is built, so the key must say for which user org units.
+    if (hasUserOrgUnitItemFilter()) {
+      userOrgUnits.stream()
+          .map(OrganisationUnit::getUid)
+          .sorted()
+          .forEach(uid -> key.add("userOrgUnit", uid));
+    }
 
     return key.addIgnoreNull("value", value, () -> value.getUid())
         .addIgnoreNull("programIndicator", programIndicator, () -> programIndicator.getUid())
