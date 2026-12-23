@@ -31,10 +31,13 @@ package org.hisp.dhis.tracker.acl;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.external.conf.ConfigurationKey;
 import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.user.UserDetails;
@@ -114,20 +117,40 @@ public final class TrackerPermissionTokens {
 
   /** Returns the uids of the users the permission grants access to. */
   @Nonnull
-  public static List<String> users(@Nonnull String[] permission) {
+  public static Set<UID> users(@Nonnull String[] permission) {
     return uidsWithPrefix(permission, USER_PREFIX);
   }
 
   /** Returns the uids of the user groups the permission grants access to. */
   @Nonnull
-  public static List<String> userGroups(@Nonnull String[] permission) {
+  public static Set<UID> userGroups(@Nonnull String[] permission) {
     return uidsWithPrefix(permission, USER_GROUP_PREFIX);
   }
 
-  private static List<String> uidsWithPrefix(String[] permission, String prefix) {
+  /**
+   * Returns the permission tokens granting access to everyone if {@code isPublic}, and to the given
+   * users and user groups.
+   */
+  @Nonnull
+  public static String[] toTokens(
+      boolean isPublic, @CheckForNull Set<UID> users, @CheckForNull Set<UID> userGroups) {
+    List<String> tokens = new ArrayList<>();
+    if (isPublic) {
+      tokens.add(PUBLIC);
+    }
+    if (users != null) {
+      users.forEach(uid -> tokens.add(USER_PREFIX + uid.getValue()));
+    }
+    if (userGroups != null) {
+      userGroups.forEach(uid -> tokens.add(USER_GROUP_PREFIX + uid.getValue()));
+    }
+    return tokens.toArray(String[]::new);
+  }
+
+  private static Set<UID> uidsWithPrefix(String[] permission, String prefix) {
     return Arrays.stream(permission)
         .filter(token -> token.startsWith(prefix))
-        .map(token -> token.substring(prefix.length()))
-        .toList();
+        .map(token -> UID.of(token.substring(prefix.length())))
+        .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 }

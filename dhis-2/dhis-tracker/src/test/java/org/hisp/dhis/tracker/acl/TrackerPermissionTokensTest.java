@@ -29,12 +29,14 @@
  */
 package org.hisp.dhis.tracker.acl;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Set;
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.user.UserDetails;
 import org.junit.jupiter.api.Test;
 
@@ -83,10 +85,23 @@ class TrackerPermissionTokensTest {
 
   @Test
   void shouldIgnoreUnknownTokensWhenReadingUsersAndUserGroups() {
-    String[] permission = {"u_user1", "x_other", "g_group1"};
+    String[] permission = {"u_xE7jOejl9FI", "x_other", "g_Rg8wusV7QYi"};
 
     assertFalse(TrackerPermissionTokens.isPublic(permission));
-    assertEquals(List.of("user1"), TrackerPermissionTokens.users(permission));
-    assertEquals(List.of("group1"), TrackerPermissionTokens.userGroups(permission));
+    assertEquals(Set.of(UID.of("xE7jOejl9FI")), TrackerPermissionTokens.users(permission));
+    assertEquals(Set.of(UID.of("Rg8wusV7QYi")), TrackerPermissionTokens.userGroups(permission));
+  }
+
+  @Test
+  void shouldBuildPrefixedTokensWhenConvertingReadPermission() {
+    assertArrayEquals(
+        new String[] {"p", "u_xE7jOejl9FI", "g_Rg8wusV7QYi"},
+        TrackerPermissionTokens.toTokens(
+            true, Set.of(UID.of("xE7jOejl9FI")), Set.of(UID.of("Rg8wusV7QYi"))));
+  }
+
+  @Test
+  void shouldBuildNoTokensWhenReadPermissionIsEmptyOrNull() {
+    assertArrayEquals(new String[0], TrackerPermissionTokens.toTokens(false, Set.of(), null));
   }
 }

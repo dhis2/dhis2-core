@@ -35,6 +35,7 @@ import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.bo
 import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.forEachChunk;
 import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.geometryText;
 import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.textArray;
+import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.textArrayLiteral;
 import static org.hisp.dhis.tracker.imports.bundle.persister.JdbcBatchSupport.toTimestamptz;
 
 import java.sql.Connection;
@@ -58,14 +59,15 @@ final class TrackedEntityWriter extends UpsertTableWriter<TrackedEntity> {
           + "trackedentityid, uid, created, lastupdated, createdatclient, lastupdatedatclient,"
           + " inactive, deleted, lastsynchronized, potentialduplicate,"
           + " organisationunitid, trackedentitytypeid, geometry, createdbyuserinfo,"
-          + " lastupdatedbyuserinfo)"
+          + " lastupdatedbyuserinfo, readpermission)"
           + " select trackedentityid, uid, created, lastupdated, createdatclient,"
           + " lastupdatedatclient, inactive, deleted, lastsynchronized, potentialduplicate,"
           + " organisationunitid, trackedentitytypeid,"
           + " case when geometry is null then null else ST_GeomFromText(geometry, "
           + SRID
           + ") end,"
-          + " createdbyuserinfo::jsonb, lastupdatedbyuserinfo::jsonb"
+          + " createdbyuserinfo::jsonb, lastupdatedbyuserinfo::jsonb,"
+          + " coalesce(readpermission::text[], '{}')"
           + " from ( select"
           + " unnest(?::bigint[]) as trackedentityid,"
           + " unnest(?::text[]) as uid,"
@@ -81,7 +83,8 @@ final class TrackedEntityWriter extends UpsertTableWriter<TrackedEntity> {
           + " unnest(?::bigint[]) as trackedentitytypeid,"
           + " unnest(?::text[]) as geometry,"
           + " unnest(?::text[]) as createdbyuserinfo,"
-          + " unnest(?::text[]) as lastupdatedbyuserinfo"
+          + " unnest(?::text[]) as lastupdatedbyuserinfo,"
+          + " unnest(?::text[]) as readpermission"
           + " ) v";
 
   // Columns mutated by TrackerObjectsMapper.map() on the UPDATE branch. Insert-only columns (uid,
@@ -101,7 +104,8 @@ final class TrackedEntityWriter extends UpsertTableWriter<TrackedEntity> {
           + " geometry = case when v.geometry is null then null"
           + " else ST_GeomFromText(v.geometry, "
           + SRID
-          + ") end"
+          + ") end,"
+          + " readpermission = coalesce(v.readpermission::text[], te.readpermission)"
           + " from ( select"
           + " unnest(?::bigint[]) as trackedentityid,"
           + " unnest(?::timestamptz[]) as lastupdated,"
@@ -112,7 +116,8 @@ final class TrackedEntityWriter extends UpsertTableWriter<TrackedEntity> {
           + " unnest(?::boolean[]) as potentialduplicate,"
           + " unnest(?::boolean[]) as inactive,"
           + " unnest(?::text[]) as lastupdatedbyuserinfo,"
-          + " unnest(?::text[]) as geometry"
+          + " unnest(?::text[]) as geometry,"
+          + " unnest(?::text[]) as readpermission"
           + " ) v where te.trackedentityid = v.trackedentityid";
 
   private final UserInfoJsonCache userInfo;
@@ -154,6 +159,8 @@ final class TrackedEntityWriter extends UpsertTableWriter<TrackedEntity> {
                 p++, textArray(conn, chunk, te -> userInfo.toJson(te.getCreatedByUserInfo())));
             ps.setArray(
                 p++, textArray(conn, chunk, te -> userInfo.toJson(te.getLastUpdatedByUserInfo())));
+            ps.setArray(
+                p++, textArray(conn, chunk, te -> textArrayLiteral(te.getReadPermission())));
             ps.executeUpdate();
           }
         });
@@ -185,6 +192,7 @@ final class TrackedEntityWriter extends UpsertTableWriter<TrackedEntity> {
           Boolean[] inactive = new Boolean[n];
           String[] lastUpdatedByUserInfo = new String[n];
           String[] geometry = new String[n];
+          String[] readPermission = new String[n];
 
           for (int i = 0; i < n; i++) {
             TrackedEntity te = chunk.get(i);
@@ -198,6 +206,7 @@ final class TrackedEntityWriter extends UpsertTableWriter<TrackedEntity> {
             inactive[i] = te.isInactive();
             lastUpdatedByUserInfo[i] = userInfo.toJson(te.getLastUpdatedByUserInfo());
             geometry[i] = te.getGeometry() != null ? te.getGeometry().toText() : null;
+            readPermission[i] = textArrayLiteral(te.getReadPermission());
           }
 
           try (PreparedStatement ps = conn.prepareStatement(UPDATE_SQL)) {
@@ -211,6 +220,7 @@ final class TrackedEntityWriter extends UpsertTableWriter<TrackedEntity> {
             ps.setArray(8, conn.createArrayOf("boolean", inactive));
             ps.setArray(9, conn.createArrayOf("text", lastUpdatedByUserInfo));
             ps.setArray(10, conn.createArrayOf("text", geometry));
+            ps.setArray(11, conn.createArrayOf("text", readPermission));
             ps.executeUpdate();
           }
         });
