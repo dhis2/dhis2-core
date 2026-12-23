@@ -283,7 +283,7 @@ class SharingMissingReferenceControllerTest extends PostgresControllerIntegratio
                 {'name':'other','authorities':['F_PERFORM_MAINTENANCE'],'sharing':{'public':'rw------',
                 '%1$s':{'%2$s':{'id':'%2$s','access':'rw------'}}}}"""
                     .formatted(type, deleted)));
-    delete(type, "import");
+    delete(type, "import", "userrole", roleId);
     switchToNewUser("roleadmin", "F_USERROLE_PUBLIC_ADD");
 
     HttpResponse response = PATCH("/userRoles/" + roleId, rename("renamed"));
@@ -367,13 +367,24 @@ class SharingMissingReferenceControllerTest extends PostgresControllerIntegratio
     assertSharedUnchanged();
   }
 
+  /** Puts the sharing back after the delete, as in a database from before deletes cleaned it. */
   private void delete(String type, String deletedWith) {
+    delete(type, deletedWith, "dataset", dataSetId);
+  }
+
+  private void delete(String type, String deletedWith, String table, String objectId) {
+    Object sharing =
+        jdbcTemplate.queryForObject(
+            "select sharing from %s where uid = ?".formatted(table), Object.class, objectId);
     String id = "users".equals(type) ? deletedUser : deletedGroup;
     assertStatus(
         HttpStatus.OK,
         "endpoint".equals(deletedWith)
             ? DELETE("/" + type + "/" + id)
             : POST("/metadata?importStrategy=DELETE", "{'%s':[{'id':'%s'}]}".formatted(type, id)));
+    jdbcTemplate.update(
+        "update %s set sharing = ? where uid = ?".formatted(table), sharing, objectId);
+    assertStatus(HttpStatus.OK, POST("/maintenance?cacheClear=true"));
   }
 
   private void addStoredEntry(String type, String key) {

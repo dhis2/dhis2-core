@@ -32,6 +32,7 @@ package org.hisp.dhis.user;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.system.deletion.IdObjectDeletionHandler;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 
 /**
@@ -39,23 +40,36 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
-public class UserGroupDeletionHandler extends IdObjectDeletionHandler<UserGroup> {
+public class UserGroupDeletionHandler extends IdObjectDeletionHandler<UserGroup>
+    implements SmartInitializingSingleton {
   private final UserGroupStore userGroupStore;
 
   @Override
   protected void registerHandler() {
+    // Throws for a malformed UID, before the later handlers of a user change anything
+    whenDeleting(User.class, user -> UID.of(user.getUid()));
+  }
+
+  /**
+   * Runs when all handlers are registered, so that these are the last ones. A metadata import keeps
+   * the object when a handler throws, but commits what the handlers before it have changed.
+   */
+  @Override
+  public void afterSingletonsInstantiated() {
     whenDeleting(User.class, this::deleteUser);
     whenDeleting(UserGroup.class, this::deleteUserGroup);
   }
 
   private void deleteUser(User user) {
+    // First the sharing, as the delete of a user group locks user groups before memberships
+    idObjectManager.removeUserFromSharing(user.getUid());
     userGroupStore.removeAllMemberships(UID.of(user.getUid()));
   }
 
   private void deleteUserGroup(UserGroup userGroup) {
-    for (UserGroup group : userGroup.getManagedByGroups()) {
-      group.getManagedGroups().remove(userGroup);
-      idObjectManager.updateNoAcl(group);
+    for (UserGroup group : userGroupStore.getManagingGroupsForUpdate(userGroup)) {
+      if (group.getManagedGroups().remove(userGroup)) idObjectManager.updateNoAcl(group);
     }
+    idObjectManager.removeUserGroupFromSharing(userGroup.getUid());
   }
 }

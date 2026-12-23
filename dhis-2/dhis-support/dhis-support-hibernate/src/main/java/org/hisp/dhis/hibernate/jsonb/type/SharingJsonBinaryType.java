@@ -36,6 +36,8 @@ import org.hisp.dhis.sharing.AccessObject;
 import org.hisp.dhis.user.sharing.Sharing;
 
 public class SharingJsonBinaryType extends JsonBinaryType {
+  private static final Sharing EMPTY = Sharing.empty();
+
   @Override
   protected Object convertJsonToObject(String content) {
     Sharing sharing = (Sharing) super.convertJsonToObject(content);
@@ -50,13 +52,20 @@ public class SharingJsonBinaryType extends JsonBinaryType {
    * flush of every entity with sharing. Compare the fields that make up the persisted JSON directly
    * first, and only fall back to the content based comparison when they differ (or a value could
    * not be serialised, such as an access map with a null key).
+   *
+   * <p>The getters of the entities replace a missing sharing with an empty one. The two are equal,
+   * so that reading the sharing of a loaded object does not cause an update.
    */
   @Override
   public boolean equals(Object x, Object y) {
-    if (x instanceof Sharing a && y instanceof Sharing b && sameFields(a, b)) {
+    if (sameFields(emptyIfNull(x), emptyIfNull(y))) {
       return true;
     }
     return super.equals(x, y);
+  }
+
+  private static Sharing emptyIfNull(Object sharing) {
+    return sharing == null ? EMPTY : (Sharing) sharing;
   }
 
   private static boolean sameFields(Sharing a, Sharing b) {
