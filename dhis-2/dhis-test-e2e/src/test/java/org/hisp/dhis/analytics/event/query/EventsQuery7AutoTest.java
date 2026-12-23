@@ -1556,4 +1556,75 @@ public class EventsQuery7AutoTest extends AnalyticsApiTest {
     validateRowValueByName(response, actualHeaders, 0, "scheduleddate", "2022-09-14 21:28:43.567");
     validateRowValueByName(response, actualHeaders, 0, "ouname", "Ngelehun CHC");
   }
+
+  @Test
+  public void stageOrgUnitColumnUsesOutputIdScheme() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("headers=A03MvHHogjR.ou")
+            .add("outputIdScheme=NAME")
+            .add("totalPages=true")
+            .add("pageSize=5")
+            .add("page=1")
+            .add("dimension=pe:2022,A03MvHHogjR.ou:O6uvpzGd5pu");
+
+    // When
+    ApiResponse response = actions.query().get("IpHINAT79UW", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        5,
+        1,
+        1); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // 3. Assert metaData.
+    String expectedMetaData =
+        "{\"pager\":{\"page\":1,\"total\":862,\"pageSize\":5,\"pageCount\":173},\"items\":{\"pe\":{},\"IpHINAT79UW\":{\"name\":\"Child Programme\"},\"ZzYYXq4fJie\":{\"name\":\"Baby Postnatal\"},\"A03MvHHogjR\":{\"name\":\"Birth\"},\"A03MvHHogjR.ou\":{\"name\":\"Organisation unit\"},\"2022\":{\"name\":\"2022\"},\"O6uvpzGd5pu\":{\"code\":\"OU_264\",\"name\":\"Bo\"}},\"dimensions\":{\"A03MvHHogjR.ou\":[\"O6uvpzGd5pu\"],\"pe\":[]}}";
+    String actualMetaData = new JSONObject((Map) response.extract("metaData")).toString();
+    assertEquals(expectedMetaData, actualMetaData, false);
+
+    // Dimension values must retain their requested order.
+    assertEquals(
+        new JSONObject(expectedMetaData).getJSONObject("dimensions").toString(),
+        new JSONObject(actualMetaData).getJSONObject("dimensions").toString(),
+        true);
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "A03MvHHogjR.ou",
+        "Organisation unit",
+        "ORGANISATION_UNIT",
+        "org.hisp.dhis.organisationunit.OrganisationUnit",
+        false,
+        true);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row values by name at specific indices (sorted results).
+    // Validate selected values for row index 0
+    validateRowValueByName(response, actualHeaders, 0, "A03MvHHogjR.ou", "Bo");
+
+    // Validate selected values for row index 2
+    validateRowValueByName(response, actualHeaders, 2, "A03MvHHogjR.ou", "Bo");
+
+    // Validate selected values for row index 4
+    validateRowValueByName(response, actualHeaders, 4, "A03MvHHogjR.ou", "Bo");
+  }
 }
