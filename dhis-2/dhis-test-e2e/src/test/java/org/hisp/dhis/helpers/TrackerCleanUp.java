@@ -37,6 +37,8 @@ import static org.hisp.dhis.test.e2e.actions.tracker.TrackerImportExportActions.
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.restassured.RestAssured;
+import io.restassured.authentication.AuthenticationScheme;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -123,15 +125,21 @@ public class TrackerCleanUp {
       return false;
     }
 
-    new LoginActions().loginAsSuperUser();
-    TrackerImportExportActions trackerActions = new TrackerImportExportActions();
-
     List<String> unexpectedErrors = new ArrayList<>();
-    for (int from = 0; from < trackerEntities.size(); from += CHUNK_SIZE) {
-      List<Map.Entry<String, String>> chunk =
-          trackerEntities.subList(from, Math.min(from + CHUNK_SIZE, trackerEntities.size()));
-      unexpectedErrors.addAll(delete(trackerActions, chunk));
-      chunk.forEach(e -> TestRunStorage.removeEntity(e.getValue(), e.getKey()));
+    // restore the user afterwards, so the next test class does not run as the super user
+    AuthenticationScheme previousUser = RestAssured.authentication;
+    try {
+      new LoginActions().loginAsSuperUser();
+      TrackerImportExportActions trackerActions = new TrackerImportExportActions();
+
+      for (int from = 0; from < trackerEntities.size(); from += CHUNK_SIZE) {
+        List<Map.Entry<String, String>> chunk =
+            trackerEntities.subList(from, Math.min(from + CHUNK_SIZE, trackerEntities.size()));
+        unexpectedErrors.addAll(delete(trackerActions, chunk));
+        chunk.forEach(e -> TestRunStorage.removeEntity(e.getValue(), e.getKey()));
+      }
+    } finally {
+      RestAssured.authentication = previousUser;
     }
 
     if (!unexpectedErrors.isEmpty()) {
