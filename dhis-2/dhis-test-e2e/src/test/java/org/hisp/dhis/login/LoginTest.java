@@ -29,6 +29,8 @@
  */
 package org.hisp.dhis.login;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -296,8 +298,16 @@ public class LoginTest extends BaseE2ETest {
 
   @Test
   void testRedirectIcon() {
-    testRedirectAsUser(
-        "/api/icons/medicines_positive/icon.svg", "api/icons/medicines_positive/icon");
+    // default icons are created in the background after startup, so they might not exist yet
+    await()
+        .atMost(50, SECONDS)
+        .pollInterval(5, SECONDS)
+        .pollDelay(0, SECONDS)
+        .ignoreExceptionsInstanceOf(HttpClientErrorException.NotFound.class)
+        .untilAsserted(
+            () ->
+                testRedirectAsUser(
+                    "/api/icons/medicines_positive/icon.svg", "api/icons/medicines_positive/icon"));
   }
 
   @Test
