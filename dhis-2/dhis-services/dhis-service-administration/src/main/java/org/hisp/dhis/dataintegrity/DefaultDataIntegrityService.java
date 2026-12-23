@@ -86,6 +86,8 @@ import org.hisp.dhis.dataentryform.DataEntryFormService;
 import org.hisp.dhis.dataintegrity.DataIntegrityDetails.DataIntegrityIssue;
 import org.hisp.dhis.dataset.DataSet;
 import org.hisp.dhis.dataset.DataSetService;
+import org.hisp.dhis.eventchart.EventChart;
+import org.hisp.dhis.eventreport.EventReport;
 import org.hisp.dhis.expression.Expression;
 import org.hisp.dhis.expression.ExpressionService;
 import org.hisp.dhis.expression.ExpressionValidationOutcome;
@@ -399,6 +401,10 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
     Map<String, Schema> schemasByTable = new TreeMap<>();
     schemaService.getSchemas().stream()
         .filter(schema -> schema.isShareable() && schema.isPersisted())
+        // the deprecated types share a table with EventVisualization, which has all of the objects
+        .filter(
+            schema ->
+                schema.getKlass() != EventChart.class && schema.getKlass() != EventReport.class)
         .forEach(
             schema ->
                 // several types can share a table, prefer the one used for metadata

@@ -149,6 +149,29 @@ class DataIntegritySharingDeletedUsersControllerTest extends AbstractDataIntegri
             userB));
   }
 
+  @Test
+  void testEventVisualization() {
+    String program =
+        assertStatus(
+            HttpStatus.CREATED,
+            POST(
+                "/programs",
+                "{'name':'Prog','shortName':'Prog','programType':'WITHOUT_REGISTRATION'}"));
+    String visualization =
+        assertStatus(
+            HttpStatus.CREATED,
+            POST(
+                "/eventVisualizations",
+                "{'name':'Vis','type':'STACKED_COLUMN','program':{'id':'" + program + "'}}"));
+    share("eventVisualization", visualization);
+    manager.flush();
+    delete("userinfo", userA);
+    jdbcTemplate.update("update category set sharing = '{}' where uid = ?", category);
+    jdbcTemplate.update("update dataset set sharing = '{}' where uid = ?", dataSet);
+
+    assertIssues(Map.of(visualization, "eventVisualization: user " + userA));
+  }
+
   private void share(String type, String uid) {
     assertStatus(
         HttpStatus.OK,
