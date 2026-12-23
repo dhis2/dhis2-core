@@ -36,6 +36,7 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1089;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1115;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1116;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1313;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.validateOrgUnitIsInCategoryOptions;
 
 import java.util.HashSet;
 import java.util.List;
@@ -72,7 +73,7 @@ class DataRelationsValidator implements Validator<Event> {
     validateProgramStageInProgram(reporter, event, programStage, program);
     validateRegistrationProgram(reporter, bundle, event, program);
     validateProgramHasOrgUnit(reporter, bundle.getPreheat(), event, organisationUnit, program);
-    validateEventCategoryOptionCombo(reporter, bundle.getPreheat(), event, program);
+    validateEventCategoryOptionCombo(reporter, bundle, event, program);
   }
 
   private void validateProgramWithRegistrationHasTrackedEntity(
@@ -124,7 +125,8 @@ class DataRelationsValidator implements Validator<Event> {
   }
 
   private void validateEventCategoryOptionCombo(
-      Reporter reporter, TrackerPreheat preheat, Event event, Program program) {
+      Reporter reporter, TrackerBundle bundle, Event event, Program program) {
+    TrackerPreheat preheat = bundle.getPreheat();
     boolean isValid = validateAttributeOptionComboExists(reporter, preheat, event);
     isValid = validateCategoryOptionsExist(reporter, preheat, event) && isValid;
     isValid = validateDefaultProgramCategoryCombo(reporter, preheat, event, program) && isValid;
@@ -145,7 +147,9 @@ class DataRelationsValidator implements Validator<Event> {
     if (!validateAttributeOptionComboFound(reporter, event, program, aoc)) return;
     if (!validateAttributeOptionComboIsInProgramCategoryCombo(reporter, preheat, event, program))
       return;
-    validateAttributeOptionComboMatchesCategoryOptions(reporter, preheat, event, program, aoc);
+    if (!validateAttributeOptionComboMatchesCategoryOptions(reporter, preheat, event, program, aoc))
+      return;
+    validateAttributeOptionComboOrgUnit(reporter, bundle, event, aoc);
   }
 
   private boolean validateAttributeOptionComboExists(
@@ -274,19 +278,42 @@ class DataRelationsValidator implements Validator<Event> {
     return false;
   }
 
-  private void validateAttributeOptionComboMatchesCategoryOptions(
+  private boolean validateAttributeOptionComboMatchesCategoryOptions(
       Reporter reporter,
       TrackerPreheat preheat,
       Event event,
       Program program,
       CategoryOptionCombo aoc) {
     if (hasNoAttributeCategoryOptionsSet(event)) {
-      return;
+      return true;
     }
 
     if (isNotAOCForCOs(preheat, event, aoc)) {
       addAOCAndCOCombinationError(event, reporter, program);
+      return false;
     }
+    return true;
+  }
+
+  private void validateAttributeOptionComboOrgUnit(
+      Reporter reporter, TrackerBundle bundle, Event event, CategoryOptionCombo aoc) {
+    TrackerPreheat preheat = bundle.getPreheat();
+    OrganisationUnit orgUnit = preheat.getOrganisationUnit(event.getOrgUnit());
+
+    if (bundle.getStrategy(event).isUpdate()
+        && !isOrgUnitOrAttributeOptionComboChanged(preheat, event, orgUnit, aoc)) {
+      return;
+    }
+
+    validateOrgUnitIsInCategoryOptions(reporter, event, orgUnit, aoc);
+  }
+
+  private boolean isOrgUnitOrAttributeOptionComboChanged(
+      TrackerPreheat preheat, Event event, OrganisationUnit orgUnit, CategoryOptionCombo aoc) {
+    org.hisp.dhis.program.Event stored = preheat.getEvent(event.getUid());
+
+    return !orgUnit.getUid().equals(stored.getOrganisationUnit().getUid())
+        || !aoc.getUid().equals(stored.getAttributeOptionCombo().getUid());
   }
 
   private void addAOCAndCOCombinationError(Event event, Reporter reporter, Program program) {
