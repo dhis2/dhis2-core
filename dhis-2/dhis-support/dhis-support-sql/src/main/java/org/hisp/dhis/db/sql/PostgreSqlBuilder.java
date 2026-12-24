@@ -233,6 +233,11 @@ public class PostgreSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
+  public boolean requiresJsonExtractionBeforeJoins() {
+    return false;
+  }
+
+  @Override
   public boolean supportsPercentileCont() {
     return true;
   }

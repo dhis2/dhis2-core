@@ -110,6 +110,11 @@ class ClickHouseSqlBuilderTest {
     assertEquals("String", sqlBuilder.dataTypeJson());
   }
 
+  @Test
+  void testRequiresJsonExtractionBeforeJoins() {
+    assertFalse(sqlBuilder.requiresJsonExtractionBeforeJoins());
+  }
+
   // Index types
 
   @Test

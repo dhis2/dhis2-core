@@ -230,6 +230,11 @@ public class ClickHouseSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
+  public boolean requiresJsonExtractionBeforeJoins() {
+    return false;
+  }
+
+  @Override
   public boolean supportsPercentileCont() {
     return false;
   }

@@ -233,6 +233,11 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
+  public boolean requiresJsonExtractionBeforeJoins() {
+    return true;
+  }
+
+  @Override
   public boolean supportsPercentileCont() {
     return false;
   }

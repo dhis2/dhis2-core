@@ -159,6 +159,11 @@ class DorisSqlBuilderTest {
     assertEquals("varchar(65533)", sqlBuilder.dataTypeVarchar(20000));
   }
 
+  @Test
+  void testRequiresJsonExtractionBeforeJoins() {
+    assertTrue(sqlBuilder.requiresJsonExtractionBeforeJoins());
+  }
+
   // Index types
 
   @Test
