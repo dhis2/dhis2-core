@@ -29,12 +29,16 @@
  */
 package org.hisp.dhis.merge.orgunit.handler;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.Hibernate;
 import org.hisp.dhis.category.CategoryOption;
+import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.configuration.Configuration;
 import org.hisp.dhis.configuration.ConfigurationService;
@@ -60,60 +64,73 @@ public class MetadataOrgUnitMergeHandler {
 
   private final ConfigurationService configService;
 
-  public void mergeDataSets(OrgUnitMergeRequest request) {
-    Set<DataSet> dataSets =
-        request.getSources().stream()
-            .map(OrganisationUnit::getDataSets)
-            .flatMap(Collection::stream)
-            .collect(Collectors.toSet());
+  private final OrgUnitMembershipStore membershipStore;
 
-    dataSets.forEach(
-        ds -> {
-          ds.addOrganisationUnit(request.getTarget());
-          ds.removeOrganisationUnits(request.getSources());
-        });
+  public void mergeDataSets(OrgUnitMergeRequest request) {
+    mergeMemberships(
+        request, OrgUnitMembership.DATA_SET, OrganisationUnit::getDataSets, DataSet::getSources);
   }
 
   public void mergePrograms(OrgUnitMergeRequest request) {
-    Set<Program> programs =
-        request.getSources().stream()
-            .map(OrganisationUnit::getPrograms)
-            .flatMap(Collection::stream)
-            .collect(Collectors.toSet());
-
-    programs.forEach(
-        p -> {
-          p.addOrganisationUnit(request.getTarget());
-          p.removeOrganisationUnits(request.getSources());
-        });
+    mergeMemberships(
+        request,
+        OrgUnitMembership.PROGRAM,
+        OrganisationUnit::getPrograms,
+        Program::getOrganisationUnits);
   }
 
   public void mergeOrgUnitGroups(OrgUnitMergeRequest request) {
-    Set<OrganisationUnitGroup> groups =
-        request.getSources().stream()
-            .map(OrganisationUnit::getGroups)
-            .flatMap(Collection::stream)
-            .collect(Collectors.toSet());
-
-    groups.forEach(
-        oug -> {
-          oug.addOrganisationUnit(request.getTarget());
-          oug.removeOrganisationUnits(request.getSources());
-        });
+    mergeMemberships(
+        request,
+        OrgUnitMembership.ORG_UNIT_GROUP,
+        OrganisationUnit::getGroups,
+        OrganisationUnitGroup::getMembers);
   }
 
   public void mergeCategoryOptions(OrgUnitMergeRequest request) {
-    Set<CategoryOption> categoryOptions =
-        request.getSources().stream()
-            .map(OrganisationUnit::getCategoryOptions)
-            .flatMap(Collection::stream)
-            .collect(Collectors.toSet());
+    mergeMemberships(
+        request,
+        OrgUnitMembership.CATEGORY_OPTION,
+        OrganisationUnit::getCategoryOptions,
+        CategoryOption::getOrganisationUnits);
+  }
 
-    categoryOptions.forEach(
-        co -> {
-          co.addOrganisationUnit(request.getTarget());
-          co.removeOrganisationUnits(request.getSources());
-        });
+  /**
+   * Replaces the sources with the target in all owners of the sources, e.g. all org unit groups the
+   * sources are members of. An owner can have a very large number of org units, so they are not
+   * loaded for this: unless the session has them already, the join table is updated directly.
+   *
+   * @param ownersOf returns the owners of an org unit, the inverse side of the association.
+   * @param orgUnitsOf returns the org units of an owner, the side Hibernate writes to the database.
+   */
+  private <T extends IdentifiableObject> void mergeMemberships(
+      OrgUnitMergeRequest request,
+      OrgUnitMembership membership,
+      Function<OrganisationUnit, Set<T>> ownersOf,
+      Function<T, Set<OrganisationUnit>> orgUnitsOf) {
+    Set<OrganisationUnit> sources = request.getSources();
+    OrganisationUnit target = request.getTarget();
+    Set<T> owners =
+        sources.stream().map(ownersOf).flatMap(Collection::stream).collect(Collectors.toSet());
+    List<T> notLoaded = new ArrayList<>();
+
+    for (T owner : owners) {
+      Set<OrganisationUnit> orgUnits = orgUnitsOf.apply(owner);
+
+      if (Hibernate.isInitialized(orgUnits)) {
+        orgUnits.add(target);
+        orgUnits.removeAll(sources);
+      } else {
+        notLoaded.add(owner);
+      }
+    }
+
+    // Before the join table is updated: if the owners of the target were loaded after that, they
+    // would already include the new ones, and Hibernate would not see a change to evict from caches
+    ownersOf.apply(target).addAll(owners);
+    sources.forEach(source -> ownersOf.apply(source).removeAll(owners));
+
+    membershipStore.moveMemberships(membership, notLoaded, sources, target);
   }
 
   public void mergeOrganisationUnits(OrgUnitMergeRequest request) {
