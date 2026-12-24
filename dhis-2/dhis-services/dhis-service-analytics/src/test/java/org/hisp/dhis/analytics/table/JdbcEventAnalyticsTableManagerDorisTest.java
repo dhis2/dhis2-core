@@ -104,6 +104,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -221,12 +223,21 @@ class JdbcEventAnalyticsTableManagerDorisTest {
         .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
     when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
 
-    String eventValue = "ev.`%s`";
-    String orgUnitName =
+    String aliasA = "json_extract_string(eventdatavalues, '$.%s.value') as `%s`";
+    String aliasB =
+        "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as double) end as `%s`";
+    String aliasC =
+        "case when json_extract_string(eventdatavalues, '$.%s.value') = 'true' then 1 when json_extract_string(eventdatavalues, '$.%s.value') = 'false' then 0 else null end as `%s`";
+    String aliasD =
+        "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^[0-9]{4}-[0-9]{2}-[0-9]{2}(\\s|T)?(([0-9]{2}:)([0-9]{2}:)?([0-9]{2}))?(|.([0-9]{3})|.([0-9]{3})Z)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as datetime(3)) end as `%s`";
+    String aliasE = "json_extract_string(eventdatavalues, '$.%s.value') as `%s`";
+    String aliasF =
         """
         (select ou.name from dhis2.public.`organisationunit` ou \
-        where ou.uid = ev.`%s`) as `%s`\
+        where ou.uid = json_extract_string(eventdatavalues, '$.%s.value')) as `%s`\
         """;
+    String aliasG =
+        "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as bigint) end as `%s`";
     String legendsetAlias =
         " (select l.uid   from   dhis2.public.`maplegend` l   inner join   dhis2.public.`trackedentityattributevalue` av          on av.trackedentityattributeid=0          and value regexp '^(-?[0-9]+)(\\.[0-9]+)?$'         and l.maplegendsetid=0         and l.startvalue <= CAST(av.value AS DECIMAL)         and l.endvalue   > CAST(av.value AS DECIMAL)   where av.trackedentityid = en.trackedentityid   limit  1) as %s";
 
@@ -253,37 +264,37 @@ class JdbcEventAnalyticsTableManagerDorisTest {
         .addColumn(
             deA.getUid(),
             TEXT,
-            toSelectExpression(eventValue, deA.getUid()),
+            toSelectExpression(aliasA, deA.getUid()),
             Skip.SKIP) // ValueType.TEXT
         .addColumn(
             deB.getUid(),
             DOUBLE,
-            toSelectExpression(eventValue, deB.getUid()),
+            toSelectExpression(aliasB, deB.getUid()),
             IndexType.BTREE) // ValueType.PERCENTAGE
         .addColumn(
             deC.getUid(),
             INTEGER,
-            toSelectExpression(eventValue, deC.getUid()),
+            toSelectExpression(aliasC, deC.getUid()),
             IndexType.BTREE) // ValueType.BOOLEAN
         .addColumn(
             deD.getUid(),
             TIMESTAMP,
-            toSelectExpression(eventValue, deD.getUid()),
+            toSelectExpression(aliasD, deD.getUid()),
             IndexType.BTREE) // ValueType.DATE
         .addColumn(
             deE.getUid(),
             TEXT,
-            toSelectExpression(eventValue, deE.getUid()),
+            toSelectExpression(aliasE, deE.getUid()),
             IndexType.BTREE) // ValueType.ORGANISATION_UNIT
         .addColumn(
             deF.getUid(),
             BIGINT,
-            toSelectExpression(eventValue, deF.getUid()),
+            toSelectExpression(aliasG, deF.getUid()),
             IndexType.BTREE) // ValueType.INTEGER
 
         // element d5 also creates a Name column
         .addColumn(
-            deE.getUid() + "_name", TEXT, toSelectExpression(orgUnitName, deE.getUid()), Skip.SKIP)
+            deE.getUid() + "_name", TEXT, toSelectExpression(aliasF, deE.getUid()), Skip.SKIP)
         .addColumn(
             tea.getUid() + "_" + lsA.getUid(),
             CHARACTER_11,
@@ -344,71 +355,119 @@ class JdbcEventAnalyticsTableManagerDorisTest {
 
   @Test
   @DisplayName(
-      "Values of tracker events are extracted from JSON before the joins, so that the JSON is not"
-          + " carried through them")
-  void testTrackerEventJsonValuesAreExtractedBeforeJoins() {
-    DataElement deA = createDataElement('A', ValueType.TEXT, AggregationType.NONE);
-    DataElement deB = createDataElement('B', ValueType.NUMBER, AggregationType.SUM);
-    DataElement deC = createDataElement('C', ValueType.BOOLEAN, AggregationType.NONE);
-    DataElement deD = createDataElement('D', ValueType.DATE, AggregationType.NONE);
-    DataElement deE = createDataElement('E', ValueType.ORGANISATION_UNIT, AggregationType.NONE);
-    DataElement deF = createDataElement('F', ValueType.INTEGER, AggregationType.SUM);
+      "Tracker events are read with a query in the source database, which filters them and removes"
+          + " the parts of the JSON which analytics does not use")
+  void testTrackerEventsAreReadWithReducedJson() {
+    DataElement deA = createDataElement('A', ValueType.NUMBER, AggregationType.SUM);
 
-    String sql =
-        getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA, deB, deC, deD, deE, deF));
+    String sql = getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA));
 
-    String eventSource = getEventSource(sql);
-    assertTrue(eventSource.contains(" from dhis2.public.`trackerevent` ev"), eventSource);
-    assertTrue(eventSource.contains("ev.enrollmentid"), eventSource);
-    assertTrue(eventSource.contains("ev.scheduleddate"), eventSource);
+    String expected =
+        """
+        select ev.uid,ev.programstageid,ev.organisationunitid,ev.attributeoptioncomboid,\
+        ev.occurreddate,ev.completeddate,ev.created,ev.createdatclient,ev.lastupdated,\
+        ev.lastupdatedatclient,ev.status,ev.enrollmentid,ev.scheduleddate,\
+        %s,%s,\
+        (select jsonb_object_agg(de.uid, jsonb_build_object('value', de.datavalue->'value')) \
+        from jsonb_each(ev.eventdatavalues) de(uid, datavalue) \
+        where de.datavalue->>'value' is not null)::text as eventdatavalues \
+        from trackerevent ev \
+        where ev.lastupdated < '2019-08-01T00:00:00' \
+        and ev.programstageid in (12) \
+        and (CASE WHEN 'SCHEDULE' = ev.status THEN ev.scheduleddate ELSE ev.occurreddate END) is not null \
+        and ev.status in ('COMPLETED','ACTIVE','SCHEDULE') \
+        and ev.deleted = false"""
+            .formatted(
+                reducedUserInfo("createdbyuserinfo"), reducedUserInfo("lastupdatedbyuserinfo"));
+    assertEquals(expected, getSourceQuery(sql));
 
-    List.of(
-            "json_extract_string(eventdatavalues, '$.%s.value') as `%s`"
-                .formatted(deA.getUid(), deA.getUid()),
-            "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as double) end as `%s`"
-                .formatted(deB.getUid(), deB.getUid(), deB.getUid()),
-            "case when json_extract_string(eventdatavalues, '$.%s.value') = 'true' then 1 when json_extract_string(eventdatavalues, '$.%s.value') = 'false' then 0 else null end as `%s`"
-                .formatted(deC.getUid(), deC.getUid(), deC.getUid()),
-            "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^[0-9]{4}-[0-9]{2}-[0-9]{2}(\\s|T)?(([0-9]{2}:)([0-9]{2}:)?([0-9]{2}))?(|.([0-9]{3})|.([0-9]{3})Z)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as datetime(3)) end as `%s`"
-                .formatted(deD.getUid(), deD.getUid(), deD.getUid()),
-            "json_extract_string(eventdatavalues, '$.%s.value') as `%s`"
-                .formatted(deE.getUid(), deE.getUid()),
-            "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as bigint) end as `%s`"
-                .formatted(deF.getUid(), deF.getUid(), deF.getUid()),
-            "json_extract_string(ev.createdbyuserinfo, '$.username') as createdbyusername",
-            "json_extract_string(ev.lastupdatedbyuserinfo, '$.surname') as lastupdatedbylastname")
-        .forEach(
-            expression ->
-                assertEquals(1, StringUtils.countMatches(eventSource, expression), expression));
-
-    assertJsonIsOnlyReadInEventSource(sql);
+    String value = "json_extract_string(eventdatavalues, '$.%s.value')".formatted(deA.getUid());
+    assertTrue(
+        sql.contains(
+            "case when %s regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(%s as double) end as `%s`"
+                .formatted(value, value, deA.getUid())),
+        sql);
+    assertAllSourceColumnsAreUsed(sql);
+    assertEventsAreOnlyFilteredInSourceQuery(sql);
   }
 
   @Test
-  @DisplayName(
-      "Values of single events are extracted from JSON before the joins, without the columns only"
-          + " tracker events have")
-  void testSingleEventJsonValuesAreExtractedBeforeJoins() {
+  @DisplayName("Single events are read without the columns which only tracker events have")
+  void testSingleEventsAreReadWithReducedJson() {
     DataElement deA = createDataElement('A', ValueType.TEXT, AggregationType.NONE);
 
     String sql = getPopulateSql(ProgramType.WITHOUT_REGISTRATION, Set.of(deA));
 
-    String eventSource = getEventSource(sql);
-    assertTrue(eventSource.contains(" from dhis2.public.`singleevent` ev"), eventSource);
-    assertFalse(eventSource.contains("ev.enrollmentid"), eventSource);
-    assertFalse(eventSource.contains("ev.scheduleddate"), eventSource);
+    String sourceQuery = getSourceQuery(sql);
     assertTrue(
-        eventSource.contains(
-            "json_extract_string(eventdatavalues, '$.%s.value') as `%s`"
-                .formatted(deA.getUid(), deA.getUid())),
-        eventSource);
+        sourceQuery.endsWith(
+            """
+            \sfrom singleevent ev \
+            where ev.lastupdated < '2019-08-01T00:00:00' \
+            and ev.programstageid = 12 \
+            and (ev.occurreddate) is not null \
+            and ev.status in ('COMPLETED','ACTIVE','SCHEDULE') \
+            and ev.deleted = false"""),
+        sourceQuery);
+    assertTrue(sourceQuery.contains(" as eventdatavalues "), sourceQuery);
+    assertFalse(sourceQuery.contains("enrollmentid"), sourceQuery);
+    assertFalse(sourceQuery.contains("scheduleddate"), sourceQuery);
+    assertAllSourceColumnsAreUsed(sql);
+    assertEventsAreOnlyFilteredInSourceQuery(sql);
+  }
 
-    assertJsonIsOnlyReadInEventSource(sql);
+  @ParameterizedTest
+  @EnumSource(ProgramType.class)
+  @DisplayName(
+      "Data values are not read for a program without data elements, since Doris rejects a source"
+          + " query with an unused column")
+  void testDataValuesAreNotReadWithoutDataElements(ProgramType programType) {
+    String sql = getPopulateSql(programType, Set.of());
+
+    assertFalse(sql.contains("eventdatavalues"), sql);
+    assertAllSourceColumnsAreUsed(sql);
   }
 
   @Test
-  @DisplayName("Legends of data elements are resolved from the extracted value of the event")
-  void testDataElementLegendIsResolvedFromExtractedValue() {
+  @DisplayName("A continuous update filters the events by last updated date in the source query")
+  void testLatestPartitionFiltersEventsInSourceQuery() {
+    Program program = createProgram('A');
+    program.setProgramType(ProgramType.WITH_REGISTRATION);
+    Date lastUpdate = new DateTime(2019, 3, 1, 9, 0).toDate();
+    Date startTime = new DateTime(2019, 3, 1, 10, 0).toDate();
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder().startTime(startTime).build().withLatestPartition();
+
+    when(settings.getLastSuccessfulAnalyticsTablesUpdate()).thenReturn(lastUpdate);
+    when(settings.getLastSuccessfulAnalyticsTablesUpdate(AnalyticsTableType.EVENT))
+        .thenReturn(lastUpdate);
+    when(settings.getLastSuccessfulLatestAnalyticsPartitionUpdate(AnalyticsTableType.EVENT))
+        .thenReturn(lastUpdate);
+    when(jdbcTemplate.queryForList(Mockito.anyString())).thenReturn(List.of(Map.of("eventid", 1)));
+    when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
+    when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, 2019));
+    when(configurationService.getConfiguration()).thenReturn(configuration);
+    when(configuration.getDataOutputPeriodTypes())
+        .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
+
+    List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
+    assertThat(tables, hasSize(1));
+
+    subject.populateTable(params, tables.get(0).getLatestTablePartition());
+
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate).execute(sql.capture());
+    assertTrue(
+        getSourceQuery(sql.getValue())
+            .contains(
+                "where ev.lastupdated < '2019-03-01T10:00:00' and ev.lastupdated >= '2019-03-01T09:00:00' and "),
+        sql.getValue());
+    assertEventsAreOnlyFilteredInSourceQuery(sql.getValue());
+  }
+
+  @Test
+  @DisplayName("Legends of data elements are resolved without reading the event table again")
+  void testDataElementLegendIsResolvedFromEventValue() {
     LegendSet legendSet = createLegendSet('A');
     Legend legend = createLegend('A', 0d, 10d);
     legendSet.setLegends(Set.of(legend));
@@ -417,15 +476,16 @@ class JdbcEventAnalyticsTableManagerDorisTest {
 
     String sql = getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA));
 
+    String json = "json_extract_string(eventdatavalues, '$.%s.value')".formatted(deA.getUid());
+    String value =
+        "case when %s regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(%s as double) end"
+            .formatted(json, json);
     String expected =
-        "(case when ev.`%s` >= 0.0 and ev.`%s` < 10.0 then '%s' else null end) as %s_%s"
-            .formatted(
-                deA.getUid(), deA.getUid(), legend.getUid(), deA.getUid(), legendSet.getUid());
+        "(case when %s >= 0.0 and %s < 10.0 then '%s' else null end) as %s_%s"
+            .formatted(value, value, legend.getUid(), deA.getUid(), legendSet.getUid());
     assertTrue(sql.contains(expected), sql);
     assertFalse(sql.contains("maplegend"), sql);
-    assertEquals(
-        1, StringUtils.countMatches(getEventSource(sql), " as `" + deA.getUid() + "`"), sql);
-    assertJsonIsOnlyReadInEventSource(sql);
+    assertEquals(1, StringUtils.countMatches(sql, "trackerevent"), sql);
   }
 
   @Test
@@ -497,18 +557,47 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     return sql.getValue();
   }
 
-  /** Returns the derived table which the events are read from. */
-  private String getEventSource(String sql) {
-    String source = StringUtils.substringBetween(sql, " from (select ", ") ev inner join ");
-    assertNotNull(source, sql);
-    return source;
+  private String reducedUserInfo(String column) {
+    return """
+        jsonb_strip_nulls(jsonb_build_object(\
+        'username', ev.%1$s->'username',\
+        'firstName', ev.%1$s->'firstName',\
+        'surname', ev.%1$s->'surname'))::text as %1$s"""
+        .formatted(column);
   }
 
-  private void assertJsonIsOnlyReadInEventSource(String sql) {
-    String remainder = sql.replace(getEventSource(sql), "");
-    assertFalse(remainder.contains("json_extract"), remainder);
-    assertFalse(remainder.contains("eventdatavalues"), remainder);
-    assertFalse(remainder.contains("userinfo"), remainder);
+  /** Returns the query which reads the events in the source database. */
+  private String getSourceQuery(String sql) {
+    String query =
+        StringUtils.substringBetween(
+            sql, " from query(\"catalog\" = \"dhis2\", \"query\" = \"", "\") ev inner join ");
+    assertNotNull(query, sql);
+    return query;
+  }
+
+  private void assertAllSourceColumnsAreUsed(String sql) {
+    String sourceQuery = getSourceQuery(sql);
+    String remainder = sql.replace(sourceQuery, "");
+    List<String> columns =
+        Pattern.compile("(?:^select |,)ev\\.(\\w+)(?=,)|::text as (\\w+)")
+            .matcher(sourceQuery)
+            .results()
+            .map(r -> r.group(1) != null ? r.group(1) : r.group(2))
+            .toList();
+    assertTrue(columns.contains("uid") && columns.contains("createdbyuserinfo"), sourceQuery);
+    columns.forEach(
+        column ->
+            assertTrue(
+                Pattern.compile("\\bev\\." + column + "\\b|\\(" + column + ",")
+                    .matcher(remainder)
+                    .find(),
+                () -> column + " is not used in: " + remainder));
+  }
+
+  private void assertEventsAreOnlyFilteredInSourceQuery(String sql) {
+    String filter = StringUtils.substringAfterLast(sql.replace(getSourceQuery(sql), ""), " where ");
+    assertFalse(filter.isBlank(), sql);
+    assertFalse(filter.contains("ev."), filter);
   }
 
   @Test

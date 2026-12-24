@@ -130,17 +130,6 @@ public class ColumnMapper {
   }
 
   /**
-   * Returns a reference to the value of the given data element, extracted in the event source
-   * table.
-   *
-   * @param dataElement the {@link DataElement}.
-   * @return a qualified column name.
-   */
-  public String getSourceValueColumn(DataElement dataElement) {
-    return "ev." + quote(dataElement.getUid());
-  }
-
-  /**
    * Maps a {@link DataElement} to a list of {@link AnalyticsTableColumn}.
    *
    * @param dataElement the {@link DataElement}.
@@ -371,9 +360,7 @@ public class ColumnMapper {
    */
   private String getOrgUnitSelectSubquery(DataElement dataElement, String column) {
     String columnExpression =
-        sqlBuilder.requiresJsonExtractionBeforeJoins()
-            ? getSourceValueColumn(dataElement)
-            : sqlBuilder.jsonExtract("eventdatavalues", dataElement.getUid(), "value");
+        sqlBuilder.jsonExtract("eventdatavalues", dataElement.getUid(), "value");
     String alias = quote(dataElement.getUid());
 
     return buildOrgUnitSelectSubquery(column, columnExpression, alias);

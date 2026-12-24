@@ -233,7 +233,7 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
-  public boolean requiresJsonExtractionBeforeJoins() {
+  public boolean supportsSourceDatabaseQuery() {
     return true;
   }
 
@@ -260,6 +260,12 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
   @Override
   public String qualifyTable(String name) {
     return String.format("%s.%s.%s", catalog, SCHEMA, quote(name));
+  }
+
+  @Override
+  public String sourceDatabaseQuery(String sql) {
+    String escapedSql = sql.replace(BACKSLASH, BACKSLASH + BACKSLASH).replace("\"", "\\\"");
+    return String.format("query(\"catalog\" = \"%s\", \"query\" = \"%s\")", catalog, escapedSql);
   }
 
   @Override

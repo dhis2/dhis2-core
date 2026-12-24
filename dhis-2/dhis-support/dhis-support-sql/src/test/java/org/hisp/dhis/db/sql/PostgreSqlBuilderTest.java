@@ -31,6 +31,7 @@ package org.hisp.dhis.db.sql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -127,8 +128,14 @@ class PostgreSqlBuilderTest {
   }
 
   @Test
-  void testRequiresJsonExtractionBeforeJoins() {
-    assertFalse(sqlBuilder.requiresJsonExtractionBeforeJoins());
+  void testSupportsSourceDatabaseQuery() {
+    assertFalse(sqlBuilder.supportsSourceDatabaseQuery());
+  }
+
+  @Test
+  void testSourceDatabaseQueryIsNotSupported() {
+    assertThrows(
+        UnsupportedOperationException.class, () -> sqlBuilder.sourceDatabaseQuery("select 1"));
   }
 
   // Index types
