@@ -54,6 +54,7 @@ import java.time.Year;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -132,6 +133,12 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
           "lastupdatedatclient",
           "status",
           "deleted");
+
+  /** Lowest range first, with the UID as tie-breaker so that the order is always the same. */
+  private static final Comparator<Legend> LEGEND_RANGE_ORDER =
+      Comparator.comparing(Legend::getStartValue)
+          .thenComparing(Legend::getEndValue)
+          .thenComparing(Legend::getUid);
 
   /** Columns in addition to {@link #EVENT_SOURCE_COLUMNS} which only tracker events have. */
   private static final List<String> TRACKER_EVENT_SOURCE_COLUMNS =
@@ -1155,11 +1162,17 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
   /**
    * Renders a {@code CASE WHEN start <= value AND value < end THEN 'legendUid' ... END} expression
    * for the given legend set. Mirrors the {@code l.startvalue <= v AND l.endvalue > v} predicate
-   * used by the correlated-subquery path so semantics match across engines.
+   * used by the correlated-subquery path so semantics match across engines. A legend set without
+   * legends gives {@code null}, since a {@code CASE} expression requires at least one condition. If
+   * ranges overlap, the first legend in {@link #LEGEND_RANGE_ORDER} which contains the value wins.
    */
   private String buildLegendCaseExpression(LegendSet legendSet, String valueExpression) {
+    if (legendSet.getLegends().isEmpty()) {
+      return "null";
+    }
+
     StringBuilder sb = new StringBuilder("(case ");
-    for (Legend legend : legendSet.getLegends()) {
+    for (Legend legend : legendSet.getLegends().stream().sorted(LEGEND_RANGE_ORDER).toList()) {
       sb.append("when ")
           .append(valueExpression)
           .append(" >= ")
