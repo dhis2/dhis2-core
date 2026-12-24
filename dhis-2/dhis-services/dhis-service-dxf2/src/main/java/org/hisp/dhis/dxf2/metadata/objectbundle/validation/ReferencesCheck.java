@@ -155,16 +155,8 @@ public class ReferencesCheck implements ValidationCheck {
           object, bundle.getPreheat(), bundle.getPreheatIdentifier(), preheatErrorReports);
     }
 
-    if (schema.hasPersistedProperty("sharing")
-        && !bundle.isSkipSharing()
-        && object.getSharing() != null
-        && (object.getSharing().hasUserAccesses() || object.getSharing().hasUserGroupAccesses())) {
-      StaleSharing staleSharing =
-          acceptStaleSharing
-              ? StaleSharing.of(
-                  object, bundle.getPreheat().get(bundle.getPreheatIdentifier(), object), bundle)
-              : StaleSharing.none(bundle);
-      checkSharing(object, bundle.getPreheat(), staleSharing, preheatErrorReports);
+    if (schema.hasPersistedProperty("sharing") && !bundle.isSkipSharing()) {
+      checkSharing(bundle, object, acceptStaleSharing, preheatErrorReports);
     }
 
     return preheatErrorReports;
@@ -306,11 +298,18 @@ public class ReferencesCheck implements ValidationCheck {
   }
 
   private void checkSharing(
+      ObjectBundle bundle,
       IdentifiableObject object,
-      Preheat preheat,
-      StaleSharing staleSharing,
+      boolean acceptStaleSharing,
       List<PreheatErrorReport> preheatErrorReports) {
     Sharing sharing = object.getSharing();
+    if (sharing == null || (!sharing.hasUserAccesses() && !sharing.hasUserGroupAccesses())) return;
+
+    Preheat preheat = bundle.getPreheat();
+    StaleSharing staleSharing =
+        acceptStaleSharing
+            ? StaleSharing.of(object, preheat.get(bundle.getPreheatIdentifier(), object), bundle)
+            : StaleSharing.none(bundle);
     if (sharing.hasUserGroupAccesses()) {
       sharing.getUserGroups().entrySet().stream()
           .filter(

@@ -35,6 +35,7 @@ import javax.annotation.Nonnull;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.common.IdentifiableObject;
+import org.hisp.dhis.hibernate.HibernateProxyUtils;
 import org.hisp.dhis.preheat.PreheatIdentifier;
 import org.hisp.dhis.sharing.AccessObject;
 import org.hisp.dhis.user.User;
@@ -42,6 +43,7 @@ import org.hisp.dhis.user.UserGroup;
 import org.hisp.dhis.user.sharing.Sharing;
 import org.hisp.dhis.user.sharing.UserAccess;
 import org.hisp.dhis.user.sharing.UserGroupAccess;
+import org.springframework.beans.PropertyAccessorFactory;
 
 /**
  * Tells which sharing entries of an updated object are left over from a deleted user or user group.
@@ -64,18 +66,25 @@ public final class StaleSharing {
       @Nonnull IdentifiableObject object,
       @CheckForNull IdentifiableObject persisted,
       @Nonnull ObjectBundle bundle) {
+    if (persisted == null || persisted.getId() == 0) return none(bundle);
+
     // without a stored object the preheat has the payload itself, which proves nothing
-    boolean isStored =
-        persisted != null
-            && persisted.getId() != 0
-            && persisted.getSharing() != object.getSharing();
-    return new StaleSharing(bundle, isStored ? persisted.getSharing() : null);
+    Sharing stored = getStoredSharing(persisted);
+    return new StaleSharing(bundle, stored == object.getSharing() ? null : stored);
   }
 
   /** No entry is stale, so that each missing user or user group is an invalid reference. */
   @Nonnull
   public static StaleSharing none(@Nonnull ObjectBundle bundle) {
     return new StaleSharing(bundle, null);
+  }
+
+  /** Reads the field, as the getter sets a missing sharing and Hibernate would then store it. */
+  @CheckForNull
+  private static Sharing getStoredSharing(IdentifiableObject persisted) {
+    return (Sharing)
+        PropertyAccessorFactory.forDirectFieldAccess(HibernateProxyUtils.unproxy(persisted))
+            .getPropertyValue("sharing");
   }
 
   public boolean isStaleUser(@Nonnull Map.Entry<String, UserAccess> entry) {

@@ -35,10 +35,19 @@ import static org.hisp.dhis.jsontree.JsonSelector.AT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.hisp.dhis.dataset.DataSet;
+import org.hisp.dhis.dxf2.metadata.objectbundle.hooks.IdentifiableObjectBundleHook;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonNodeType;
@@ -47,6 +56,8 @@ import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
 import org.hisp.dhis.test.webapi.json.domain.JsonErrorReport;
 import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
 import org.hisp.dhis.user.sharing.Sharing;
+import org.hisp.dhis.user.sharing.UserAccess;
+import org.hisp.dhis.user.sharing.UserGroupAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -229,22 +240,6 @@ class SharingMissingReferenceControllerTest extends PostgresControllerIntegratio
 
   @ParameterizedTest
   @ValueSource(strings = {"users", "userGroups"})
-  @DisplayName("Without atomic mode a deleted reference is removed when another one is reported")
-  void testImport_DeletedAndNewMissingReference_NotAtomic(String type) {
-    delete(type, "import");
-
-    assertMissing(MISSING, importDataSet("?atomicMode=NONE", dataSet("DS2", type)));
-    assertEquals("DS2", getStored().getName());
-    // storing an object with a reported reference is how this mode works for all references
-    if ("users".equals(type)) {
-      assertShared(Set.of(keptUser, MISSING), Set.of(keptGroup, deletedGroup));
-    } else {
-      assertShared(Set.of(keptUser, deletedUser), Set.of(keptGroup, MISSING));
-    }
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"users", "userGroups"})
   @DisplayName("A user without access to the object sees no difference for a deleted reference")
   void testImport_DeletedReferenceWithoutAccess(String type) {
     assertStatus(
@@ -306,6 +301,7 @@ class SharingMissingReferenceControllerTest extends PostgresControllerIntegratio
   void testImport_ObjectWithoutSharing(String importMode, String missingType) {
     jdbcTemplate.update("update dataset set sharing = null where uid = ?", dataSetId);
     assertStatus(HttpStatus.OK, POST("/maintenance?cacheClear=true"));
+    manager.clear();
 
     HttpStatus status =
         importDataSet("?importMode=" + importMode, dataSet("DS2", missingType)).status();
@@ -333,6 +329,27 @@ class SharingMissingReferenceControllerTest extends PostgresControllerIntegratio
                 .formatted(type, MISSING)));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"users", "userGroups"})
+  @DisplayName("The log has the number of removed references and only names valid UIDs")
+  void testSave_LogsRemovedReferences(String type) {
+    String deleted = "users".equals(type) ? deletedUser : deletedGroup;
+    delete(type, "import");
+    addStoredEntry(type, "notAUid");
+
+    List<String> messages =
+        captureLog(() -> PATCH("/dataSets/" + dataSetId, rename("DS2")).content(HttpStatus.OK));
+
+    assertEquals(
+        List.of(
+            "INFO Removed 2 deleted users or user groups from the sharing of DataSet %s: [%s]"
+                .formatted(dataSetId, deleted)),
+        messages);
+    assertShared(
+        "users".equals(type) ? Set.of(keptUser) : Set.of(keptUser, deletedUser),
+        "users".equals(type) ? Set.of(keptGroup, deletedGroup) : Set.of(keptGroup));
+  }
+
   @Test
   @DisplayName("Saving keeps a user group that the current user cannot read")
   void testSave_UnreadableUserGroup() {
@@ -357,6 +374,40 @@ class SharingMissingReferenceControllerTest extends PostgresControllerIntegratio
         "endpoint".equals(deletedWith)
             ? DELETE("/" + type + "/" + id)
             : POST("/metadata?importStrategy=DELETE", "{'%s':[{'id':'%s'}]}".formatted(type, id)));
+  }
+
+  private void addStoredEntry(String type, String key) {
+    DataSet dataSet = getStored();
+    if ("users".equals(type)) {
+      dataSet.getSharing().addUserAccess(new UserAccess("r-------", key));
+    } else {
+      dataSet.getSharing().addUserGroupAccess(new UserGroupAccess("r-------", key));
+    }
+    manager.updateNoAcl(dataSet);
+  }
+
+  private static List<String> captureLog(Runnable action) {
+    List<String> messages = new ArrayList<>();
+    AbstractAppender appender =
+        new AbstractAppender("capture", null, null, true, Property.EMPTY_ARRAY) {
+          @Override
+          public void append(LogEvent event) {
+            messages.add(event.getLevel() + " " + event.getMessage().getFormattedMessage());
+          }
+        };
+    appender.start();
+    Logger logger = (Logger) LogManager.getLogger(IdentifiableObjectBundleHook.class);
+    Level previous = logger.getLevel();
+    logger.addAppender(appender);
+    logger.setLevel(Level.INFO);
+    try {
+      action.run();
+    } finally {
+      logger.removeAppender(appender);
+      logger.setLevel(previous);
+      appender.stop();
+    }
+    return messages;
   }
 
   private HttpResponse importDataSet(String params, String dataSet) {

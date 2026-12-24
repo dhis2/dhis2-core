@@ -36,6 +36,7 @@ import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.ListUtils;
+import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectUtils;
 import org.hisp.dhis.common.SortableObject;
@@ -191,10 +192,11 @@ public class IdentifiableObjectBundleHook extends AbstractObjectBundleHook<Ident
 
     stale.forEach(entries::remove);
     log.info(
-        "Removed deleted users or user groups {} from the sharing of {} {}",
-        stale,
+        "Removed {} deleted users or user groups from the sharing of {} {}: {}",
+        stale.size(),
         object.getClass().getSimpleName(),
-        object.getUid());
+        object.getUid(),
+        stale.stream().filter(CodeGenerator::isValidUid).toList());
   }
 
   private void handleSkipSharing(IdentifiableObject identifiableObject, ObjectBundle bundle) {
