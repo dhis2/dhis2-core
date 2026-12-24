@@ -45,7 +45,7 @@ import org.hisp.dhis.db.model.constraint.Nullable;
  * @author Lars Helge Overland
  */
 @Getter
-@Builder(toBuilder = true)
+@Builder
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class AnalyticsTableColumn {
   /** Column name. */
@@ -73,14 +73,6 @@ public class AnalyticsTableColumn {
    * columns are deduplicated when assembled.
    */
   private final String joinClause;
-
-  /**
-   * Optional expression, including its alias, that must be evaluated on the source table before it
-   * is joined for this column's select expression to resolve. Used when the engine requires JSON
-   * values to be extracted before the joins (e.g. Doris). Identical expressions across columns are
-   * deduplicated when assembled.
-   */
-  private final String sourceExpression;
 
   /** Whether to skip or include an index for column. */
   @Builder.Default private final Skip skipIndex = Skip.INCLUDE;

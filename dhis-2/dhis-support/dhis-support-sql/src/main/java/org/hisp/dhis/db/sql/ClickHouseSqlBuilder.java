@@ -230,7 +230,7 @@ public class ClickHouseSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
-  public boolean requiresJsonExtractionBeforeJoins() {
+  public boolean supportsSourceDatabaseQuery() {
     return false;
   }
 

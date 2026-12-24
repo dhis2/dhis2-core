@@ -111,8 +111,14 @@ class ClickHouseSqlBuilderTest {
   }
 
   @Test
-  void testRequiresJsonExtractionBeforeJoins() {
-    assertFalse(sqlBuilder.requiresJsonExtractionBeforeJoins());
+  void testSupportsSourceDatabaseQuery() {
+    assertFalse(sqlBuilder.supportsSourceDatabaseQuery());
+  }
+
+  @Test
+  void testSourceDatabaseQueryIsNotSupported() {
+    assertThrows(
+        UnsupportedOperationException.class, () -> sqlBuilder.sourceDatabaseQuery("select 1"));
   }
 
   // Index types

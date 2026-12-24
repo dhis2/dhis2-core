@@ -76,12 +76,7 @@ public final class EventAnalyticsColumn {
       SqlBuilder sqlBuilder, boolean useCentroidForOuGeometry, boolean isTrackerProgram) {
     List<AnalyticsTableColumn> columns = new ArrayList<>();
     columns.addAll(getEventColumns(sqlBuilder, isTrackerProgram));
-    columns.addAll(
-        sqlBuilder.requiresJsonExtractionBeforeJoins()
-            ? getJsonColumns(sqlBuilder).stream()
-                .map(EventAnalyticsColumn::toSourceExtractedColumn)
-                .toList()
-            : getJsonColumns(sqlBuilder));
+    columns.addAll(getJsonColumns(sqlBuilder));
 
     if (sqlBuilder.supportsGeospatialData()) {
       columns.addAll(getGeometryColumns(useCentroidForOuGeometry, isTrackerProgram));
@@ -208,19 +203,6 @@ public final class EventAnalyticsColumn {
             .selectExpression(
                 getSelectExpression("coalesce(enrollmentou.uid,ou.uid)", isTrackerProgram))
             .build());
-  }
-
-  /**
-   * Returns a column which extracts its value in the event source table, and selects it by name.
-   *
-   * @param column the {@link AnalyticsTableColumn}, with a select expression aliased to its name.
-   * @return an {@link AnalyticsTableColumn}.
-   */
-  private static AnalyticsTableColumn toSourceExtractedColumn(AnalyticsTableColumn column) {
-    return column.toBuilder()
-        .sourceExpression(column.getSelectExpression())
-        .selectExpression("ev." + column.getName())
-        .build();
   }
 
   /**
