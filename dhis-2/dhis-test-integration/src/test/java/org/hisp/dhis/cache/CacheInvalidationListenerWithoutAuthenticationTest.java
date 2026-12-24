@@ -30,30 +30,56 @@
 package org.hisp.dhis.cache;
 
 import static org.hisp.dhis.cacheinvalidation.redis.CacheInvalidationConfig.CHANNEL_NAME;
+import static org.hisp.dhis.tracker.test.TrackerTestBase.createTrackedEntity;
+import static org.hisp.dhis.tracker.test.TrackerTestBase.createTrackedEntityAttributeValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.getField;
 
 import jakarta.persistence.EntityManagerFactory;
+import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.hibernate.Cache;
+import org.hibernate.EmptyInterceptor;
 import org.hibernate.SessionFactory;
+import org.hibernate.type.Type;
 import org.hisp.dhis.cacheinvalidation.redis.CacheInvalidationListener;
+import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.category.CategoryService;
+import org.hisp.dhis.common.IdentifiableObjectManager;
+import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataset.CompleteDataSetRegistration;
+import org.hisp.dhis.dataset.DataSet;
+import org.hisp.dhis.dataset.DataSetService;
 import org.hisp.dhis.datavalue.DataValue;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
+import org.hisp.dhis.period.MonthlyPeriodType;
+import org.hisp.dhis.period.Period;
+import org.hisp.dhis.period.PeriodService;
 import org.hisp.dhis.test.integration.PostgresIntegrationTestBase;
+import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
+import org.hisp.dhis.trackedentity.TrackedEntityType;
+import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.model.TrackedEntityAttributeValue;
+import org.hisp.dhis.tracker.model.TrackedEntityAttributeValue.TrackedEntityAttributeValueId;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Redis delivers cache invalidation messages on a Lettuce thread that has no authenticated user.
@@ -65,11 +91,24 @@ class CacheInvalidationListenerWithoutAuthenticationTest extends PostgresIntegra
 
   @Autowired private EntityManagerFactory entityManagerFactory;
 
+  @Autowired private TransactionTemplate transactionTemplate;
+
+  @Autowired private IdentifiableObjectManager manager;
+
+  @Autowired private CategoryService categoryService;
+
+  @Autowired private PeriodService periodService;
+
+  @Autowired private DataSetService dataSetService;
+
   private final Cache secondLevelCache = mock(Cache.class);
 
   private final QueryCacheManager queryCacheManager = mock(QueryCacheManager.class);
 
   private final PaginationCacheManager paginationCacheManager = mock(PaginationCacheManager.class);
+
+  /** Entity classes Hibernate loaded from the database in the sessions the listener opened. */
+  private final List<Class<?>> loadedClasses = new ArrayList<>();
 
   private CacheInvalidationListener listener;
 
@@ -78,7 +117,15 @@ class CacheInvalidationListenerWithoutAuthenticationTest extends PostgresIntegra
     SessionFactory realSessionFactory = entityManagerFactory.unwrap(SessionFactory.class);
     SessionFactory sessionFactory = mock(SessionFactory.class);
     when(sessionFactory.getCache()).thenReturn(secondLevelCache);
-    when(sessionFactory.openSession()).thenAnswer(invocation -> realSessionFactory.openSession());
+    when(sessionFactory.getPersistenceUnitUtil())
+        .thenReturn(realSessionFactory.getPersistenceUnitUtil());
+    when(sessionFactory.openSession())
+        .thenAnswer(
+            invocation ->
+                realSessionFactory
+                    .withOptions()
+                    .interceptor(new LoadedClassesInterceptor())
+                    .openSession());
 
     listener =
         new CacheInvalidationListener(
@@ -122,6 +169,99 @@ class CacheInvalidationListenerWithoutAuthenticationTest extends PostgresIntegra
     assertEquals(parseIds(id), referencedIds(capturedEvictedId(entityClass)));
   }
 
+  @Test
+  void shouldFetchInsertedDataValueWithoutAuthenticatedUser() throws InterruptedException {
+    DataElement dataElement = createDataElement('A');
+    OrganisationUnit orgUnit = createOrganisationUnit('A');
+    manager.save(List.of(dataElement, orgUnit));
+    Period period = savePeriod();
+    CategoryOptionCombo optionCombo = categoryService.getDefaultCategoryOptionCombo();
+    persist(createDataValue(dataElement, period, orgUnit, optionCombo, optionCombo, "1"));
+
+    receiveOnThreadWithoutUser(
+        insertMessage(
+            DataValue.class,
+            dataElement.getId(),
+            period.getId(),
+            orgUnit.getId(),
+            optionCombo.getId(),
+            optionCombo.getId()));
+
+    assertLoaded(DataValue.class);
+  }
+
+  @Test
+  void shouldFetchInsertedCompleteDataSetRegistrationWithoutAuthenticatedUser()
+      throws InterruptedException {
+    DataSet dataSet = createDataSet('A', new MonthlyPeriodType());
+    OrganisationUnit orgUnit = createOrganisationUnit('A');
+    manager.save(orgUnit);
+    dataSetService.addDataSet(dataSet);
+    Period period = savePeriod();
+    CategoryOptionCombo optionCombo = categoryService.getDefaultCategoryOptionCombo();
+    persist(
+        new CompleteDataSetRegistration(
+            dataSet, period, orgUnit, optionCombo, new Date(), "", new Date(), "", true));
+
+    receiveOnThreadWithoutUser(
+        insertMessage(
+            CompleteDataSetRegistration.class,
+            dataSet.getId(),
+            period.getId(),
+            orgUnit.getId(),
+            optionCombo.getId()));
+
+    assertLoaded(CompleteDataSetRegistration.class);
+  }
+
+  @Test
+  void shouldFetchInsertedTrackedEntityAttributeValueWithoutAuthenticatedUser()
+      throws InterruptedException {
+    OrganisationUnit orgUnit = createOrganisationUnit('A');
+    TrackedEntityType trackedEntityType = createTrackedEntityType('A');
+    TrackedEntityAttribute attribute = createTrackedEntityAttribute('A');
+    manager.save(List.of(orgUnit, trackedEntityType, attribute));
+    TrackedEntity trackedEntity = createTrackedEntity(orgUnit, trackedEntityType);
+    manager.save(trackedEntity);
+    persist(createTrackedEntityAttributeValue('A', trackedEntity, attribute));
+
+    receiveOnThreadWithoutUser(
+        insertMessage(TrackedEntityAttributeValue.class, attribute.getId(), trackedEntity.getId()));
+
+    assertLoaded(TrackedEntityAttributeValue.class);
+  }
+
+  private Period savePeriod() {
+    Period period = createPeriod("202401");
+    periodService.addPeriod(period);
+    return period;
+  }
+
+  /** Commits the entity, so that the session of the listener thread can see it. */
+  private void persist(Object entity) {
+    transactionTemplate.executeWithoutResult(status -> entityManager.persist(entity));
+  }
+
+  private static String insertMessage(Class<?> entityClass, long... ids) {
+    String id = Arrays.stream(ids).mapToObj(String::valueOf).collect(Collectors.joining(";"));
+    return "SERVER_B:insert:" + entityClass.getName() + ":" + id;
+  }
+
+  private void assertLoaded(Class<?> entityClass) {
+    assertTrue(
+        loadedClasses.contains(entityClass),
+        () -> "Listener did not load " + entityClass + ", only " + loadedClasses);
+  }
+
+  private class LoadedClassesInterceptor extends EmptyInterceptor {
+    @Override
+    public boolean onLoad(
+        Object entity, Serializable id, Object[] state, String[] propertyNames, Type[] types) {
+      loadedClasses.add(entity.getClass());
+      return false;
+    }
+  }
+
   private void receiveOnThreadWithoutUser(String message) throws InterruptedException {
     Thread redisListenerThread =
         new Thread(
@@ -159,9 +299,10 @@ class CacheInvalidationListenerWithoutAuthenticationTest extends PostgresIntegra
           registration.getSource().getId(),
           registration.getAttributeOptionCombo().getId());
     }
-    if (compositeId instanceof TrackedEntityAttributeValue attributeValue) {
+    if (compositeId instanceof TrackedEntityAttributeValueId attributeValueId) {
       return List.of(
-          attributeValue.getAttribute().getId(), attributeValue.getTrackedEntity().getId());
+          (Long) getField(attributeValueId, "attribute"),
+          (Long) getField(attributeValueId, "trackedEntity"));
     }
     throw new IllegalArgumentException("Unexpected composite id: " + compositeId);
   }

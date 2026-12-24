@@ -161,9 +161,9 @@ public class CacheInvalidationListener extends BaseCacheEvictionService
   }
 
   /**
-   * The composite ids below reference their entities by primary key only. Hibernate reads nothing
-   * but those keys from a composite id, so the entities are not loaded: loading them checks sharing
-   * for the current user, and the Redis listener thread has no authenticated user.
+   * The composite ids below reference their entities by primary key only. Building them loads no
+   * entities through the stores: that would check sharing for the current user, and the Redis
+   * listener thread has no authenticated user.
    */
   private Serializable getCompleteDataSetRegistrationId(String idPart) {
     String[] parts = idPart.split(";");
@@ -187,14 +187,18 @@ public class CacheInvalidationListener extends BaseCacheEvictionService
         withId(new CategoryOptionCombo(), parts[4]));
   }
 
+  /**
+   * Unlike the other two, {@link TrackedEntityAttributeValue} is mapped with an {@code @IdClass}.
+   * Hibernate only accepts an instance of that class as id, not the entity itself.
+   */
   private Serializable getTrackedEntityAttributeValueId(String idPart) {
     String[] parts = idPart.split(";");
 
-    TrackedEntity trackedEntity = new TrackedEntity();
-    trackedEntity.setId(Long.parseLong(parts[1]));
+    TrackedEntityAttributeValue attributeValue =
+        new TrackedEntityAttributeValue(
+            withId(new TrackedEntityAttribute(), parts[0]), withId(new TrackedEntity(), parts[1]));
 
-    return new TrackedEntityAttributeValue(
-        withId(new TrackedEntityAttribute(), parts[0]), trackedEntity);
+    return (Serializable) sessionFactory.getPersistenceUnitUtil().getIdentifier(attributeValue);
   }
 
   private static <T extends IdentifiableObject> T withId(T object, String id) {
