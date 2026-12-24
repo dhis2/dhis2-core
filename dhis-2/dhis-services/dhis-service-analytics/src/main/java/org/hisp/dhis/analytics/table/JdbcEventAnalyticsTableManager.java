@@ -60,6 +60,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.hisp.dhis.analytics.AnalyticsTableHookService;
 import org.hisp.dhis.analytics.AnalyticsTableType;
@@ -115,6 +116,26 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
   static final String[] EXPORTABLE_EVENT_STATUSES = {"'COMPLETED'", "'ACTIVE'", "'SCHEDULE'"};
 
   private static final List<String> PRIMARY_KEY = List.of("event", "year");
+
+  /** Event table columns, other than JSON columns, read when populating the analytics tables. */
+  private static final List<String> EVENT_SOURCE_COLUMNS =
+      List.of(
+          "uid",
+          "programstageid",
+          "organisationunitid",
+          "attributeoptioncomboid",
+          "occurreddate",
+          "completeddate",
+          "created",
+          "createdatclient",
+          "lastupdated",
+          "lastupdatedatclient",
+          "status",
+          "deleted");
+
+  /** Columns in addition to {@link #EVENT_SOURCE_COLUMNS} which only tracker events have. */
+  private static final List<String> TRACKER_EVENT_SOURCE_COLUMNS =
+      List.of("enrollmentid", "scheduleddate");
 
   public JdbcEventAnalyticsTableManager(
       IdentifiableObjectManager idObjectManager,
@@ -659,7 +680,7 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
             replaceQualify(
                 sqlBuilder,
                 """
-                \sfrom ${singleevent} ev \
+                \sfrom ${eventSource} ev \
                 inner join ${programstage} ps on ev.programstageid=ps.programstageid \
                 inner join ${organisationunit} ou on ev.organisationunitid=ou.organisationunitid \
                 left join analytics_rs_dateperiodstructure dps on cast(${eventDateExpression} as date)=dps.dateperiod \
@@ -676,6 +697,7 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 and ev.status in (${exportableEventStatues}) \
                 and ${evDeletedClause}""",
                 Map.ofEntries(
+                    Map.entry("eventSource", getEventSource(program, columns)),
                     Map.entry("eventDateExpression", "ev.occurreddate"),
                     Map.entry("partitionClause", partitionClauseSingleEvent),
                     Map.entry("startTime", toLongDate(params.getStartTime())),
@@ -716,7 +738,7 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
         replaceQualify(
             sqlBuilder,
             """
-                \sfrom ${trackerevent} ev \
+                \sfrom ${eventSource} ev \
                 inner join ${enrollment} en on ev.enrollmentid=en.enrollmentid \
                 inner join ${programstage} ps on ev.programstageid=ps.programstageid \
                 inner join ${program} pr on en.programid=pr.programid and ${enDeletedClause} \
@@ -740,6 +762,7 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 and ev.status in (${exportableEventStatues}) \
                 and ev.deleted = false""",
             Map.ofEntries(
+                Map.entry("eventSource", getEventSource(program, columns)),
                 Map.entry("eventDateExpression", eventDateExpression),
                 Map.entry("partitionClause", partitionClause),
                 Map.entry("attributeJoinClause", attributeJoinClause),
@@ -754,6 +777,37 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 Map.entry("extraJoinClause", collectColumnJoinClauses(columns))));
 
     populateTableInternal(tableName, columns, fromClause);
+  }
+
+  /**
+   * Returns the source which the events of the given program are read from. This is the event
+   * table, or, for databases which require JSON values to be extracted before the joins, a derived
+   * table with the values extracted.
+   *
+   * @param program the {@link Program}.
+   * @param columns the list of {@link AnalyticsTableColumn} to populate.
+   * @return a qualified table name or a derived table, without alias.
+   */
+  private String getEventSource(Program program, List<AnalyticsTableColumn> columns) {
+    String eventTable =
+        sqlBuilder.qualifyTable(program.isRegistration() ? "trackerevent" : "singleevent");
+
+    if (!sqlBuilder.requiresJsonExtractionBeforeJoins()) {
+      return eventTable;
+    }
+
+    Stream<String> trackerColumns =
+        program.isRegistration() ? TRACKER_EVENT_SOURCE_COLUMNS.stream() : Stream.empty();
+    Stream<String> eventColumns =
+        Stream.concat(EVENT_SOURCE_COLUMNS.stream(), trackerColumns).map(column -> "ev." + column);
+    Stream<String> extractedValues =
+        columns.stream()
+            .map(AnalyticsTableColumn::getSourceExpression)
+            .filter(Objects::nonNull)
+            .distinct();
+
+    return Stream.concat(eventColumns, extractedValues)
+        .collect(joining(",", "(select ", " from " + eventTable + " ev)"));
   }
 
   /**
@@ -907,12 +961,16 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
       columns.addAll(columnMapper.getColumnsForOrgUnitDataElement(dataElement));
     }
 
+    boolean extractInSource = sqlBuilder.requiresJsonExtractionBeforeJoins();
+
     columns.add(
         AnalyticsTableColumn.builder()
             .name(dataElement.getUid())
             .dimensionType(AnalyticsDimensionType.DYNAMIC)
             .dataType(dataType)
-            .selectExpression(selectExpression)
+            .sourceExpression(extractInSource ? selectExpression : null)
+            .selectExpression(
+                extractInSource ? columnMapper.getSourceValueColumn(dataElement) : selectExpression)
             .skipIndex(skipIndex)
             .build());
 
@@ -1016,6 +1074,10 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
       String selectExpression,
       String dataFilterClause,
       ProgramType programType) {
+    if (sqlBuilder.requiresJsonExtractionBeforeJoins()) {
+      return getLegendCaseColumns(dataElement, columnMapper.getSourceValueColumn(dataElement));
+    }
+
     if (!sqlBuilder.supportsCorrelatedSubquery()) {
       return getLegendCaseColumns(dataElement, selectExpression);
     }
@@ -1064,9 +1126,10 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
   /**
    * Builds legend-set companion columns using an inline {@code CASE} expression rather than the
    * correlated subquery the default path relies on. Used when the underlying engine does not
-   * support correlated subqueries (e.g. ClickHouse). Legend ranges are static metadata loaded with
-   * the {@link LegendSet}, so the lookup compiles to a per-row decision tree that yields the same
-   * legend UID the correlated subquery would have returned.
+   * support correlated subqueries (e.g. ClickHouse), or extracts JSON values before the joins (e.g.
+   * Doris). Legend ranges are static metadata loaded with the {@link LegendSet}, so the lookup
+   * compiles to a per-row decision tree that yields the same legend UID the correlated subquery
+   * would have returned.
    *
    * @param dataElement the {@link DataElement}.
    * @param valueExpression SQL fragment that evaluates to the data element's numeric value, with

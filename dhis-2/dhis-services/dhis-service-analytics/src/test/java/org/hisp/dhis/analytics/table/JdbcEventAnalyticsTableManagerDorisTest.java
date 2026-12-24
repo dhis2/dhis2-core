@@ -51,6 +51,7 @@ import static org.hisp.dhis.test.TestBase.createProgramTrackedEntityAttribute;
 import static org.hisp.dhis.test.TestBase.createTrackedEntityAttribute;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -62,6 +63,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.AnalyticsTableType;
 import org.hisp.dhis.analytics.AnalyticsTableUpdateParams;
@@ -217,21 +219,12 @@ class JdbcEventAnalyticsTableManagerDorisTest {
         .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
     when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
 
-    String aliasA = "json_extract_string(eventdatavalues, '$.%s.value') as `%s`";
-    String aliasB =
-        "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as double) end as `%s`";
-    String aliasC =
-        "case when json_extract_string(eventdatavalues, '$.%s.value') = 'true' then 1 when json_extract_string(eventdatavalues, '$.%s.value') = 'false' then 0 else null end as `%s`";
-    String aliasD =
-        "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^[0-9]{4}-[0-9]{2}-[0-9]{2}(\\s|T)?(([0-9]{2}:)([0-9]{2}:)?([0-9]{2}))?(|.([0-9]{3})|.([0-9]{3})Z)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as datetime(3)) end as `%s`";
-    String aliasE = "json_extract_string(eventdatavalues, '$.%s.value') as `%s`";
-    String aliasF =
+    String eventValue = "ev.`%s`";
+    String orgUnitName =
         """
         (select ou.name from dhis2.public.`organisationunit` ou \
-        where ou.uid = json_extract_string(eventdatavalues, '$.%s.value')) as `%s`\
+        where ou.uid = ev.`%s`) as `%s`\
         """;
-    String aliasG =
-        "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as bigint) end as `%s`";
     String legendsetAlias =
         " (select l.uid   from   dhis2.public.`maplegend` l   inner join   dhis2.public.`trackedentityattributevalue` av          on av.trackedentityattributeid=0          and value regexp '^(-?[0-9]+)(\\.[0-9]+)?$'         and l.maplegendsetid=0         and l.startvalue <= CAST(av.value AS DECIMAL)         and l.endvalue   > CAST(av.value AS DECIMAL)   where av.trackedentityid = en.trackedentityid   limit  1) as %s";
 
@@ -258,37 +251,37 @@ class JdbcEventAnalyticsTableManagerDorisTest {
         .addColumn(
             deA.getUid(),
             TEXT,
-            toSelectExpression(aliasA, deA.getUid()),
+            toSelectExpression(eventValue, deA.getUid()),
             Skip.SKIP) // ValueType.TEXT
         .addColumn(
             deB.getUid(),
             DOUBLE,
-            toSelectExpression(aliasB, deB.getUid()),
+            toSelectExpression(eventValue, deB.getUid()),
             IndexType.BTREE) // ValueType.PERCENTAGE
         .addColumn(
             deC.getUid(),
             INTEGER,
-            toSelectExpression(aliasC, deC.getUid()),
+            toSelectExpression(eventValue, deC.getUid()),
             IndexType.BTREE) // ValueType.BOOLEAN
         .addColumn(
             deD.getUid(),
             TIMESTAMP,
-            toSelectExpression(aliasD, deD.getUid()),
+            toSelectExpression(eventValue, deD.getUid()),
             IndexType.BTREE) // ValueType.DATE
         .addColumn(
             deE.getUid(),
             TEXT,
-            toSelectExpression(aliasE, deE.getUid()),
+            toSelectExpression(eventValue, deE.getUid()),
             IndexType.BTREE) // ValueType.ORGANISATION_UNIT
         .addColumn(
             deF.getUid(),
             BIGINT,
-            toSelectExpression(aliasG, deF.getUid()),
+            toSelectExpression(eventValue, deF.getUid()),
             IndexType.BTREE) // ValueType.INTEGER
 
         // element d5 also creates a Name column
         .addColumn(
-            deE.getUid() + "_name", TEXT, toSelectExpression(aliasF, deE.getUid()), Skip.SKIP)
+            deE.getUid() + "_name", TEXT, toSelectExpression(orgUnitName, deE.getUid()), Skip.SKIP)
         .addColumn(
             tea.getUid() + "_" + lsA.getUid(),
             CHARACTER_11,
@@ -345,6 +338,134 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     verify(jdbcTemplate).execute(populateSql.capture());
     assertTrue(
         populateSql.getValue().contains("and ev.programstageid in (9,12)"), populateSql.getValue());
+  }
+
+  @Test
+  @DisplayName(
+      "Values of tracker events are extracted from JSON before the joins, so that the JSON is not"
+          + " carried through them")
+  void testTrackerEventJsonValuesAreExtractedBeforeJoins() {
+    DataElement deA = createDataElement('A', ValueType.TEXT, AggregationType.NONE);
+    DataElement deB = createDataElement('B', ValueType.NUMBER, AggregationType.SUM);
+    DataElement deC = createDataElement('C', ValueType.BOOLEAN, AggregationType.NONE);
+    DataElement deD = createDataElement('D', ValueType.DATE, AggregationType.NONE);
+    DataElement deE = createDataElement('E', ValueType.ORGANISATION_UNIT, AggregationType.NONE);
+    DataElement deF = createDataElement('F', ValueType.INTEGER, AggregationType.SUM);
+
+    String sql =
+        getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA, deB, deC, deD, deE, deF));
+
+    String eventSource = getEventSource(sql);
+    assertTrue(eventSource.contains(" from dhis2.public.`trackerevent` ev"), eventSource);
+    assertTrue(eventSource.contains("ev.enrollmentid"), eventSource);
+    assertTrue(eventSource.contains("ev.scheduleddate"), eventSource);
+
+    List.of(
+            "json_extract_string(eventdatavalues, '$.%s.value') as `%s`"
+                .formatted(deA.getUid(), deA.getUid()),
+            "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as double) end as `%s`"
+                .formatted(deB.getUid(), deB.getUid(), deB.getUid()),
+            "case when json_extract_string(eventdatavalues, '$.%s.value') = 'true' then 1 when json_extract_string(eventdatavalues, '$.%s.value') = 'false' then 0 else null end as `%s`"
+                .formatted(deC.getUid(), deC.getUid(), deC.getUid()),
+            "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^[0-9]{4}-[0-9]{2}-[0-9]{2}(\\s|T)?(([0-9]{2}:)([0-9]{2}:)?([0-9]{2}))?(|.([0-9]{3})|.([0-9]{3})Z)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as datetime(3)) end as `%s`"
+                .formatted(deD.getUid(), deD.getUid(), deD.getUid()),
+            "json_extract_string(eventdatavalues, '$.%s.value') as `%s`"
+                .formatted(deE.getUid(), deE.getUid()),
+            "case when json_extract_string(eventdatavalues, '$.%s.value') regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(json_extract_string(eventdatavalues, '$.%s.value') as bigint) end as `%s`"
+                .formatted(deF.getUid(), deF.getUid(), deF.getUid()),
+            "json_extract_string(ev.createdbyuserinfo, '$.username') as createdbyusername",
+            "json_extract_string(ev.lastupdatedbyuserinfo, '$.surname') as lastupdatedbylastname")
+        .forEach(
+            expression ->
+                assertEquals(1, StringUtils.countMatches(eventSource, expression), expression));
+
+    assertJsonIsOnlyReadInEventSource(sql);
+  }
+
+  @Test
+  @DisplayName(
+      "Values of single events are extracted from JSON before the joins, without the columns only"
+          + " tracker events have")
+  void testSingleEventJsonValuesAreExtractedBeforeJoins() {
+    DataElement deA = createDataElement('A', ValueType.TEXT, AggregationType.NONE);
+
+    String sql = getPopulateSql(ProgramType.WITHOUT_REGISTRATION, Set.of(deA));
+
+    String eventSource = getEventSource(sql);
+    assertTrue(eventSource.contains(" from dhis2.public.`singleevent` ev"), eventSource);
+    assertFalse(eventSource.contains("ev.enrollmentid"), eventSource);
+    assertFalse(eventSource.contains("ev.scheduleddate"), eventSource);
+    assertTrue(
+        eventSource.contains(
+            "json_extract_string(eventdatavalues, '$.%s.value') as `%s`"
+                .formatted(deA.getUid(), deA.getUid())),
+        eventSource);
+
+    assertJsonIsOnlyReadInEventSource(sql);
+  }
+
+  @Test
+  @DisplayName("Legends of data elements are resolved from the extracted value of the event")
+  void testDataElementLegendIsResolvedFromExtractedValue() {
+    LegendSet legendSet = createLegendSet('A');
+    Legend legend = createLegend('A', 0d, 10d);
+    legendSet.setLegends(Set.of(legend));
+    DataElement deA = createDataElement('A', ValueType.NUMBER, AggregationType.SUM);
+    deA.setLegendSets(List.of(legendSet));
+
+    String sql = getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA));
+
+    String expected =
+        "(case when ev.`%s` >= 0.0 and ev.`%s` < 10.0 then '%s' else null end) as %s_%s"
+            .formatted(
+                deA.getUid(), deA.getUid(), legend.getUid(), deA.getUid(), legendSet.getUid());
+    assertTrue(sql.contains(expected), sql);
+    assertFalse(sql.contains("maplegend"), sql);
+    assertEquals(
+        1, StringUtils.countMatches(getEventSource(sql), " as `" + deA.getUid() + "`"), sql);
+    assertJsonIsOnlyReadInEventSource(sql);
+  }
+
+  /** Returns the SQL which populates the event table of a program with the given data elements. */
+  private String getPopulateSql(ProgramType programType, Set<DataElement> dataElements) {
+    Program program = createProgram('A');
+    program.setProgramType(programType);
+    ProgramStage stage = createProgramStage('A', dataElements);
+    stage.setId(12);
+    program.setProgramStages(Set.of(stage));
+
+    when(configurationService.getConfiguration()).thenReturn(configuration);
+    when(configuration.getDataOutputPeriodTypes())
+        .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
+    when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
+    when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, 2019));
+    when(jdbcTemplate.queryForList(Mockito.anyString(), Mockito.eq(Integer.class)))
+        .thenReturn(List.of(2018, 2019));
+
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder().startTime(START_TIME).today(today).build();
+    List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
+    assertThat(tables, hasSize(1));
+
+    subject.populateTable(params, new AnalyticsTablePartition(tables.get(0)));
+
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate).execute(sql.capture());
+    return sql.getValue();
+  }
+
+  /** Returns the derived table which the events are read from. */
+  private String getEventSource(String sql) {
+    String source = StringUtils.substringBetween(sql, " from (select ", ") ev inner join ");
+    assertNotNull(source, sql);
+    return source;
+  }
+
+  private void assertJsonIsOnlyReadInEventSource(String sql) {
+    String remainder = sql.replace(getEventSource(sql), "");
+    assertFalse(remainder.contains("json_extract"), remainder);
+    assertFalse(remainder.contains("eventdatavalues"), remainder);
+    assertFalse(remainder.contains("userinfo"), remainder);
   }
 
   @Test

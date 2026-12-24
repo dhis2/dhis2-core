@@ -227,6 +227,14 @@ public interface SqlBuilder {
   boolean requiresUniqueKeyAnalyticsTables();
 
   /**
+   * @return true if values must be extracted from the JSON columns of a source table before the
+   *     table is joined. When false, the DBMS is efficient at extracting them after the joins. When
+   *     true, the DBMS carries the full JSON documents through every join, which uses memory in
+   *     proportion to the size of the documents.
+   */
+  boolean requiresJsonExtractionBeforeJoins();
+
+  /**
    * The percentile_cont function is a statistical function that calculates the continuous
    * percentile value for a given set of data.
    *
