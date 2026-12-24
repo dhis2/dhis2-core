@@ -60,9 +60,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.AnalyticsTableType;
@@ -424,6 +426,47 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     assertEquals(
         1, StringUtils.countMatches(getEventSource(sql), " as `" + deA.getUid() + "`"), sql);
     assertJsonIsOnlyReadInEventSource(sql);
+  }
+
+  @Test
+  @DisplayName("A legend set without legends gives a null column, since a case needs a condition")
+  void testDataElementLegendSetWithoutLegendsGivesNull() {
+    LegendSet legendSet = createLegendSet('A');
+    legendSet.setLegends(Set.of());
+    DataElement deA = createDataElement('A', ValueType.NUMBER, AggregationType.SUM);
+    deA.setLegendSets(List.of(legendSet));
+
+    String sql = getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA));
+
+    assertTrue(sql.contains(",null as %s_%s".formatted(deA.getUid(), legendSet.getUid())), sql);
+    assertFalse(sql.contains("case else"), sql);
+  }
+
+  @Test
+  @DisplayName(
+      "Legends are tested by start value, end value and UID, so that the lowest range wins when"
+          + " ranges overlap")
+  void testDataElementLegendsAreTestedInRangeOrder() {
+    Legend highest = createLegend('B', 5d, 15d);
+    Legend wide = createLegend('C', 0d, 20d);
+    Legend sameRangeLastUid = createLegend('D', 0d, 10d);
+    sameRangeLastUid.setUid("legendUid0B");
+    Legend sameRangeFirstUid = createLegend('E', 0d, 10d);
+    sameRangeFirstUid.setUid("legendUid0A");
+    LegendSet legendSet = createLegendSet('A');
+    legendSet.setLegends(
+        new LinkedHashSet<>(List.of(highest, wide, sameRangeLastUid, sameRangeFirstUid)));
+    DataElement deA = createDataElement('A', ValueType.NUMBER, AggregationType.SUM);
+    deA.setLegendSets(List.of(legendSet));
+
+    String sql = getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA));
+
+    List<String> legendUids =
+        Pattern.compile("then '(\\w{11})'").matcher(sql).results().map(r -> r.group(1)).toList();
+    assertEquals(
+        List.of(
+            sameRangeFirstUid.getUid(), sameRangeLastUid.getUid(), wide.getUid(), highest.getUid()),
+        legendUids);
   }
 
   /** Returns the SQL which populates the event table of a program with the given data elements. */
