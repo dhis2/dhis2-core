@@ -51,6 +51,7 @@ import org.postgresql.util.PGobject;
  * @author Morten Svanæs <msvanaes@dhis2.org>
  */
 @Slf4j
+@SuppressWarnings("java:S100") // the methods have the names of the Postgres functions
 public class H2SqlFunction {
   public static void registerH2Functions(DataSource dataSource) throws SQLException {
     try (Connection connection = dataSource.getConnection()) {

@@ -901,24 +901,34 @@ public class HibernateIdentifiableObjectStore<T extends IdentifiableObject>
     SessionImplementor session = getSession().unwrap(SessionImplementor.class);
     for (Map.Entry<Object, EntityEntry> loaded :
         session.getPersistenceContext().reentrantSafeEntityEntries()) {
-      EntityPersister persister = loaded.getValue().getPersister();
-      Integer index = persister.getEntityMetamodel().getPropertyIndexOrNull("sharing");
-      if (index == null) continue;
-
-      // a read-only object has no state to compare with
-      Object[] state = loaded.getValue().getLoadedState();
-      Object sharing =
-          state == null ? persister.getPropertyValue(loaded.getKey(), index) : state[index];
-      if (!isSharedWith(sharing, uid, isUser)) continue;
-
-      Object[] stored = persister.getDatabaseSnapshot(loaded.getValue().getId(), session);
-      if (stored == null) continue; // another transaction deleted the row
-
-      if (state != null) state[index] = stored[index];
-      Object copy =
-          persister.getPropertyTypes()[index].deepCopy(stored[index], session.getSessionFactory());
-      persister.setPropertyValue(loaded.getKey(), index, copy);
+      Integer index =
+          loaded.getValue().getPersister().getEntityMetamodel().getPropertyIndexOrNull("sharing");
+      if (index != null) {
+        refreshSharing(session, loaded.getKey(), loaded.getValue(), index, uid, isUser);
+      }
     }
+  }
+
+  private static void refreshSharing(
+      SessionImplementor session,
+      Object object,
+      EntityEntry entry,
+      int index,
+      String uid,
+      boolean isUser) {
+    EntityPersister persister = entry.getPersister();
+    // a read-only object has no state to compare with
+    Object[] state = entry.getLoadedState();
+    Object sharing = state == null ? persister.getPropertyValue(object, index) : state[index];
+    if (!isSharedWith(sharing, uid, isUser)) return;
+
+    Object[] stored = persister.getDatabaseSnapshot(entry.getId(), session);
+    if (stored == null) return; // another transaction deleted the row
+
+    if (state != null) state[index] = stored[index];
+    Object copy =
+        persister.getPropertyTypes()[index].deepCopy(stored[index], session.getSessionFactory());
+    persister.setPropertyValue(object, index, copy);
   }
 
   private static boolean isSharedWith(Object value, String uid, boolean isUser) {
