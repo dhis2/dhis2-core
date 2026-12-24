@@ -31,10 +31,6 @@ package org.hisp.dhis.merge.orgunit;
 
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
-import static org.hisp.dhis.test.TestBase.createCategoryOption;
-import static org.hisp.dhis.test.TestBase.createDataSet;
-import static org.hisp.dhis.test.TestBase.createOrganisationUnitGroup;
-import static org.hisp.dhis.test.TestBase.createProgram;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -68,6 +64,7 @@ import org.hisp.dhis.organisationunit.OrganisationUnitGroup;
 import org.hisp.dhis.period.MonthlyPeriodType;
 import org.hisp.dhis.period.PeriodService;
 import org.hisp.dhis.program.Program;
+import org.hisp.dhis.test.TestBase;
 import org.hisp.dhis.test.config.PostgresTestConfigOverride;
 import org.hisp.dhis.test.integration.PostgresIntegrationTestBase;
 import org.junit.jupiter.api.BeforeEach;
@@ -166,7 +163,7 @@ class OrgUnitMergeMembershipTest extends PostgresIntegrationTestBase {
         OrganisationUnitGroup.class,
         "members",
         "groups",
-        name -> createOrganisationUnitGroup(name),
+        TestBase::createOrganisationUnitGroup,
         OrganisationUnitGroup::addOrganisationUnit,
         OrganisationUnitGroup::getMembers,
         OrganisationUnit::getGroups),
@@ -174,7 +171,7 @@ class OrgUnitMergeMembershipTest extends PostgresIntegrationTestBase {
         DataSet.class,
         "sources",
         "dataSets",
-        name -> createDataSet(name),
+        TestBase::createDataSet,
         DataSet::addOrganisationUnit,
         DataSet::getSources,
         OrganisationUnit::getDataSets),
@@ -182,7 +179,7 @@ class OrgUnitMergeMembershipTest extends PostgresIntegrationTestBase {
         Program.class,
         "organisationUnits",
         "programs",
-        name -> createProgram(name),
+        TestBase::createProgram,
         Program::addOrganisationUnit,
         Program::getOrganisationUnits,
         OrganisationUnit::getPrograms),
@@ -190,7 +187,7 @@ class OrgUnitMergeMembershipTest extends PostgresIntegrationTestBase {
         CategoryOption.class,
         "organisationUnits",
         "categoryOptions",
-        name -> createCategoryOption(name),
+        TestBase::createCategoryOption,
         CategoryOption::addOrganisationUnit,
         CategoryOption::getOrganisationUnits,
         OrganisationUnit::getCategoryOptions);
