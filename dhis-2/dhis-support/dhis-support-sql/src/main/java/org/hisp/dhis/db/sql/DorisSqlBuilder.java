@@ -237,6 +237,11 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
     return false;
   }
 
+  @Override
+  public boolean requiresPivotedAttributeJoin() {
+    return true;
+  }
+
   // Utilities
 
   @Override

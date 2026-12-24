@@ -154,6 +154,10 @@ public abstract class AbstractEventJdbcTableManager extends AbstractJdbcTableMan
    * @return a join clause.
    */
   protected String getAttributeValueJoinClause(Program program) {
+    if (sqlBuilder.requiresPivotedAttributeJoin()) {
+      return getPivotedAttributeValueJoinClause(program);
+    }
+
     String template =
         """
         left join ${teavaluetable} as ${uid} \
@@ -163,6 +167,43 @@ public abstract class AbstractEventJdbcTableManager extends AbstractJdbcTableMan
     return program.getAnalyzableTrackedEntityAttributes().stream()
         .map(attribute -> replaceQualify(sqlBuilder, template, toVariableMap(attribute)))
         .collect(Collectors.joining());
+  }
+
+  /**
+   * Returns a single join clause with one column for the value of each attribute of the given
+   * program. One join for each attribute makes the DBMS carry the event rows through every join.
+   *
+   * @param program the {@link Program}.
+   * @return a join clause, or an empty string if the program has no attributes.
+   */
+  private String getPivotedAttributeValueJoinClause(Program program) {
+    List<TrackedEntityAttribute> attributes =
+        program.getAnalyzableTrackedEntityAttributes().stream().distinct().toList();
+
+    if (attributes.isEmpty()) {
+      return "";
+    }
+
+    String values =
+        attributes.stream()
+            .map(
+                a ->
+                    "max(case when trackedentityattributeid = %d then value end) as %s"
+                        .formatted(a.getId(), quote(a.getUid())))
+            .collect(Collectors.joining(", "));
+    String ids =
+        attributes.stream().map(a -> String.valueOf(a.getId())).collect(Collectors.joining(","));
+
+    return """
+        left join (select trackedentityid, %s from %s \
+        where trackedentityattributeid in (%s) group by trackedentityid) %s \
+        on en.trackedentityid=%s.trackedentityid\s"""
+        .formatted(
+            values,
+            qualifyWithDb("trackedentityattributevalue"),
+            ids,
+            ColumnMapper.ATTRIBUTE_VALUES_ALIAS,
+            ColumnMapper.ATTRIBUTE_VALUES_ALIAS);
   }
 
   /**

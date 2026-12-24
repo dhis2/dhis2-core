@@ -193,6 +193,11 @@ class DorisSqlBuilderTest {
   }
 
   @Test
+  void testRequiresPivotedAttributeJoin() {
+    assertTrue(sqlBuilder.requiresPivotedAttributeJoin());
+  }
+
+  @Test
   void testSupportsContinuousAnalytics() {
     assertTrue(sqlBuilder.supportsContinuousAnalytics());
   }
