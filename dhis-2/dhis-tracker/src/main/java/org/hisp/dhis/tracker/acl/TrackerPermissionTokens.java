@@ -110,6 +110,19 @@ public final class TrackerPermissionTokens {
     return false;
   }
 
+  /**
+   * Returns true if the permission grants access to nobody other than the given user, or to nobody
+   * at all if it is {@code null} or empty.
+   */
+  public static boolean grantsNobodyElse(
+      @CheckForNull String[] permission, @Nonnull UserDetails user) {
+    if (permission == null) {
+      return true;
+    }
+    String userToken = USER_PREFIX + user.getUid();
+    return Arrays.stream(permission).allMatch(userToken::equals);
+  }
+
   /** Returns true if the permission grants access to everyone. */
   public static boolean isPublic(@Nonnull String[] permission) {
     return Arrays.asList(permission).contains(PUBLIC);

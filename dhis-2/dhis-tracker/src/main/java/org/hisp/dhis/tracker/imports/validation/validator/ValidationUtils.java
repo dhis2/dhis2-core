@@ -46,6 +46,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -68,6 +69,7 @@ import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.tracker.TrackerIdSchemeParams;
 import org.hisp.dhis.tracker.TrackerType;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
+import org.hisp.dhis.tracker.imports.bundle.TrackerObjectsMapper;
 import org.hisp.dhis.tracker.imports.domain.Attribute;
 import org.hisp.dhis.tracker.imports.domain.DataValue;
 import org.hisp.dhis.tracker.imports.domain.Event;
@@ -263,6 +265,19 @@ public class ValidationUtils {
   public static boolean trackedEntityExists(TrackerBundle bundle, UID te) {
     return bundle.getPreheat().getTrackedEntity(te) != null
         || bundle.findTrackedEntityByUid(te).isPresent();
+  }
+
+  /** Returns {@code null} if the tracked entity is already stored or not in the payload. */
+  @CheckForNull
+  public static TrackedEntity findPayloadTrackedEntity(
+      @Nonnull TrackerBundle bundle, @CheckForNull UID trackedEntity) {
+    if (trackedEntity == null || bundle.getPreheat().getTrackedEntity(trackedEntity) != null) {
+      return null;
+    }
+    return bundle
+        .findTrackedEntityByUid(trackedEntity)
+        .map(te -> TrackerObjectsMapper.map(bundle.getPreheat(), te, bundle.getUser()))
+        .orElse(null);
   }
 
   public static boolean enrollmentExist(TrackerBundle bundle, UID enrollment) {

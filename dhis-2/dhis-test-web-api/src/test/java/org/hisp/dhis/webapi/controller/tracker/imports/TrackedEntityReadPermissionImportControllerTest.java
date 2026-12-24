@@ -36,13 +36,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
+import org.hisp.dhis.tracker.imports.TrackerImportParams;
+import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
+import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
+import org.hisp.dhis.tracker.imports.bundle.TrackerBundleService;
+import org.hisp.dhis.tracker.imports.domain.MetadataIdentifier;
 import org.hisp.dhis.tracker.imports.domain.ReadPermission;
+import org.hisp.dhis.tracker.imports.domain.TrackerObjects;
 import org.hisp.dhis.tracker.model.TrackedEntity;
+import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.webapi.controller.tracker.TestSetup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,6 +76,8 @@ class TrackedEntityReadPermissionImportControllerTest
   @Autowired private TestSetup testSetup;
 
   @Autowired private ObjectMapper jsonMapper;
+
+  @Autowired private TrackerBundleService trackerBundleService;
 
   @BeforeEach
   void setUp() throws IOException {
@@ -103,6 +113,32 @@ class TrackedEntityReadPermissionImportControllerTest
     importTrackedEntity(TE, null);
 
     assertArrayEquals(new String[] {"p", "u_xE7jOejl9FI", "g_Rg8wusV7QYi"}, getReadPermission(TE));
+  }
+
+  @Test
+  void shouldKeepReadPermissionChangedDuringImportWhenUpdatingTrackedEntityWithoutIt() {
+    setReadPermission(TE, "p");
+    org.hisp.dhis.tracker.imports.domain.TrackedEntity payload =
+        org.hisp.dhis.tracker.imports.domain.TrackedEntity.builder()
+            .trackedEntity(UID.of(TE))
+            .trackedEntityType(MetadataIdentifier.ofUid(TE_TYPE))
+            .orgUnit(MetadataIdentifier.ofUid(ORG_UNIT))
+            .inactive(true)
+            .build();
+    TrackerBundle bundle =
+        trackerBundleService.create(
+            new TrackerImportParams(),
+            TrackerObjects.builder().trackedEntities(List.of(payload)).build(),
+            CurrentUserUtil.getCurrentUserDetails());
+    bundle.setStrategy(payload, TrackerImportStrategy.UPDATE);
+
+    // another import changes the read permission after this one loaded it
+    setReadPermission(TE, "u_xE7jOejl9FI");
+    trackerBundleService.commit(bundle);
+    manager.clear();
+
+    assertTrue(manager.get(TrackedEntity.class, TE).isInactive());
+    assertArrayEquals(new String[] {"u_xE7jOejl9FI"}, getReadPermission(TE));
   }
 
   @Test
@@ -218,6 +254,14 @@ class TrackedEntityReadPermissionImportControllerTest
         }
         """
         .formatted(uid, TE_TYPE, ORG_UNIT, readPermissionField);
+  }
+
+  private void setReadPermission(String uid, String... tokens) {
+    TrackedEntity trackedEntity = manager.get(TrackedEntity.class, uid);
+    trackedEntity.setReadPermission(tokens);
+    manager.update(trackedEntity);
+    manager.flush();
+    manager.clear();
   }
 
   private String[] getReadPermission(String uid) {

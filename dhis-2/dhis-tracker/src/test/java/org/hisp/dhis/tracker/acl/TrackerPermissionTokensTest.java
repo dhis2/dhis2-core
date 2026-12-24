@@ -104,4 +104,19 @@ class TrackerPermissionTokensTest {
   void shouldBuildNoTokensWhenReadPermissionIsEmptyOrNull() {
     assertArrayEquals(new String[0], TrackerPermissionTokens.toTokens(false, Set.of(), null));
   }
+
+  @Test
+  void shouldGrantNobodyElseWhenPermissionIsNullEmptyOrHasOnlyTheUser() {
+    assertTrue(TrackerPermissionTokens.grantsNobodyElse(null, user));
+    assertTrue(TrackerPermissionTokens.grantsNobodyElse(new String[0], user));
+    assertTrue(TrackerPermissionTokens.grantsNobodyElse(new String[] {"u_userUid0001"}, user));
+  }
+
+  @Test
+  void shouldGrantSomebodyElseWhenPermissionHasPublicUserGroupOrOtherUser() {
+    for (String token : List.of("p", "g_groupUid001", "u_other")) {
+      assertFalse(
+          TrackerPermissionTokens.grantsNobodyElse(new String[] {"u_userUid0001", token}, user));
+    }
+  }
 }

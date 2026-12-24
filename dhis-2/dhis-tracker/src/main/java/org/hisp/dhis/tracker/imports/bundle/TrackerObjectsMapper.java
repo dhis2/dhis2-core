@@ -106,15 +106,14 @@ public class TrackerObjectsMapper {
     dbTrackedEntity.setGeometry(trackedEntity.getGeometry());
 
     ReadPermission readPermission = trackedEntity.getReadPermission();
-    if (readPermission != null) {
-      dbTrackedEntity.setReadPermission(
-          toTokens(
-              readPermission.isPublicAccess(),
-              readPermission.getUsers(),
-              readPermission.getUserGroups()));
-    }
+    dbTrackedEntity.setReadPermission(readPermission != null ? map(readPermission) : null);
 
     return dbTrackedEntity;
+  }
+
+  public static @Nonnull String[] map(@Nonnull ReadPermission readPermission) {
+    return toTokens(
+        readPermission.isPublicAccess(), readPermission.getUsers(), readPermission.getUserGroups());
   }
 
   public static @Nonnull Enrollment map(
