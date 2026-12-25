@@ -23,6 +23,7 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
+    open-pull-requests-limit: 10 # default is 5, Dependabot opens no new version-update PRs at the limit
     ignore:
       - dependency-name: "org.slf4j:slf4j-api" # will update in https://dhis2.atlassian.net/browse/DHIS2-16504
         versions:
@@ -64,6 +65,7 @@ updates:
       prefix: "chore"
       include: "scope"
     target-branch: "2.43"
+    open-pull-requests-limit: 10 # default is 5, Dependabot opens no new version-update PRs at the limit
     ignore:
       - dependency-name: "org.springframework:*" # Spring Framework 7 is documented for Servlet 6.1 (Tomcat 11), 6.2.x patch releases are wanted
         versions:
@@ -142,6 +144,7 @@ updates:
       prefix: "chore"
       include: "scope"
     target-branch: "2.42"
+    open-pull-requests-limit: 10 # default is 5, Dependabot opens no new version-update PRs at the limit
     ignore:
       - dependency-name: "org.apache.struts:*" # will be removed from core (significant work involved in upgrade with the risk of regressions)
         versions:
@@ -226,6 +229,7 @@ updates:
       prefix: "chore"
       include: "scope"
     target-branch: "2.41"
+    open-pull-requests-limit: 10 # default is 5, Dependabot opens no new version-update PRs at the limit
     ignore:
       - dependency-name: "org.apache.struts:*" # will be removed from core (significant work involved in upgrade with the risk of regressions)
         versions:
