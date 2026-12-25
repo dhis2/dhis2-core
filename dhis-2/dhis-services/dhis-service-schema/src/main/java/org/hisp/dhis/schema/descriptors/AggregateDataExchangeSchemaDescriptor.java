@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -34,6 +34,7 @@ import java.util.List;
 import org.hisp.dhis.dataexchange.aggregate.AggregateDataExchange;
 import org.hisp.dhis.schema.Schema;
 import org.hisp.dhis.schema.SchemaDescriptor;
+import org.hisp.dhis.security.Authorities;
 import org.hisp.dhis.security.Authority;
 import org.hisp.dhis.security.AuthorityType;
 
@@ -54,11 +55,11 @@ public class AggregateDataExchangeSchemaDescriptor implements SchemaDescriptor {
     schema.add(
         new Authority(
             AuthorityType.CREATE_PUBLIC,
-            Lists.newArrayList("F_AGGREGATE_DATA_EXCHANGE_PUBLIC_ADD")));
+            Lists.newArrayList(Authorities.F_AGGREGATE_DATA_EXCHANGE_PUBLIC_ADD.toString())));
     schema.add(
         new Authority(
             AuthorityType.CREATE_PRIVATE,
-            Lists.newArrayList("F_AGGREGATE_DATA_EXCHANGE_PRIVATE_ADD")));
+            Lists.newArrayList(Authorities.F_AGGREGATE_DATA_EXCHANGE_PRIVATE_ADD.toString())));
     schema.add(new Authority(AuthorityType.DELETE, List.of("F_AGGREGATE_DATA_EXCHANGE_DELETE")));
 
     return schema;
