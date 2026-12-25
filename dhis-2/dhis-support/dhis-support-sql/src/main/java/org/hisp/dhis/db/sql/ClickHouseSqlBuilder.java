@@ -234,6 +234,11 @@ public class ClickHouseSqlBuilder extends AbstractSqlBuilder {
     return false;
   }
 
+  @Override
+  public boolean supportsSafeNumericCast() {
+    return false;
+  }
+
   // Utilities
 
   @Override
