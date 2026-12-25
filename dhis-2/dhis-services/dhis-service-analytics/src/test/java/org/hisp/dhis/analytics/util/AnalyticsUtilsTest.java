@@ -60,6 +60,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.EnumUtils;
@@ -1213,6 +1214,40 @@ class AnalyticsUtilsTest extends TestBase {
     } else {
       assertNull(result.get(key).getOptions());
     }
+  }
+
+  @Test
+  void testGetDimensionMetadataItemMapWithOrgUnits() {
+    OrganisationUnit ouRoot = createOrganisationUnit('R');
+    OrganisationUnit ouA = createOrganisationUnit('A', ouRoot);
+    OrganisationUnit ouB = createOrganisationUnit('B', ouRoot);
+    Indicator inA = createIndicator('A', null);
+    Indicator inB = createIndicator('B', null);
+
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .addDimension(
+                new BaseDimensionalObject(
+                    DATA_X_DIM_ID, DimensionType.DATA_X, DimensionalObjectUtils.getList(inA, inB)))
+            .addDimension(
+                new BaseDimensionalObject(
+                    ORGUNIT_DIM_ID,
+                    DimensionType.ORGANISATION_UNIT,
+                    DimensionalObjectUtils.getList(ouA, ouB)))
+            .withDisplayProperty(DisplayProperty.NAME)
+            .withHierarchyMeta(true)
+            .build();
+
+    Map<String, MetadataItem> result = AnalyticsUtils.getDimensionMetadataItemMap(params);
+
+    assertEquals(
+        Set.of(
+            inA.getUid(), inB.getUid(), ouA.getUid(), ouB.getUid(), DATA_X_DIM_ID, ORGUNIT_DIM_ID),
+        result.keySet());
+    assertEquals("IndicatorA", result.get(inA.getUid()).getName());
+    assertEquals("IndicatorB", result.get(inB.getUid()).getName());
+    assertEquals("OrganisationUnitA", result.get(ouA.getUid()).getName());
+    assertEquals("OrganisationUnitB", result.get(ouB.getUid()).getName());
   }
 
   private static Stream<Arguments> metadataDetailsProvider() {
