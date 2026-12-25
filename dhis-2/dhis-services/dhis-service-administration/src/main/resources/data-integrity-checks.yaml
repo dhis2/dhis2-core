@@ -36,6 +36,7 @@ checks:
   - orgunits/orgunits_excess_group_memberships.yaml
   - orgunits/orgunits_not_contained_by_parent.yaml
   - orgunits/orgunits_invalid_geometry.yaml
+  - orgunits/orgunits_overlapping_polygons.yaml
   - orgunits/orgunits_no_geometry.yaml
   - orgunits/orgunits_same_name_and_parent.yaml
   - orgunits/orgunits_no_groups.yaml
