@@ -65,7 +65,10 @@ class MetadataOrgUnitMergeHandlerTest {
   @BeforeEach
   public void setUp() {
     handler =
-        new MetadataOrgUnitMergeHandler(mock(UserService.class), mock(ConfigurationService.class));
+        new MetadataOrgUnitMergeHandler(
+            mock(UserService.class),
+            mock(ConfigurationService.class),
+            mock(OrgUnitMembershipStore.class));
 
     ouA = createOrganisationUnit('A');
     ouB = createOrganisationUnit('B');
