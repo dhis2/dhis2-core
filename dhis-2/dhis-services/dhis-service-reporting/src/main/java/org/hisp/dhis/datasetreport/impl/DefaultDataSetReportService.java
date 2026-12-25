@@ -160,7 +160,7 @@ public class DefaultDataSetReportService implements DataSetReportService {
     String html = getCustomDataSetReport(dataSet, periods, unit, filters, selectedUnitOnly);
 
     try {
-      return GridUtils.fromHtml(html, dataSet.getName());
+      return GridUtils.fromHtml(html, dataSet.getDisplayName());
     } catch (Exception ex) {
       throw new RuntimeException("Failed to render custom data set report as grid", ex);
     }
@@ -195,8 +195,8 @@ public class DefaultDataSetReportService implements DataSetReportService {
       for (CategoryCombo categoryCombo : section.getCategoryCombos()) {
         Grid grid =
             new ListGrid()
-                .setTitle(section.getName() + SPACE + categoryCombo.getName())
-                .setSubtitle(unit.getName() + SPACE + formatPeriods(periods, format));
+                .setTitle(section.getDisplayName() + SPACE + categoryCombo.getDisplayName())
+                .setSubtitle(unit.getDisplayName() + SPACE + formatPeriods(periods, format));
 
         // -----------------------------------------------------------------
         // Grid headers
@@ -209,13 +209,15 @@ public class DefaultDataSetReportService implements DataSetReportService {
         for (CategoryOptionCombo optionCombo : optionCombos) {
           grid.addHeader(
               new GridHeader(
-                  optionCombo.isDefault() ? DEFAULT_HEADER : optionCombo.getName(), false, false));
+                  optionCombo.isDefault() ? DEFAULT_HEADER : optionCombo.getDisplayLabel(),
+                  false,
+                  false));
         }
 
         if (categoryCombo.doSubTotals() && !selectedUnitOnly) // Sub-total
         {
           for (CategoryOption categoryOption : categoryCombo.getCategoryOptions()) {
-            grid.addHeader(new GridHeader(categoryOption.getName(), false, false));
+            grid.addHeader(new GridHeader(categoryOption.getDisplayName(), false, false));
           }
         }
 
@@ -235,7 +237,7 @@ public class DefaultDataSetReportService implements DataSetReportService {
 
         for (DataElement dataElement : dataElements) {
           grid.addRow();
-          grid.addValue(new GridValue(dataElement.getFormNameFallback())); // Data
+          grid.addValue(new GridValue(dataElement.getDisplayFormName())); // Data
           // element
           // name
 
@@ -300,7 +302,8 @@ public class DefaultDataSetReportService implements DataSetReportService {
     for (CategoryCombo categoryCombo : map.keySet()) {
       List<DataElement> dataElements = map.get(categoryCombo);
 
-      String name = categoryCombo.isDefault() ? dataSet.getName() : categoryCombo.getName();
+      String name =
+          categoryCombo.isDefault() ? dataSet.getDisplayName() : categoryCombo.getDisplayName();
 
       Section section = new Section(name, dataSet, dataElements, null);
 
