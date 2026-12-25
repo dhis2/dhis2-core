@@ -234,6 +234,14 @@ public interface SqlBuilder {
    */
   boolean supportsPercentileCont();
 
+  /**
+   * @return true if the attribute values of a tracked entity must be read with one pivoted join,
+   *     and not with one join for each attribute, to limit the memory of the insert statement.
+   */
+  default boolean requiresPivotedAttributeJoin() {
+    return false;
+  }
+
   // Utilities
 
   /**

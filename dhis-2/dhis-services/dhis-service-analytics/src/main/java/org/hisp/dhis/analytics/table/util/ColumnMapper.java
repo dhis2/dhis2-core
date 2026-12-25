@@ -68,6 +68,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
 @Transactional(readOnly = true)
 public class ColumnMapper {
+  /** Alias of the join which has one column for the value of each tracked entity attribute. */
+  public static final String ATTRIBUTE_VALUES_ALIAS = "teav";
 
   @Setter private SqlBuilder sqlBuilder;
   private final SystemSettingsProvider settingsProvider;
@@ -125,8 +127,16 @@ public class ColumnMapper {
     return columns;
   }
 
+  /**
+   * Returns a reference to the value of the given attribute in the attribute value join.
+   *
+   * @param attribute the {@link TrackedEntityAttribute}.
+   * @return a qualified column name.
+   */
   public String getValueColumn(TrackedEntityAttribute attribute) {
-    return String.format("%s.%s", quote(attribute.getUid()), "value");
+    return sqlBuilder.requiresPivotedAttributeJoin()
+        ? String.format("%s.%s", ATTRIBUTE_VALUES_ALIAS, quote(attribute.getUid()))
+        : String.format("%s.%s", quote(attribute.getUid()), "value");
   }
 
   /**
