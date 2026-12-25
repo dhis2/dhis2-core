@@ -112,7 +112,10 @@ import org.hisp.dhis.schema.SchemaService;
 import org.hisp.dhis.validation.ValidationRule;
 import org.hisp.dhis.validation.ValidationRuleService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * @author Lars Helge Overland
@@ -155,6 +158,8 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
   private final SchemaService schemaService;
 
   private final DhisConfigurationProvider dhisConfigurationProvider;
+
+  private final PlatformTransactionManager transactionManager;
 
   private Cache<DataIntegritySummary> summaryCache;
 
@@ -695,9 +700,9 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
             && summary.getFinishedTime().getTime() >= oldestFinishedTime;
   }
 
-  // OBS! We intentionally do not open the transaction here to have each check
-  // be independent
+  // OBS! No transaction for the whole run: each check runs in its own (see runDataIntegrityChecks)
   @Override
+  @Transactional(propagation = Propagation.SUPPORTS)
   public void runSummaryChecks(@Nonnull Set<String> checks, JobProgress progress) {
     runDataIntegrityChecks(
         "Data Integrity summary checks",
@@ -717,9 +722,9 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
     return getCached(checks, timeout, detailsCache, details -> true);
   }
 
-  // OBS! We intentionally do not open the transaction here to have each check
-  // be independent
+  // OBS! No transaction for the whole run: each check runs in its own (see runDataIntegrityChecks)
   @Override
+  @Transactional(propagation = Propagation.SUPPORTS)
   public void runDetailsChecks(@Nonnull Set<String> checks, JobProgress progress) {
     runDataIntegrityChecks(
         "Data Integrity details checks",
@@ -793,6 +798,11 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
       Set<String> running,
       Function<DataIntegrityCheck, T> runCheck,
       DataIntegrityCheckErrorHandler<T> createErrorReport) {
+    // A failing query aborts a PostgreSQL transaction. With a transaction per check, a failing
+    // check rolls back only its own. A caller with a transaction of its own shares it with the
+    // checks, so the checks see its pending changes.
+    TransactionTemplate checkTransaction = new TransactionTemplate(transactionManager);
+    checkTransaction.setReadOnly(true);
     try {
       running.addAll(checks);
       progress.startingProcess("Data integrity check");
@@ -807,7 +817,7 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
             Date startTime = new Date();
             T res;
             try {
-              res = runCheck.apply(check);
+              res = checkTransaction.execute(status -> runCheck.apply(check));
             } catch (RuntimeException ex) {
               cache.put(check.getName(), createErrorReport.createErrorReport(check, startTime, ex));
               throw ex;
