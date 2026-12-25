@@ -37,6 +37,7 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.tracker.acl.TrackerAccessManager;
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
+import org.hisp.dhis.tracker.imports.domain.ReadPermission;
 import org.hisp.dhis.tracker.imports.validation.Reporter;
 import org.hisp.dhis.tracker.imports.validation.Validator;
 import org.hisp.dhis.tracker.model.TrackedEntity;
@@ -102,8 +103,11 @@ class SecurityTrackedEntityValidator
     OrganisationUnit orgUnit =
         payloadOrgUnit != null ? payloadOrgUnit : databaseTrackedEntity.getOrganisationUnit();
 
+    ReadPermission payloadReadPermission = trackedEntity.getReadPermission();
+    String[] readPermission = payloadReadPermission != null ? map(payloadReadPermission) : null;
+
     trackerAccessManager
-        .canUpdate(bundle.getUser(), databaseTrackedEntity, orgUnit)
+        .canUpdate(bundle.getUser(), databaseTrackedEntity, orgUnit, readPermission)
         .forEach(eo -> reporter.addError(trackedEntity, eo.validationCode(), eo.args().toArray()));
   }
 

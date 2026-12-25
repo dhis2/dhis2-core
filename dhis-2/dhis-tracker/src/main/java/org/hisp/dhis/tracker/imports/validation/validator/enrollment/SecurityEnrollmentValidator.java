@@ -30,6 +30,7 @@
 package org.hisp.dhis.tracker.imports.validation.validator.enrollment;
 
 import static org.hisp.dhis.tracker.imports.bundle.TrackerObjectsMapper.map;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.findPayloadTrackedEntity;
 
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
@@ -62,7 +63,7 @@ class SecurityEnrollmentValidator implements Validator<Enrollment> {
     UserDetails user = bundle.getUser();
 
     if (strategy.isCreate()) {
-      handleCreate(reporter, user, preheat, enrollment);
+      handleCreate(reporter, bundle, enrollment);
     } else {
       org.hisp.dhis.tracker.model.Enrollment databaseEnrollment =
           bundle.getPreheat().getEnrollment(enrollment.getEnrollment());
@@ -75,12 +76,14 @@ class SecurityEnrollmentValidator implements Validator<Enrollment> {
     }
   }
 
-  private void handleCreate(
-      Reporter reporter, UserDetails user, TrackerPreheat preheat, Enrollment enrollment) {
-    org.hisp.dhis.tracker.model.Enrollment mappedEnrollment = map(preheat, enrollment, user);
+  private void handleCreate(Reporter reporter, TrackerBundle bundle, Enrollment enrollment) {
+    UserDetails user = bundle.getUser();
+    org.hisp.dhis.tracker.model.Enrollment mappedEnrollment =
+        map(bundle.getPreheat(), enrollment, user);
 
     trackerAccessManager
-        .canCreate(user, mappedEnrollment)
+        .canCreate(
+            user, mappedEnrollment, findPayloadTrackedEntity(bundle, enrollment.getTrackedEntity()))
         .forEach(em -> reporter.addError(enrollment, em.validationCode(), em.args().toArray()));
   }
 

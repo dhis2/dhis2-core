@@ -29,6 +29,8 @@
  */
 package org.hisp.dhis.tracker.imports.validation.validator.relationship;
 
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.findPayloadTrackedEntity;
+
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.tracker.acl.TrackerAccessManager;
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
@@ -64,7 +66,11 @@ class SecurityRelationshipValidator implements Validator<Relationship> {
         TrackerObjectsMapper.map(bundle.getPreheat(), relationship, user);
 
     trackerAccessManager
-        .canCreate(user, mappedRelationship)
+        .canCreate(
+            user,
+            mappedRelationship,
+            findPayloadTrackedEntity(bundle, relationship.getFrom().getTrackedEntity()),
+            findPayloadTrackedEntity(bundle, relationship.getTo().getTrackedEntity()))
         .forEach(em -> reporter.addError(relationship, em.validationCode(), em.args().toArray()));
   }
 

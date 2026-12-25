@@ -174,6 +174,8 @@ public enum ValidationCode {
   E1326(
       "Event `{0}` is completed and its ProgramStage blocks the entry form after completion. Reopen the Event before updating."),
   E1327("User: `{0}` has no read permission to TrackedEntity: `{1}`."),
+  E1328(
+      "User: `{0}` lacks 'F_MANAGE_TRACKER_GRANULAR_ACCESS' authority to set the readPermission of TrackedEntity: `{1}`."),
 
   /* Relationship */
   E4000("Relationship: `{0}` cannot link to itself."),

@@ -458,12 +458,11 @@ public enum ConfigurationKey {
   PROGRAM_TEMPORARY_OWNERSHIP_TIMEOUT("tracker.temporary.ownership.timeout", "3", false),
 
   /**
-   * Enables granular access control of tracker data. Non-superusers can then only read tracked
-   * entities they were granted read permission to, through their user, a user group, or public
-   * access. This is checked on top of the existing tracker access control, never instead of it.
-   * (default: off)
+   * Enables granular access control of tracker data. Reading and writing tracker data then also
+   * depends on who was granted access to each tracked entity. This is checked on top of the
+   * existing tracker access control, never instead of it. Superusers are not affected. (default:
+   * off)
    */
-  // TODO(DHIS2-22718) document write and delete restrictions once they are enforced
   TRACKER_GRANULAR_ACCESS_ENABLED("tracker.granular.access.enabled", Constants.OFF, false),
 
   /**

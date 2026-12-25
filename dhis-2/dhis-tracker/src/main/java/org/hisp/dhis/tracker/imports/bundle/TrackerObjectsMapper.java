@@ -30,6 +30,7 @@
 package org.hisp.dhis.tracker.imports.bundle;
 
 import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.toTokens;
 
 import java.util.Date;
 import java.util.Optional;
@@ -45,6 +46,7 @@ import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.program.UserInfoSnapshot;
 import org.hisp.dhis.relationship.RelationshipType;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
+import org.hisp.dhis.tracker.imports.domain.ReadPermission;
 import org.hisp.dhis.tracker.imports.preheat.TrackerPreheat;
 import org.hisp.dhis.tracker.imports.util.RelationshipKeySupport;
 import org.hisp.dhis.tracker.model.Enrollment;
@@ -103,7 +105,15 @@ public class TrackerObjectsMapper {
     dbTrackedEntity.setInactive(trackedEntity.isInactive());
     dbTrackedEntity.setGeometry(trackedEntity.getGeometry());
 
+    ReadPermission readPermission = trackedEntity.getReadPermission();
+    dbTrackedEntity.setReadPermission(readPermission != null ? map(readPermission) : null);
+
     return dbTrackedEntity;
+  }
+
+  public static @Nonnull String[] map(@Nonnull ReadPermission readPermission) {
+    return toTokens(
+        readPermission.isPublicAccess(), readPermission.getUsers(), readPermission.getUserGroups());
   }
 
   public static @Nonnull Enrollment map(

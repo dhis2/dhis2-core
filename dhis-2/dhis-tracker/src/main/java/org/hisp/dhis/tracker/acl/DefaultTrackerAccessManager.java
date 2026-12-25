@@ -39,12 +39,14 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1105;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1324;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1325;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1327;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1328;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4019;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4020;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.category.CategoryOption;
@@ -54,6 +56,7 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.relationship.RelationshipType;
+import org.hisp.dhis.security.Authorities;
 import org.hisp.dhis.security.acl.AclService;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.tracker.imports.validation.ValidationCode;
@@ -113,19 +116,29 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     TrackedEntityType trackedEntityType = trackedEntity.getTrackedEntityType();
     checkDataWriteAccessToTrackedEntityType(errors, user, trackedEntityType);
     checkOrgUnitInCaptureScope(errors, user, trackedEntity.getOrganisationUnit());
+    if (!TrackerPermissionTokens.grantsNobodyElse(trackedEntity.getReadPermission(), user)) {
+      checkManageGranularAccessAuthority(errors, user, trackedEntity);
+    }
 
     return errors;
   }
 
   @Override
   public List<ErrorMessage> canUpdate(
-      UserDetails user, @Nonnull TrackedEntity trackedEntity, @Nonnull OrganisationUnit orgUnit) {
+      UserDetails user,
+      @Nonnull TrackedEntity trackedEntity,
+      @Nonnull OrganisationUnit orgUnit,
+      @CheckForNull String[] readPermission) {
     if (user.isSuper()) {
       return List.of();
     }
 
     List<ErrorMessage> errors =
         new ArrayList<>(validateExistingTrackedEntityAccess(user, trackedEntity));
+    checkTrackedEntityGranularReadPermission(errors, user, trackedEntity);
+    if (readPermission != null) {
+      checkManageGranularAccessAuthority(errors, user, trackedEntity);
+    }
 
     if (!orgUnit.getUid().equals(trackedEntity.getOrganisationUnit().getUid())) {
       checkOrgUnitInCaptureScope(errors, user, orgUnit);
@@ -186,12 +199,16 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
   }
 
   @Override
-  public List<ErrorMessage> canCreate(@Nonnull UserDetails user, @Nonnull Enrollment enrollment) {
+  public List<ErrorMessage> canCreate(
+      @Nonnull UserDetails user,
+      @Nonnull Enrollment enrollment,
+      @CheckForNull TrackedEntity payloadTrackedEntity) {
     if (user.isSuper()) {
       return List.of();
     }
 
     List<ErrorMessage> errors = new ArrayList<>(validateEnrollmentAccess(user, enrollment));
+    checkTrackedEntityGranularReadPermission(errors, user, payloadTrackedEntity);
 
     OrganisationUnit enrollmentOrgUnit = enrollment.getOrganisationUnit();
     checkOrgUnitInCaptureScope(errors, user, enrollmentOrgUnit);
@@ -228,7 +245,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
       return List.of();
     }
 
-    return new ArrayList<>(canCreate(user, enrollment));
+    return new ArrayList<>(canCreate(user, enrollment, null));
   }
 
   private List<ErrorMessage> validateEnrollmentAccess(
@@ -241,6 +258,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     List<ErrorMessage> errors = new ArrayList<>();
     checkDataWriteAccessToProgram(errors, user, program);
     checkDataReadAccessToProgramTrackedEntityType(errors, user, program);
+    checkTrackedEntityGranularReadPermission(errors, user, enrollment.getTrackedEntity());
     checkOwnershipAccess(errors, user, enrollment.getTrackedEntity(), program);
     checkDataWriteAccessToCategoryOptionCombo(errors, user, enrollment.getAttributeOptionCombo());
 
@@ -333,6 +351,8 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     checkDataReadAccessToProgram(errors, user, program);
     checkDataReadAccessToProgramTrackedEntityType(errors, user, program);
     if (event.getEnrollment() != null) {
+      checkTrackedEntityGranularReadPermission(
+          errors, user, event.getEnrollment().getTrackedEntity());
       checkOwnershipAccess(errors, user, event.getEnrollment().getTrackedEntity(), program);
       checkDataReadAccessToCategoryOptionCombo(
           errors, user, event.getEnrollment().getAttributeOptionCombo());
@@ -438,12 +458,18 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
   }
 
   @Override
-  public List<ErrorMessage> canCreate(UserDetails user, @Nonnull Relationship relationship) {
+  public List<ErrorMessage> canCreate(
+      UserDetails user,
+      @Nonnull Relationship relationship,
+      @CheckForNull TrackedEntity payloadFrom,
+      @CheckForNull TrackedEntity payloadTo) {
     if (user.isSuper()) return List.of();
     List<ErrorMessage> errors = new ArrayList<>(canWrite(user, relationship));
     if (!relationship.getRelationshipType().isBidirectional()) {
       errors.addAll(canRead(user, relationship.getTo()));
     }
+    checkTrackedEntityGranularReadPermission(errors, user, payloadFrom);
+    checkTrackedEntityGranularReadPermission(errors, user, payloadTo);
     return errors;
   }
 
@@ -479,7 +505,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
   private List<ErrorMessage> canWrite(@Nonnull UserDetails user, RelationshipItem item) {
     if (item.getTrackedEntity() != null) {
       TrackedEntity te = item.getTrackedEntity();
-      return canUpdate(user, te, te.getOrganisationUnit());
+      return canUpdate(user, te, te.getOrganisationUnit(), null);
     }
     if (item.getEnrollment() != null) {
       Enrollment enrollment = item.getEnrollment();
@@ -667,9 +693,23 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     }
   }
 
-  private void checkTrackedEntityGranularReadPermission(
+  private void checkManageGranularAccessAuthority(
       List<ErrorMessage> errors, UserDetails user, TrackedEntity trackedEntity) {
-    if (!TrackerPermissionTokens.canRead(trackedEntity.getReadPermission(), user, config)) {
+    if (TrackerPermissionTokens.isReadRestricted(user, config)
+        && !user.isAuthorized(Authorities.F_MANAGE_TRACKER_GRANULAR_ACCESS)) {
+      errors.add(
+          new ErrorMessage(E1328, user.getUid(), List.of(user.getUid(), trackedEntity.getUid())));
+    }
+  }
+
+  /**
+   * The tracked entity is {@code null} if it is not stored yet. The {@code canCreate} methods
+   * receive it separately in that case.
+   */
+  private void checkTrackedEntityGranularReadPermission(
+      List<ErrorMessage> errors, UserDetails user, @CheckForNull TrackedEntity trackedEntity) {
+    if (trackedEntity != null
+        && !TrackerPermissionTokens.canRead(trackedEntity.getReadPermission(), user, config)) {
       errors.add(
           new ErrorMessage(E1327, user.getUid(), List.of(user.getUid(), trackedEntity.getUid())));
     }

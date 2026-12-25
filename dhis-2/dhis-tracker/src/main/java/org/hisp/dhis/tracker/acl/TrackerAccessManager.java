@@ -30,6 +30,7 @@
 package org.hisp.dhis.tracker.acl;
 
 import java.util.List;
+import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
@@ -54,7 +55,10 @@ public interface TrackerAccessManager {
   List<ErrorMessage> canRead(@Nonnull UserDetails user, @Nonnull TrackedEntity trackedEntity);
 
   /**
-   * Checks capture scope and data write permissions to the TET of a given tracked entity.
+   * Checks capture scope and data write permissions to the TET of a given tracked entity. If
+   * granular access control is enabled, granting read permission to anyone other than the user also
+   * requires the {@code F_MANAGE_TRACKER_GRANULAR_ACCESS} authority. The user does not need read
+   * permission, as users can create tracked entities they cannot read afterwards.
    *
    * @return No errors if the user has capture scope access and write access to the TET.
    */
@@ -63,20 +67,27 @@ public interface TrackerAccessManager {
   /**
    * Checks data write access to the TET and ownership of the tracked entity across programs for
    * which the user has data write access. When {@code orgUnit} differs from the stored tracked
-   * entity's org unit, capture scope access to it is also required.
+   * entity's org unit, capture scope access to it is also required. If granular access control is
+   * enabled, read permission to the tracked entity is also required, and setting its read
+   * permission requires the {@code F_MANAGE_TRACKER_GRANULAR_ACCESS} authority.
    *
    * @param user the user whose access is being validated.
    * @param trackedEntity the stored tracked entity to update.
    * @param orgUnit the org unit the caller intends to move the entity to; if no org unit change is
    *     intended, pass the entity's existing org unit.
+   * @param readPermission the read permission the caller intends to set, {@code null} if no change
+   *     is intended. Passing the stored one counts as a change.
    * @return No errors if the user has all required access rights to update the tracked entity.
    */
   List<ErrorMessage> canUpdate(
-      UserDetails user, @Nonnull TrackedEntity trackedEntity, @Nonnull OrganisationUnit orgUnit);
+      UserDetails user,
+      @Nonnull TrackedEntity trackedEntity,
+      @Nonnull OrganisationUnit orgUnit,
+      @CheckForNull String[] readPermission);
 
   /**
-   * Like {@link #canUpdate(UserDetails, TrackedEntity, OrganisationUnit)}, but also requires
-   * capture scope access.
+   * Like {@link #canUpdate(UserDetails, TrackedEntity, OrganisationUnit, String[])}, but also
+   * requires capture scope access and does not require granular read permission.
    */
   List<ErrorMessage> canDelete(UserDetails user, @Nonnull TrackedEntity trackedEntity);
 
@@ -89,18 +100,25 @@ public interface TrackerAccessManager {
 
   /**
    * Checks data write access to the program, data read access to the TET, ownership, capture scope,
-   * and category option combo write access for the enrollment.
+   * and category option combo write access for the enrollment. If granular access control is
+   * enabled, read permission to the tracked entity is also required.
    *
+   * @param payloadTrackedEntity the tracked entity of the enrollment if it is not stored yet,
+   *     {@code null} otherwise. Only the granular read permission to it is checked.
    * @return No errors if the user has all required access rights to create the enrollment.
    */
-  List<ErrorMessage> canCreate(@Nonnull UserDetails user, @Nonnull Enrollment enrollment);
+  List<ErrorMessage> canCreate(
+      @Nonnull UserDetails user,
+      @Nonnull Enrollment enrollment,
+      @CheckForNull TrackedEntity payloadTrackedEntity);
 
   /**
    * Checks data write access to the program, data read access to the TET, ownership, and data write
    * access to the stored enrollment's category option combo. When {@code orgUnit} differs from the
    * stored enrollment's org unit, capture scope access to it is also required. When {@code
    * categoryOptionCombo} differs from the stored enrollment's category option combo, data write
-   * access to it is also required.
+   * access to it is also required. If granular access control is enabled, read permission to the
+   * tracked entity is also required.
    *
    * @param user the user whose access is being validated.
    * @param enrollment the stored enrollment to update.
@@ -117,7 +135,7 @@ public interface TrackerAccessManager {
       @Nonnull OrganisationUnit orgUnit,
       @Nonnull CategoryOptionCombo categoryOptionCombo);
 
-  /** Like {@link #canCreate(UserDetails, Enrollment)}. */
+  /** Like {@link #canCreate(UserDetails, Enrollment, TrackedEntity)}. */
   List<ErrorMessage> canDelete(@Nonnull UserDetails user, @Nonnull Enrollment enrollment);
 
   /**
@@ -133,7 +151,8 @@ public interface TrackerAccessManager {
    * Checks data write access to the program stage, data read access to the program and TET,
    * ownership, data write access to the category option combo, and org unit scope access. The org
    * unit is checked against the search scope if the event is creatable in search scope, otherwise
-   * against the capture scope.
+   * against the capture scope. If granular access control is enabled, read permission to the
+   * tracked entity is also required.
    *
    * @return No errors if the user has all required access rights to create the event.
    */
@@ -144,7 +163,8 @@ public interface TrackerAccessManager {
    * ownership, and data write access to the stored event's category option combo. When {@code
    * orgUnit} differs from the stored event's org unit, capture scope access to it is also required.
    * When {@code attributeOptionCombo} differs from the stored event's category option combo, data
-   * write access to it is also required.
+   * write access to it is also required. If granular access control is enabled, read permission to
+   * the tracked entity is also required.
    *
    * @param user the user whose access is being validated.
    * @param event the stored event to update.
@@ -217,16 +237,25 @@ public interface TrackerAccessManager {
    * Checks data write access to the relationship type and data write access to the {@code from}
    * item. For non-bidirectional relationship types, also checks data read access to the {@code to}
    * item. For bidirectional relationship types, also checks data write access to the {@code to}
-   * item.
+   * item. If granular access control is enabled, read permission to the tracked entities of both
+   * items is also required.
    *
+   * @param payloadFrom the tracked entity of the {@code from} item if it is not stored yet, {@code
+   *     null} otherwise. Only the granular read permission to it is checked.
+   * @param payloadTo like {@code payloadFrom}, but for the {@code to} item.
    * @return No errors if the user has all required access rights to create the relationship.
    */
-  List<ErrorMessage> canCreate(UserDetails user, @Nonnull Relationship relationship);
+  List<ErrorMessage> canCreate(
+      UserDetails user,
+      @Nonnull Relationship relationship,
+      @CheckForNull TrackedEntity payloadFrom,
+      @CheckForNull TrackedEntity payloadTo);
 
   /**
    * Checks data write access to the relationship type and data write access to the {@code from}
    * item. For bidirectional relationship types, also checks data write access to the {@code to}
-   * item.
+   * item. If granular access control is enabled, read permission to the tracked entities of the
+   * checked items is also required.
    *
    * @return No errors if the user has all required access rights to delete the relationship.
    */
