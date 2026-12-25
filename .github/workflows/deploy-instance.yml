@@ -9,6 +9,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  checks: read           # for t3chguy/wait-on-check-action
+  pull-requests: write   # for marocchino/sticky-pull-request-comment
+
 jobs:
   deploy-instance:
     if: contains(github.event.pull_request.labels.*.name, 'deploy')
@@ -72,6 +77,6 @@ jobs:
         run: curl -X POST -u "${{ secrets.DHIS2_USERNAME }}:${{ secrets.DHIS2_PASSWORD }}" "$INSTANCE_HOST/$INSTANCE_NAME/api/resourceTables/analytics" -d 'executeTei=true'
 
       - name: Comment instance URL
-        uses: actions-cool/maintain-one-comment@v3
+        uses: marocchino/sticky-pull-request-comment@ce9fea08e4be7d9049893dc16adce10d344b6b2c # v4.0.0
         with:
-          body: "Instance deployed to https://dev.im.dhis2.org/pr-${{ github.event.pull_request.number }}"
+          message: "Instance deployed to https://dev.im.dhis2.org/pr-${{ github.event.pull_request.number }}"
