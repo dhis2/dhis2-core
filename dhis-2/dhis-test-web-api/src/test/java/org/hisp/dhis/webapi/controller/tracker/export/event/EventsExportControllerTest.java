@@ -87,6 +87,7 @@ import org.hisp.dhis.relationship.RelationshipEntity;
 import org.hisp.dhis.relationship.RelationshipType;
 import org.hisp.dhis.security.acl.AccessStringHelper;
 import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
+import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.tracker.TestNotes;
 import org.hisp.dhis.tracker.acl.TrackedEntityProgramOwnerService;
@@ -365,6 +366,23 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
   }
 
   @Test
+  void shouldFailWhenFilteringByAttributeOfAnotherProgram() {
+    TrackedEntityAttribute otherProgramAttribute = otherProgramAttribute();
+    switchContextToUser(user);
+
+    assertStartsWith(
+        "Tracked entity attribute '"
+            + otherProgramAttribute.getUid()
+            + "' cannot be used to filter",
+        GET(
+                "/tracker/events?program={program}&filterAttributes={attribute}:eq:foo",
+                program.getUid(),
+                otherProgramAttribute.getUid())
+            .error(BAD_REQUEST)
+            .getMessage());
+  }
+
+  @Test
   void shouldGetEventWithoutRelationshipsWhenRelationshipIsDeletedAndIncludeDeletedIsFalse() {
     TrackedEntity to = trackedEntity();
     TrackerEvent from = event(enrollment(to));
@@ -624,6 +642,16 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
     assertEquals(
         "Event with id Hq3Kc6HK4OZ could not be found.",
         GET("/tracker/events/Hq3Kc6HK4OZ").error(HttpStatus.NOT_FOUND).getMessage());
+  }
+
+  @Test
+  void getEventByIdIfUserDoesNotHaveReadAccessToTrackedEntity() {
+    TrackerEvent event = event(enrollment(trackedEntityNotInSearchScope()));
+    switchContextToUser(user);
+
+    assertEquals(
+        "Event with id " + event.getUid() + " could not be found.",
+        GET("/tracker/events/{id}", event.getUid()).error(HttpStatus.NOT_FOUND).getMessage());
   }
 
   @Test
@@ -1278,5 +1306,17 @@ class EventsExportControllerTest extends PostgresControllerIntegrationTestBase {
     assertHasMember(json, "attributeOptionCombo");
     assertHasMember(json, "attributeCategoryOptions");
     assertHasNoMember(json, "relationships");
+  }
+
+  private TrackedEntityAttribute otherProgramAttribute() {
+    TrackedEntityAttribute attribute = createTrackedEntityAttribute('O');
+    manager.save(attribute, false);
+    Program otherProgram = createProgram('O');
+    otherProgram.setTrackedEntityType(trackedEntityType);
+    otherProgram
+        .getProgramAttributes()
+        .add(createProgramTrackedEntityAttribute(otherProgram, attribute));
+    manager.save(otherProgram, false);
+    return attribute;
   }
 }

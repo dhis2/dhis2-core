@@ -180,6 +180,28 @@ class DefaultSchemaValidatorTest {
         ErrorCode.E4000, SimpleFields.builder().build(), "Missing required property `string`");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"", " ", "      ", "\t", " \n\r\f\u000B "})
+  void testRequiredPropertyIsBlank(String blank) {
+    assertError(
+        ErrorCode.E4000,
+        SimpleFields.builder().string(blank).build(),
+        "Missing required property `string`");
+  }
+
+  @Test
+  void testOptionalPropertyIsBlank() {
+    assertNoError(SimpleFields.builder().string("valid").optional("   ").build());
+  }
+
+  @Test
+  void testOptionalEmailPropertyIsBlank() {
+    assertError(
+        ErrorCode.E4003,
+        SimpleFields.builder().string("valid").email("   ").build(),
+        "Property `email` requires a valid email address, was given `   `");
+  }
+
   @Test
   void testStringPropertyTooLong() {
     // fake column length limitation

@@ -36,7 +36,6 @@ import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.toSet;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
-import static org.apache.commons.lang3.StringUtils.isNotEmpty;
 import static org.hisp.dhis.common.IdCoder.ObjectType.COC;
 import static org.hisp.dhis.common.IdCoder.ObjectType.DE;
 import static org.hisp.dhis.common.IdCoder.ObjectType.DS;
@@ -50,14 +49,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.Iterator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import javax.annotation.CheckForNull;
@@ -99,6 +96,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class DefaultDataEntryService implements DataEntryService, DataDumpService {
 
+  private static final double MILLIS_IN_A_DAY = 86400000d;
+
   private final DataEntryStore store;
   private final IdCoder idCoder;
   private final DataEntryAuditService audit;
@@ -127,6 +126,12 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
 
   private DataEntryGroup decodeGroup(DataEntryGroup.Input group, boolean partial)
       throws BadRequestException {
+    return decodeGroup(group, partial, idCoder, store);
+  }
+
+  static DataEntryGroup decodeGroup(
+      DataEntryGroup.Input group, boolean partial, IdCoder idCoder, DataEntryStore store)
+      throws BadRequestException {
     Function<String, Period> peOf = DefaultDataEntryService::decodeIso;
     UnaryOperator<String> dsOf = UnaryOperator.identity();
     UnaryOperator<String> deOf = UnaryOperator.identity();
@@ -137,18 +142,20 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     DataEntryGroup.Ids ids = group.ids();
     DataEntryGroup.Input.Scope deletion = group.deletion();
     Period peGroup = decodeIso(group.period());
-    if (peGroup != null) peOf = iso -> iso != null ? decodeIso(iso) : peGroup;
+    if (peGroup != null) peOf = iso -> hasValue(iso) ? decodeIso(iso) : peGroup;
     List<DataEntryValue.Input> values = group.values();
     String dataSet = group.dataSet();
     String deGroup = group.dataElement();
     String ouGroup = group.orgUnit();
     String aocGroup = group.attributeOptionCombo();
+
+    UID defaultCoc = store.getDefaultCategoryOptionComboUid();
     if (ids != null) {
       if (dataSet != null && ids.dataSets().isNotUID())
         dsOf = idCoder.mapDecodedIds(DS, ids.dataSets(), Stream.of(dataSet))::get;
       if (ids.dataElements().isNotUID()) {
         Stream<String> deIds = values.stream().map(DataEntryValue.Input::dataElement);
-        if (deGroup != null) deIds = Stream.concat(deIds, Stream.of(deGroup));
+        if (hasValue(deGroup)) deIds = Stream.concat(deIds, Stream.of(deGroup));
         if (deletion != null)
           deIds =
               Stream.concat(
@@ -159,7 +166,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       }
       if (ids.orgUnits().isNotUID()) {
         Stream<String> ouIds = values.stream().map(DataEntryValue.Input::orgUnit);
-        if (ouGroup != null) ouIds = Stream.concat(ouIds, Stream.of(ouGroup));
+        if (hasValue(ouGroup)) ouIds = Stream.concat(ouIds, Stream.of(ouGroup));
         if (deletion != null) ouIds = Stream.concat(ouIds, deletion.orgUnits().stream());
         ouOf = idCoder.mapDecodedIds(OU, ids.orgUnits(), ouIds)::get;
       }
@@ -175,7 +182,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       }
       if (ids.attributeOptionCombos().isNotUID()) {
         Stream<String> aocIds = values.stream().map(DataEntryValue.Input::attributeOptionCombo);
-        if (aocGroup != null) aocIds = Stream.concat(aocIds, Stream.of(aocGroup));
+        if (hasValue(aocGroup)) aocIds = Stream.concat(aocIds, Stream.of(aocGroup));
         if (deletion != null)
           aocIds =
               Stream.concat(
@@ -185,6 +192,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
         aocOf = idCoder.mapDecodedIds(COC, ids.attributeOptionCombos(), aocIds)::get;
       }
     }
+
     int i = 0;
     String dsStr = dsOf.apply(dataSet);
     if (dataSet != null && dsStr == null) throw new BadRequestException(ErrorCode.E8005, dataSet);
@@ -198,15 +206,20 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     Map<String, String> aoGroup = group.attributeOptions();
     IdProperty categories = ids == null ? IdProperty.UID : ids.categories();
     IdProperty categoryOptions = ids == null ? IdProperty.UID : ids.categoryOptions();
-    if (aocGroup == null && aoGroup != null && !aoGroup.isEmpty()) {
+    String aocGroupUID = null;
+    if (hasValue(aocGroup)) {
+      aocGroupUID = aocOf.apply(aocGroup);
+      if (aocGroupUID == null) throw new BadRequestException(ErrorCode.E8110, "*", aocGroup);
+    } else if (hasValue(aoGroup)) {
       if (ds == null) throw new BadRequestException(ErrorCode.E8101, "*", aoGroup);
       List<String> aocKeyOrder = store.getDataSetAocCategories(ds, categories);
       Set<String> aocKey = aocKeyOrder.stream().map(aoGroup::get).collect(toSet());
       Map<Set<String>, String> aocByKey = store.getDataSetAocIdMapping(ds, categoryOptions);
-      aocGroup = aocByKey.get(aocKey);
+      aocGroupUID = aocByKey.get(aocKey);
     }
-    if (completionDate != null && (dataSet == null || ouGroup == null || peGroup == null))
-      // aoc may be null to indicate "default" so we cannot validate it
+    if (completionDate != null && (dataSet == null || !hasValue(ouGroup) || peGroup == null))
+      // Note: null/empty aoc for completion does not need validation as it falls-back to "default"
+      // COC
       throw new BadRequestException(ErrorCode.E8009);
     Map<String, List<String>> categoriesByDe = null;
     Map<String, Map<Set<String>, String>> cocByOptionsByDe = null;
@@ -215,28 +228,33 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       // PE
       Period pe = peOf.apply(dv.period());
       if (pe == null) throw new BadRequestException(ErrorCode.E8100, i, dv);
+
       // DE
       String deVal = dv.dataElement();
-      if (deVal == null) deVal = deGroup;
-      if (deVal == null) throw new BadRequestException(ErrorCode.E8102, i, dv);
+      if (!hasValue(deVal)) deVal = deGroup;
+      if (!hasValue(deVal)) throw new BadRequestException(ErrorCode.E8102, i, dv);
       String deUID = deOf.apply(deVal);
       if (deUID == null) throw new BadRequestException(ErrorCode.E8103, i, deVal);
       UID de = decodeUID(deUID);
       if (de == null) throw new BadRequestException(ErrorCode.E8104, i, deUID);
+
       // OU
       String ouVal = dv.orgUnit();
-      if (ouVal == null) ouVal = ouGroup;
-      if (ouVal == null) throw new BadRequestException(ErrorCode.E8105, i, dv);
+      if (!hasValue(ouVal)) ouVal = ouGroup;
+      if (!hasValue(ouVal)) throw new BadRequestException(ErrorCode.E8105, i, dv);
       String ouUID = ouOf.apply(ouVal);
       if (ouUID == null) throw new BadRequestException(ErrorCode.E8107, i, ouVal);
       UID ou = decodeUID(ouUID);
       if (ou == null) throw new BadRequestException(ErrorCode.E8106, i, ouUID);
+
       // COC
       String cocVal = dv.categoryOptionCombo();
-      if (cocVal != null && cocVal.isEmpty()) cocVal = null;
       Map<String, String> co = dv.categoryOptions();
       String cocUID = null;
-      if (cocVal == null && co != null) {
+      if (hasValue(cocVal)) {
+        cocUID = cocOf.apply(cocVal);
+        if (cocUID == null) throw new BadRequestException(ErrorCode.E8108, i, cocVal);
+      } else if (hasValue(co)) {
         if (categoriesByDe == null) {
           if (ds == null) throw new BadRequestException(ErrorCode.E8101, i, co);
           IdProperty dataElements = ids == null ? IdProperty.UID : ids.dataElements();
@@ -249,37 +267,40 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
               store.getDataElementCocIdMapping(
                   ds, categoryOptions, dataElements, dataElementIds.stream());
         }
-        Set<String> key = categoriesByDe.get(deVal).stream().map(co::get).collect(toSet());
-        cocUID = cocByOptionsByDe.get(deVal).get(key);
+        // both mappings only contain the data elements of the data set
+        List<String> deCategories = categoriesByDe.get(deVal);
+        if (deCategories == null)
+          throw new BadRequestException(ErrorCode.E8020, ds, List.of(deVal));
+        Set<String> key = deCategories.stream().map(co::get).collect(toSet());
+        Map<Set<String>, String> cocByOptions = cocByOptionsByDe.get(deVal);
+        cocUID = cocByOptions == null ? null : cocByOptions.get(key);
         if (cocUID == null) throw new BadRequestException(ErrorCode.E8108, i, co);
-      } else {
-        cocUID = cocVal == null ? null : cocOf.apply(cocVal);
-        if (cocUID == null && cocVal != null)
-          throw new BadRequestException(ErrorCode.E8108, i, cocVal);
       }
-      UID coc = decodeUID(cocUID);
-      if (coc == null && cocUID != null) throw new BadRequestException(ErrorCode.E8109, i, cocUID);
+      UID coc = !hasValue(cocUID) ? defaultCoc : decodeUID(cocUID);
+      if (coc == null) throw new BadRequestException(ErrorCode.E8109, i, cocUID);
+
       // AOC
       String aocVal = dv.attributeOptionCombo();
-      if (aocVal != null && aocVal.isEmpty()) aocVal = null;
-      if (aocVal == null) aocVal = aocGroup;
       String aCc = dv.attributeCombo();
-      if (aocVal == null && aCc != null) {
+      String aocUID;
+      if (hasValue(aocVal)) {
+        aocUID = aocOf.apply(aocVal);
+        if (aocUID == null) throw new BadRequestException(ErrorCode.E8110, i, aocVal);
+      } else if (hasValue(aCc)) {
         if (aocOptionsByCc == null)
           aocOptionsByCc =
               store.getCategoryComboAocIdMapping(
                   values.stream().map(DataEntryValue.Input::attributeCombo));
         Map<Set<String>, String> aocByOptions = aocOptionsByCc.get(aCc);
         if (aocByOptions == null) throw new BadRequestException(ErrorCode.E8126, i, aCc);
-        aocVal = aocByOptions.get(dv.attributeOptions());
-        if (aocVal == null)
+        aocUID = aocByOptions.get(dv.attributeOptions());
+        if (aocUID == null)
           throw new BadRequestException(ErrorCode.E8127, i, aCc, dv.attributeOptions());
+      } else {
+        aocUID = aocGroupUID;
       }
-      String aocUID = aocVal == null ? null : aocOf.apply(aocVal);
-      if (aocUID == null && aocVal != null)
-        throw new BadRequestException(ErrorCode.E8110, i, aocVal);
-      UID aoc = decodeUID(aocUID);
-      if (aoc == null && aocUID != null) throw new BadRequestException(ErrorCode.E8111, i, aocUID);
+      UID aoc = !hasValue(aocUID) ? defaultCoc : decodeUID(aocUID);
+      if (aoc == null) throw new BadRequestException(ErrorCode.E8111, i, aocUID);
 
       String value = dv.value();
       String comment = dv.comment();
@@ -300,15 +321,17 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       // add the value
       decoded.add(new DataEntryValue(i++, de, ou, coc, aoc, pe, value, comment, followUp, deleted));
     }
+
+    // completion
     DataSetCompletion completion;
     if (completionDate == null) {
       completion = null;
     } else {
-      UID attributeOptionCombo = aocGroup == null ? null : UID.ofNullable(aocOf.apply(aocGroup));
+      UID aocComp = !hasValue(aocGroupUID) ? defaultCoc : UID.of(aocGroupUID);
       completion =
-          new DataSetCompletion(
-              ds, peGroup, UID.of(ouOf.apply(ouGroup)), attributeOptionCombo, completionDate);
+          new DataSetCompletion(ds, peGroup, UID.of(ouOf.apply(ouGroup)), aocComp, completionDate);
     }
+
     // decode deletion scope
     DataEntryGroup.Scope del = null;
     if (deletion != null) {
@@ -316,15 +339,26 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       for (String id : deletion.orgUnits()) ouScope.add(decodeID(id, ouOf));
       List<Period> peScope = deletion.periods().stream().map(Period::of).toList();
       List<DataEntryGroup.Scope.Element> elements = new ArrayList<>();
-      for (DataEntryGroup.Input.Scope.Element e : deletion.elements())
+      for (DataEntryGroup.Input.Scope.Element e : deletion.elements()) {
+        String eCoc = e.categoryOptionCombo();
+        String eAoc = e.attributeOptionCombo();
         elements.add(
             new DataEntryGroup.Scope.Element(
                 decodeID(e.dataElement(), deOf),
-                decodeID(e.categoryOptionCombo(), cocOf),
-                decodeID(e.attributeOptionCombo(), aocOf)));
+                !hasValue(eCoc) ? defaultCoc : decodeID(eCoc, cocOf),
+                !hasValue(eAoc) ? defaultCoc : decodeID(eAoc, aocOf)));
+      }
       del = new DataEntryGroup.Scope(ouScope, peScope, elements);
     }
     return new DataEntryGroup(ds, completion, del, decoded);
+  }
+
+  private static boolean hasValue(String id) {
+    return id != null && !isEmpty(id);
+  }
+
+  private static boolean hasValue(Map<?, ?> map) {
+    return map != null && !map.isEmpty();
   }
 
   private static UID decodeID(@CheckForNull String id, UnaryOperator<String> decoder)
@@ -531,7 +565,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
   @Transactional
   public boolean deleteValue(boolean force, @CheckForNull UID dataSet, @Nonnull DataValueKey key)
       throws ConflictException, BadRequestException {
-    DataEntryValue value = key.toDeletedValue();
+    DataEntryValue value = key.toDeletedValue(store::getDefaultCategoryOptionComboUid);
     List<DataEntryError> errors = new ArrayList<>(1);
     ValidationSource source = ValidationSource.of(List.of(value));
     DataEntryGroup valid = validate(force, true, dataSet, source, errors);
@@ -546,7 +580,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
   @Transactional(readOnly = true)
   public LockStatus getEntryStatus(UID dataSet, @Nonnull DataValueKey key)
       throws ConflictException {
-    DataEntryValue e = key.toDeletedValue();
+    DataEntryValue e = key.toDeletedValue(store::getDefaultCategoryOptionComboUid);
     ValidationSource source = ValidationSource.of(List.of(e));
     UID ds = dataSet != null ? dataSet : autoTargetDataSet(source);
     try {
@@ -592,7 +626,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     if (!canSkip || !deletionsOnly) validateKeyConsistency(ds, source);
     if (!canSkip) validateEntryTimeliness(ds, source);
 
-    return new DataEntryGroup(ds, null, null, validateValues(ds, source.values(), errors));
+    return new DataEntryGroup(ds, null, null, validateValues(source.values(), errors));
   }
 
   /** Is the user allowed to write (capture) the data values? */
@@ -663,7 +697,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
    * errors list.
    */
   private List<DataEntryValue> validateValues(
-      UID ds, List<DataEntryValue> values, List<DataEntryError> errors) throws ConflictException {
+      List<DataEntryValue> values, List<DataEntryError> errors) throws ConflictException {
     if (values.isEmpty()) return values;
 
     // - require: no two values may affect the same data value (=key =row)
@@ -685,7 +719,6 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     }
 
     if (values.stream().allMatch(v -> v.deleted() == Boolean.TRUE)) return values;
-    boolean commentAllowsEmptyValue = store.getDataSetCommentAllowsEmptyValue(ds);
     List<UID> dataElements = values.stream().map(DataEntryValue::dataElement).distinct().toList();
     Map<String, Set<String>> optionsByDe = store.getOptionsByDataElements(dataElements.stream());
     Map<String, Set<String>> commentOptionsByDe =
@@ -699,13 +732,11 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
       boolean isMultiText = type == ValueType.MULTI_TEXT;
       String val = normalizeValue(e, type);
       String comment = e.comment();
-      boolean allowEmptyValue =
-          e.deleted() == Boolean.TRUE || commentAllowsEmptyValue && !isNotEmpty(comment);
+      boolean allowEmptyValue = e.deleted() == Boolean.TRUE || !isEmpty(comment);
       // - require: value not null/empty (not for delete or deleted value)
       boolean emptyValue = isEmpty(val);
       if (emptyValue && !allowEmptyValue) {
-        ErrorCode code = commentAllowsEmptyValue ? ErrorCode.E8121 : ErrorCode.E8120;
-        errors.add(error(e, code, e.index()));
+        errors.add(error(e, ErrorCode.E8121, e.index()));
       } else {
         // - require: value valid for the DE value type?
         String error = emptyValue ? null : ValidationUtils.valueIsValid(val, type);
@@ -725,7 +756,7 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
           } else {
             // - require: if DE uses comment OptionSet - is comment a valid option?
             Set<String> cOptions = commentOptionsByDe.get(de);
-            if (cOptions != null && (comment == null || !cOptions.contains(comment))) {
+            if (!isEmpty(comment) && cOptions != null && !cOptions.contains(comment)) {
               errors.add(error(e, ErrorCode.E8124, e.index(), comment));
             } else {
               // - require: does the comment not exceed maximum length?
@@ -782,8 +813,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
                   e -> {
                     DateRange operational = ouOpSpan.get(e.getKey().getValue());
                     if (operational == null) return false; // null => no issue with the timeframe
-                    Period pe = e.getValue();
-                    return !operational.includes(pe.getStartDate());
+                    // valid if the OU is open at any time within the period
+                    return !overlaps(operational, e.getValue(), 0);
                   })
               .distinct()
               .toList();
@@ -803,100 +834,89 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
 
     Date now = new Date();
     Map<String, List<DateRange>> entrySpansByIso = store.getEntrySpansByIsoPeriod(ds);
-    // only if no explicit ranges are defined use expiry and future periods
-    if (entrySpansByIso.isEmpty()) {
-      // - require: DS entry for period still allowed?
-      // (how much later can data be entered relative to current period)
-      int expiryDays = store.getDataSetExpiryDays(ds);
-      if (!getCurrentUserDetails().isAuthorized(F_EDIT_EXPIRED)) {
-        if (expiryDays > 0) { // 0 = no expiry, always open
-
-          Map<String, Set<String>> exemptedIsoByOu =
-              store.getExpiryDaysExemptedIsoPeriodsByOrgUnit(ds);
-          List<Period> peNoLongerOpen =
-              source
-                  .orgUnitPeriodPairs()
-                  // only check values not exempt
-                  .filter(
-                      e -> {
-                        Set<String> ouPeriods = exemptedIsoByOu.get(e.getKey().getValue());
-                        return ouPeriods == null || !ouPeriods.contains(e.getValue().getIsoDate());
-                      })
-                  // find the values entered outside their input period
-                  .filter(
-                      e -> {
-                        Period p = e.getValue();
-                        // +1 because the period end date is start of day but should include that
-                        // day
-                        Date endOfEntryPeriod =
-                            new Date(
-                                p.getEndDate().getTime() + TimeUnit.DAYS.toMillis(expiryDays + 1L));
-                        return now.after(endOfEntryPeriod);
-                      })
-                  .map(Map.Entry::getValue)
-                  .distinct()
-                  .toList();
-          if (!peNoLongerOpen.isEmpty())
-            throw new ConflictException(ErrorCode.E8030, ds, peNoLongerOpen);
-        }
-
-        if (expiryDays >= 0) {
-          // - require: DS entry for period already allowed?
-          // (how much earlier can data be entered relative to the current period)
-          int openPeriodsOffset = store.getDataSetOpenPeriodsOffset(ds);
-          PeriodType type = isoPeriods.get(0).getPeriodType();
-          Period latestOpen = type.getFuturePeriod(openPeriodsOffset);
-          List<Period> isoNotYetOpen =
-              isoPeriods.stream().filter(p -> p.isAfter(latestOpen)).toList();
-          if (!isoNotYetOpen.isEmpty())
-            throw new ConflictException(ErrorCode.E8030, ds, isoNotYetOpen);
-        }
-      }
-    } else {
+    if (!entrySpansByIso.isEmpty()) {
       // - require: DS input period is open explicitly
-      // entry time-frame(s) are explicitly defined...
+      // a data set with data input periods accepts only the periods listed there, and each only
+      // within its windows; expiry days and open future periods do not apply
       List<Period> peNotOpen =
-          source
-              .periods()
+          isoPeriods.stream()
               .filter(
                   pe -> {
                     List<DateRange> openSpan = entrySpansByIso.get(pe.getIsoDate());
-                    if (openSpan == null) return true;
+                    if (openSpan == null) return true; // not listed => never open
                     return openSpan.stream().noneMatch(range -> range.includes(now));
                   })
               .toList();
       if (!peNotOpen.isEmpty()) throw new ConflictException(ErrorCode.E8030, ds, peNotOpen);
+    } else {
+      // no data input periods: use expiry days and open future periods
+      // - require: DS entry for period still allowed?
+      // (how much later can data be entered relative to current period)
+      double expiryDays = store.getDataSetExpiryDays(ds);
+      // 0 = no expiry, always open
+      if (expiryDays != 0d && !getCurrentUserDetails().isAuthorized(F_EDIT_EXPIRED)) {
+        // a period that has not ended yet can only be closed by a negative expiry, so past,
+        // current and future periods all need the check
+        Map<String, Set<String>> exemptedIsoByOu =
+            store.getExpiryDaysExemptedIsoPeriodsByOrgUnit(ds);
+        List<Period> peNoLongerOpen =
+            source
+                .orgUnitPeriodPairs()
+                // only check values not exempt
+                .filter(
+                    e -> {
+                      Set<String> ouPeriods = exemptedIsoByOu.get(e.getKey().getValue());
+                      return ouPeriods == null || !ouPeriods.contains(e.getValue().getIsoDate());
+                    })
+                // find the periods whose expiry has passed
+                .filter(
+                    e -> {
+                      Period p = e.getValue();
+                      // +1 because the period end date is start of day but should include that
+                      // day
+                      Date endOfEntryPeriod =
+                          new Date(
+                              p.getEndDate().getTime()
+                                  + Math.round(MILLIS_IN_A_DAY * (expiryDays + 1d)));
+                      return now.after(endOfEntryPeriod);
+                    })
+                .map(Map.Entry::getValue)
+                .distinct()
+                .toList();
+        if (!peNoLongerOpen.isEmpty())
+          throw new ConflictException(ErrorCode.E8030, ds, peNoLongerOpen);
+      }
+      // - require: DS entry for period already allowed?
+      // (how much earlier can data be entered relative to the current period)
+      int openPeriodsOffset = store.getDataSetOpenPeriodsOffset(ds);
+      PeriodType type = isoPeriods.get(0).getPeriodType();
+      Period latestOpen = type.getFuturePeriod(openPeriodsOffset);
+      List<Period> isoNotYetOpen = isoPeriods.stream().filter(p -> p.isAfter(latestOpen)).toList();
+      if (!isoNotYetOpen.isEmpty()) throw new ConflictException(ErrorCode.E8030, ds, isoNotYetOpen);
     }
 
     // - require: DS not already approved (data approval)
     Set<String> aocInApproval = Set.copyOf(store.getDataSetAocInApproval(ds));
     if (!aocInApproval.isEmpty()) {
-      Iterator<UID> iterAoc =
-          source.attributeOptionCombos().filter(Objects::nonNull).distinct().iterator();
-      while (iterAoc.hasNext()) {
-        UID aoc = iterAoc.next();
-        if (!aocInApproval.contains(aoc.getValue())) continue;
-        Map<String, Set<String>> peByOu =
-            store.getApprovedIsoPeriodsByOrgUnit(
-                ds, aoc, source.orgUnitsForAttributeOptionCombo(aoc));
-        if (!peByOu.isEmpty()) {
-          Predicate<Map.Entry<UID, Period>> dvApproved =
-              ouPe -> {
-                Set<String> ouIsoPeriods = peByOu.get(ouPe.getKey().getValue());
-                return ouIsoPeriods != null && ouIsoPeriods.contains(ouPe.getValue().getIsoDate());
-              };
-          List<Map.Entry<UID, Period>> ouPeInApproval =
-              source.orgUnitPeriodPairs().filter(dvApproved).distinct().toList();
-          if (!ouPeInApproval.isEmpty()) {
-            // this error only indicates issues for the first AOC+OU in conflict
-            // as there is no good way to describe more than one combination
-            UID ou = ouPeInApproval.get(0).getKey();
-            List<Period> peApprovedForOu =
-                ouPeInApproval.stream()
-                    .filter(ouPe -> ou.equals(ouPe.getKey()))
-                    .map(Map.Entry::getValue)
-                    .toList();
-            throw new ConflictException(ErrorCode.E8033, aoc, ou, peApprovedForOu);
+      Map<UIDConnection, Set<String>> peByOuAocInApproval =
+          store.getApprovedIsoPeriodsByOrgUnitAocPairs(
+              ds, source.orgUnitAttributeOptionComboPairs(aocInApproval));
+      for (Map.Entry<UIDConnection, ? extends Collection<Period>> e :
+          source.periodsForOrgUnitAttributeOptionComboPairs(aocInApproval).entrySet()) {
+        UIDConnection ouAocInInput = e.getKey();
+        if (peByOuAocInApproval.containsKey(ouAocInInput)) {
+          Set<String> periodsInApproval = peByOuAocInApproval.get(ouAocInInput);
+          for (Period pe : e.getValue()) {
+            if (periodsInApproval.contains(pe.getIsoDate())) {
+              // if one violation for OU-AOC is found report all for same pair
+              UID ou = ouAocInInput.from();
+              UID aoc = ouAocInInput.to();
+              List<Period> peInApprovalAndInput =
+                  e.getValue().stream()
+                      .filter(p -> periodsInApproval.contains(p.getIsoDate()))
+                      .toList();
+              throw new ConflictException(ErrorCode.E8033, aoc, ou, peInApprovalAndInput);
+            }
           }
         }
       }
@@ -913,17 +933,8 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
                   e -> {
                     DateRange span = entrySpanByAoc.get(e.getKey().getValue());
                     if (span == null) return false;
-                    Period pe = e.getValue();
-                    Date start = pe.getStartDate();
-                    Date end = pe.getEndDate();
-                    if (span.includes(start) && span.includes(end)) return false;
-                    if (openPeriodsAfterCoEndDate == 0) return true;
-                    // instead of moving range forward we move period backwards
-                    // and check against the unchanged span
-                    PeriodType type = pe.getPeriodType();
-                    end = type.getRewindedDate(end, openPeriodsAfterCoEndDate);
-                    start = type.getRewindedDate(start, openPeriodsAfterCoEndDate);
-                    return !span.includes(start) || !span.includes(end);
+                    // valid if the AOC is valid at any time within the period
+                    return !overlaps(span, e.getValue(), openPeriodsAfterCoEndDate);
                   })
               .toList();
       if (!peNotInAocRange.isEmpty()) {
@@ -939,6 +950,27 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
         throw new ConflictException(ErrorCode.E8032, aoc, aocPeriods);
       }
     }
+  }
+
+  /**
+   * Is the span valid at any time within the period? Only a span ending before the period starts or
+   * starting after the period's last day does not overlap. Missing span dates are open-ended. A
+   * span that starts after it ends (e.g. category options without a common day) is never valid.
+   *
+   * @param periodsAfterEnd the span's end is extended by this many periods of the period's type
+   */
+  private static boolean overlaps(DateRange span, Period period, int periodsAfterEnd) {
+    Date spanStart = span.getStartDate();
+    Date spanEnd = span.getEndDate();
+    if (spanStart != null && spanEnd != null && spanStart.after(spanEnd)) return false;
+    // instead of moving the span's end forward the period's start is moved back: rewinding by a
+    // negative count is not supported by all calendars (e.g. Ethiopian, Nepali, Persian)
+    Date periodStart =
+        periodsAfterEnd > 0
+            ? period.getPeriodType().getRewindedDate(period.getStartDate(), periodsAfterEnd)
+            : period.getStartDate();
+    return (spanStart == null || !spanStart.after(period.getEndDate()))
+        && (spanEnd == null || !spanEnd.before(periodStart));
   }
 
   private DateRange timeframeOf(Collection<Period> isoPeriods) {
@@ -973,14 +1005,12 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     Stream<UID> orgUnits();
 
     /**
-     * @return all attribute- and category option combos in the source (nulls allowed; not
-     *     necessarily distinct yet)
+     * @return all COC and AOC IDs in the source (no nulls; not necessarily distinct yet)
      */
     Stream<UID> optionCombos();
 
     /**
-     * @return all attribute option combos in the source (must maintain nulls; not necessarily
-     *     distinct yet)
+     * @return all AOCs in the source (no nulls; not necessarily distinct yet)
      */
     Stream<UID> attributeOptionCombos();
 
@@ -1002,25 +1032,29 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     Stream<Map.Entry<UID, Period>> attributeOptionComboPeriodPairs();
 
     /**
-     * @param aoc filter
-     * @return all org units used in combination with the given AOC (no nulls, no duplicates)
-     */
-    Stream<UID> orgUnitsForAttributeOptionCombo(UID aoc);
-
-    /**
-     * @return all pairs of DE-COC found in the source (may include duplicates, must include default
-     *     COC as null)
+     * @return all distinct pairs of DE-COC found in the source (no duplicates, no null COCs)
      */
     Stream<UIDConnection> dataElementCategoryOptionComboPairs();
 
     /**
-     * @param aocOuRestricted set of AOCs to consider (include)
-     * @return all pairs of OU-AOC found in the source (may include duplicates, must not include
-     *     default AOC nulls)
+     * @param aocScope set of AOCs to consider (include)
+     * @return all distinct pairs of OU-AOC found in the source that are in the given AOC scope (no
+     *     duplicates, no null AOCs)
      */
-    Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocOuRestricted);
+    Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocScope);
 
     /**
+     * @param aocScope set of AOCs to consider (include)
+     * @return a map containing all periods in the source for each distinct OU-AOC pair found in the
+     *     source included in the given scope (no duplicate keys, no null AOCs)
+     */
+    Map<UIDConnection, ? extends Collection<Period>> periodsForOrgUnitAttributeOptionComboPairs(
+        Set<String> aocScope);
+
+    /**
+     * Note that this must only be used for value level validation as non-{@link
+     * DataEntryValue}-based sources do not synthesise a list.
+     *
      * @return all values for value level validation (value, comment)
      */
     List<DataEntryValue> values();
@@ -1062,34 +1096,36 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     @Override
     public Stream<Map.Entry<UID, Period>> attributeOptionComboPeriodPairs() {
       return values.stream()
-          .filter(dv -> dv.attributeOptionCombo() != null)
           .map(dv -> Map.entry(dv.attributeOptionCombo(), dv.period()))
-          .distinct();
-    }
-
-    @Override
-    public Stream<UID> orgUnitsForAttributeOptionCombo(UID aoc) {
-      return values.stream()
-          .filter(dv -> Objects.equals(dv.attributeOptionCombo(), aoc))
-          .map(DataEntryValue::orgUnit)
           .distinct();
     }
 
     @Override
     public Stream<UIDConnection> dataElementCategoryOptionComboPairs() {
       return values.stream()
-          .map(dv -> new UIDConnection(dv.dataElement(), dv.categoryOptionCombo()));
+          .map(dv -> new UIDConnection(dv.dataElement(), dv.categoryOptionCombo()))
+          .distinct();
     }
 
     @Override
-    public Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocOuRestricted) {
+    public Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocScope) {
       return values.stream()
-          .filter(
-              dv -> {
-                UID aoc = dv.attributeOptionCombo();
-                return aoc != null && aocOuRestricted.contains(aoc.getValue());
-              })
-          .map(dv -> new UIDConnection(dv.orgUnit(), dv.attributeOptionCombo()));
+          .filter(dv -> aocScope.contains(dv.attributeOptionCombo().getValue()))
+          .map(dv -> new UIDConnection(dv.orgUnit(), dv.attributeOptionCombo()))
+          .distinct();
+    }
+
+    @Override
+    public Map<UIDConnection, ? extends Collection<Period>>
+        periodsForOrgUnitAttributeOptionComboPairs(Set<String> aocScope) {
+      Map<UIDConnection, Set<Period>> res = new HashMap<>();
+      for (DataEntryValue dv : values) {
+        UID aoc = dv.attributeOptionCombo();
+        if (aocScope.contains(aoc.getValue()))
+          res.computeIfAbsent(new UIDConnection(dv.orgUnit(), aoc), k -> new HashSet<>())
+              .add(dv.period());
+      }
+      return res;
     }
   }
 
@@ -1131,34 +1167,32 @@ public class DefaultDataEntryService implements DataEntryService, DataDumpServic
     public Stream<Map.Entry<UID, Period>> attributeOptionComboPeriodPairs() {
       return scope.elements().stream()
           .map(DataEntryGroup.Scope.Element::attributeOptionCombo)
-          .filter(Objects::nonNull)
-          .flatMap(aoc -> scope.periods().stream().map(pe -> Map.entry(aoc, pe)))
-          .distinct();
+          .distinct() // unique AOCs
+          .flatMap(aoc -> scope.periods().stream().map(pe -> Map.entry(aoc, pe)));
     }
 
     @Override
     public Stream<UIDConnection> dataElementCategoryOptionComboPairs() {
       return scope.elements().stream()
-          .map(e -> new UIDConnection(e.dataElement(), e.categoryOptionCombo()));
+          .map(e -> new UIDConnection(e.dataElement(), e.categoryOptionCombo()))
+          .distinct();
     }
 
     @Override
-    public Stream<UID> orgUnitsForAttributeOptionCombo(UID aoc) {
-      return scope.orgUnits().stream();
-    }
-
-    @Override
-    public Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocOuRestricted) {
+    public Stream<UIDConnection> orgUnitAttributeOptionComboPairs(Set<String> aocScope) {
       return scope.elements().stream()
-          .filter(
-              e -> {
-                UID aoc = e.attributeOptionCombo();
-                return aoc != null && aocOuRestricted.contains(aoc.getValue());
-              })
-          .flatMap(
-              e ->
-                  scope.orgUnits().stream()
-                      .map(ou -> new UIDConnection(ou, e.attributeOptionCombo())));
+          .map(DataEntryGroup.Scope.Element::attributeOptionCombo)
+          .filter(aoc -> aocScope.contains(aoc.getValue()))
+          .distinct() // unique AOCs in scope
+          .flatMap(aoc -> scope.orgUnits().stream().map(ou -> new UIDConnection(ou, aoc)));
+    }
+
+    @Override
+    public Map<UIDConnection, ? extends Collection<Period>>
+        periodsForOrgUnitAttributeOptionComboPairs(Set<String> aocScope) {
+      Map<UIDConnection, List<Period>> res = new HashMap<>();
+      orgUnitAttributeOptionComboPairs(aocScope).forEach(e -> res.put(e, scope.periods()));
+      return res;
     }
 
     @Override

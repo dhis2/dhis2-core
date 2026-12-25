@@ -29,14 +29,15 @@
  */
 package org.hisp.dhis.analytics.security;
 
-import static java.util.stream.Collectors.toList;
 import static lombok.AccessLevel.PRIVATE;
 import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
+import static org.hisp.dhis.analytics.util.EnrollmentCategoryUtils.getEnrollmentCategories;
 
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import lombok.NoArgsConstructor;
 import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryCombo;
@@ -60,6 +61,10 @@ public class CategorySecurityUtils {
    */
   public static List<Category> getConstrainedCategories(
       Program program, List<DimensionalObject> dimensionalObjects) {
+    if (getConstrainedCategoriesStream(program).toList().isEmpty()) {
+      return List.of();
+    }
+
     List<Program> programs =
         Optional.ofNullable(program).map(Collections::singletonList).orElse(List.of());
 
@@ -76,17 +81,50 @@ public class CategorySecurityUtils {
    */
   public static List<Category> getConstrainedCategories(
       List<Program> programs, List<DimensionalObject> dimensionalObjects) {
-    return programs.stream()
-        .filter(Program::hasNonDefaultCategoryCombo)
-        .map(Program::getCategoryCombo)
-        .map(CategoryCombo::getCategories)
-        .flatMap(Collection::stream)
+    return getConstrainedCategoriesStream(programs)
         /*
          * If the user has selected a category, we do not want to apply any
          * constraints.
          */
         .filter(category -> !matchDimensionsForCategory(category, dimensionalObjects))
-        .collect(toList());
+        .toList();
+  }
+
+  private static Stream<Category> getConstrainedCategoriesStream(Program program) {
+    if (program == null) {
+      return getConstrainedCategoriesStream(List.of());
+    }
+
+    return getConstrainedCategoriesStream(List.of(program));
+  }
+
+  private static Stream<Category> getConstrainedCategoriesStream(List<Program> programs) {
+    return programs.stream()
+        .filter(Program::hasNonDefaultCategoryCombo)
+        .map(Program::getCategoryCombo)
+        .map(CategoryCombo::getCategories)
+        .flatMap(Collection::stream);
+  }
+
+  /**
+   * Iterates through the {@link Category} of the enrollment category combo of the given {@link
+   * Program} and returns the ones that do not match any object in the list of {@link
+   * DimensionalObject}. Only the data dimension categories are considered, as these are the ones
+   * the enrollment analytics table holds a column for.
+   *
+   * @param program the {@link Program} where we get the enrollment categories from.
+   * @param dimensionalObjects the list of {@link DimensionalObject} objects.
+   * @return the list of {@link Category} matched.
+   */
+  public static List<Category> getConstrainedEnrollmentCategories(
+      Program program, List<DimensionalObject> dimensionalObjects) {
+    if (getEnrollmentCategories(program).isEmpty()) {
+      return List.of();
+    }
+
+    return getEnrollmentCategories(program).stream()
+        .filter(category -> !matchDimensionsForCategory(category, dimensionalObjects))
+        .toList();
   }
 
   /**

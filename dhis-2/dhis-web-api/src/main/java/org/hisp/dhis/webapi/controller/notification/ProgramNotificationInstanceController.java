@@ -96,7 +96,7 @@ public class ProgramNotificationInstanceController {
     TrackerEvent storedTrackerEvent = null;
     SingleEvent storedSingleEvent = null;
     if (requestParams.getEvent() != null) {
-      if (trackerEventService.exists(requestParams.getEvent())) {
+      if (trackerEventService.existsIgnoringAccess(requestParams.getEvent())) {
         trackerEventService.getEvent(requestParams.getEvent());
         // TODO(tracker) jdbc-hibernate: check the impact on performance
         storedTrackerEvent = manager.get(TrackerEvent.class, requestParams.getEvent());

@@ -32,11 +32,16 @@ package org.hisp.dhis.tracker.export.trackedentity;
 import static java.util.Map.entry;
 import static org.hisp.dhis.common.IdentifiableObjectUtils.getIdentifiers;
 import static org.hisp.dhis.system.util.SqlUtils.quote;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.getTokens;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.isReadRestricted;
 import static org.hisp.dhis.tracker.export.FilterJdbcPredicate.addPredicates;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.READABLE_AOCS;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.readableCondition;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOrgUnitModeClause;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOwnershipClause;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
 
+import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -53,9 +58,11 @@ import org.hisp.dhis.common.IllegalQueryException;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.commons.util.SqlHelper;
 import org.hisp.dhis.event.EventStatus;
+import org.hisp.dhis.external.conf.ConfigurationKey;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
-import org.hisp.dhis.query.JpaQueryUtils;
-import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.security.acl.AccessControlStore;
+import org.hisp.dhis.security.acl.DataReadableAocs;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
@@ -67,6 +74,7 @@ import org.hisp.dhis.tracker.export.OrderJdbcClause;
 import org.hisp.dhis.tracker.export.UserInfoSnapshots;
 import org.hisp.dhis.tracker.export.timeout.TrackerExportTimeoutConfig;
 import org.hisp.dhis.tracker.model.TrackedEntity;
+import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.util.DateUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.SqlParameterValue;
@@ -109,7 +117,10 @@ class JdbcTrackedEntityStore {
       join trackedentitytype tet on te_data.trackedentitytypeid = tet.trackedentitytypeid \
       join organisationunit te_ou on te_data.organisationunitid = te_ou.organisationunitid""";
 
-  /** The wide columns themselves, selected from the tables {@link #HYDRATION_JOINS} brings in. */
+  /**
+   * The wide columns themselves, selected from the tables {@link #HYDRATION_JOINS} brings in. The
+   * {@code readpermission} column is only added when granular access control is enabled.
+   */
   // language=SQL
   private static final String HYDRATION_COLUMNS =
       """
@@ -138,6 +149,10 @@ class JdbcTrackedEntityStore {
           entry("inactive", "inactive"));
 
   private final SystemSettingsProvider settingsProvider;
+
+  private final AccessControlStore accessControlStore;
+
+  private final DhisConfigurationProvider config;
 
   /** Export reads. Enforces the tracker export deadline. */
   @Qualifier(TrackerExportTimeoutConfig.TRACKER_EXPORT_JDBC_TEMPLATE)
@@ -187,17 +202,23 @@ class JdbcTrackedEntityStore {
    * query for the ids.
    */
   private List<TrackedEntity> query(String sql, MapSqlParameterSource sqlParameters) {
+    boolean granularAccessEnabled = isGranularAccessEnabled();
     List<TrackedEntity> trackedEntities = new ArrayList<>();
     namedParameterJdbcTemplate.query(
         sql,
         sqlParameters,
         rs -> {
-          trackedEntities.add(mapTrackedEntity(rs));
+          trackedEntities.add(mapTrackedEntity(rs, granularAccessEnabled));
         });
     return trackedEntities;
   }
 
-  private static TrackedEntity mapTrackedEntity(ResultSet rs) throws SQLException {
+  private boolean isGranularAccessEnabled() {
+    return config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED);
+  }
+
+  private static TrackedEntity mapTrackedEntity(ResultSet rs, boolean granularAccessEnabled)
+      throws SQLException {
     TrackedEntity te = new TrackedEntity();
     te.setId(rs.getLong("trackedentityid"));
     te.setUid(rs.getString("te_uid"));
@@ -230,6 +251,14 @@ class JdbcTrackedEntityStore {
     te.setDeleted(rs.getBoolean("deleted"));
     te.setPotentialDuplicate(rs.getBoolean("potentialduplicate"));
     te.setGeometry(Geometries.fromWkb(rs.getBytes("geometry")));
+    if (granularAccessEnabled) {
+      Array readPermission = rs.getArray("readpermission");
+      te.setReadPermission(
+          readPermission == null ? new String[0] : (String[]) readPermission.getArray());
+    } else {
+      // read permission has no effect when granular access is disabled, so it is not selected
+      te.setReadPermission(null);
+    }
 
     return te;
   }
@@ -325,6 +354,9 @@ class JdbcTrackedEntityStore {
     // in the subquery's select list, so the outer ORDER BY can still see them.
     StringBuilder sql = new StringBuilder("select ");
     sql.append(HYDRATION_COLUMNS);
+    if (isGranularAccessEnabled()) {
+      sql.append(", te_data.readpermission");
+    }
     sql.append(" from (");
     addSubqueryBody(sql, sqlParameters, params);
     sql.append(" ");
@@ -406,6 +438,7 @@ class JdbcTrackedEntityStore {
     SqlHelper sqlHelper = new SqlHelper(true);
     addAttributeFilterConditions(sql, sqlParameters, params, sqlHelper);
     addTrackedEntityConditions(sql, sqlParameters, params, sqlHelper);
+    addReadPermissionCondition(sql, sqlParameters, sqlHelper);
     addEnrollmentAndEventExistsCondition(sql, sqlParameters, params, sqlHelper);
   }
 
@@ -672,27 +705,27 @@ class JdbcTrackedEntityStore {
       sql.append(" and ").append(ENROLLMENT_ALIAS).append(".deleted is false ");
     }
 
-    addEnrollmentAttributeOptionComboCondition(sql);
+    addEnrollmentAttributeOptionComboCondition(sql, sqlParameters);
   }
 
   /**
-   * Restricts enrollments to those whose attribute option combo is readable by the current user,
-   * meaning the user has data read access to every one of its category options.
+   * Restricts enrollments to those of attribute option combos the user may read data of, as the
+   * enrollment and event exports do ({@link
+   * AccessControlStore#getDataReadableAttributeOptionCombos}).
    */
-  private void addEnrollmentAttributeOptionComboCondition(StringBuilder sql) {
-    if (!getCurrentUserDetails().isSuper()) {
-      sql.append(" and ")
-          .append(ENROLLMENT_ALIAS)
-          .append(".attributeoptioncomboid not in (")
-          .append(
-              "select cocco.categoryoptioncomboid from categoryoptioncombos_categoryoptions cocco ")
-          .append("inner join categoryoption co on co.categoryoptionid = cocco.categoryoptionid ")
-          .append("where not coalesce((")
-          .append(
-              JpaQueryUtils.generateSQlQueryForSharingCheck(
-                  "co.sharing", getCurrentUserDetails(), AclService.LIKE_READ_DATA))
-          .append("), false))");
+  private void addEnrollmentAttributeOptionComboCondition(
+      StringBuilder sql, MapSqlParameterSource sqlParameters) {
+    if (!sqlParameters.hasValue(READABLE_AOCS)) {
+      // on the export template, so the lookup is bounded by the export deadline
+      DataReadableAocs readable =
+          accessControlStore.getDataReadableAttributeOptionCombos(
+              namedParameterJdbcTemplate, getCurrentUserDetails(), null);
+      if (readable.isUnrestricted()) {
+        return;
+      }
+      sqlParameters.addValue(READABLE_AOCS, readable.ids());
     }
+    sql.append(" and ").append(readableCondition(ENROLLMENT_ALIAS + ".attributeoptioncomboid"));
   }
 
   /**
@@ -873,6 +906,21 @@ class JdbcTrackedEntityStore {
     if (params.hasPotentialDuplicateFilter()) {
       sql.append(whereAnd.whereAnd()).append("te.potentialduplicate = :potentialDuplicate ");
       sqlParameters.addValue("potentialDuplicate", params.getPotentialDuplicate());
+    }
+  }
+
+  /**
+   * Restricts the result to tracked entities the user was granted read permission to, if granular
+   * access control of tracker data is enabled. The overlap ({@code &&}) of the {@code
+   * readpermission} array with the user's tokens can use the GIN index on {@code readpermission}.
+   */
+  private void addReadPermissionCondition(
+      StringBuilder sql, MapSqlParameterSource sqlParameters, SqlHelper whereAnd) {
+    UserDetails user = getCurrentUserDetails();
+    if (isReadRestricted(user, config)) {
+      sql.append(whereAnd.whereAnd())
+          .append("te.readpermission && array[:readPermissionTokens]::text[] ");
+      sqlParameters.addValue("readPermissionTokens", getTokens(user));
     }
   }
 

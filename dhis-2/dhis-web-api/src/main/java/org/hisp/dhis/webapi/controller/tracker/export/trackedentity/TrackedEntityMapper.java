@@ -38,6 +38,7 @@ import org.hisp.dhis.webapi.controller.tracker.export.AttributeMapper;
 import org.hisp.dhis.webapi.controller.tracker.export.MappingErrors;
 import org.hisp.dhis.webapi.controller.tracker.export.MetadataMapper;
 import org.hisp.dhis.webapi.controller.tracker.export.ProgramOwnerMapper;
+import org.hisp.dhis.webapi.controller.tracker.export.ReadPermissionMapper;
 import org.hisp.dhis.webapi.controller.tracker.export.UserMapper;
 import org.hisp.dhis.webapi.controller.tracker.export.enrollment.EnrollmentMapper;
 import org.hisp.dhis.webapi.controller.tracker.export.relationship.RelationshipMapper;
@@ -56,7 +57,8 @@ import org.mapstruct.Mapping;
       ProgramOwnerMapper.class,
       RelationshipMapper.class,
       UserMapper.class,
-      MetadataMapper.class
+      MetadataMapper.class,
+      ReadPermissionMapper.class
     })
 public interface TrackedEntityMapper {
 
@@ -84,6 +86,10 @@ public interface TrackedEntityMapper {
   @Mapping(target = "createdBy", source = "createdByUserInfo")
   @Mapping(target = "updatedBy", source = "lastUpdatedByUserInfo")
   @Mapping(target = "relationships", source = "relationshipItems")
+  @Mapping(
+      target = "readPermission",
+      source = "readPermission",
+      qualifiedByName = ReadPermissionMapper.READ_PERMISSION)
   @Mapping(
       target = "attributes",
       source = "trackedEntityAttributeValues",

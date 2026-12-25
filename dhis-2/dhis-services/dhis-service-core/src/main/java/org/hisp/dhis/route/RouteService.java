@@ -36,12 +36,10 @@ import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.Part;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
-import java.net.URLDecoder;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -74,7 +72,6 @@ import org.hisp.dhis.user.UserDetails;
 import org.jasypt.encryption.pbe.PBEStringCleanablePasswordEncryptor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationContext;
-import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferFactory;
 import org.springframework.core.io.buffer.DataBufferUtils;
@@ -90,7 +87,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -100,6 +96,7 @@ import org.springframework.web.util.UriTemplate;
 import org.springframework.web.util.UriUtils;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import reactor.netty.http.client.HttpClientRequest;
 
 /**
@@ -149,7 +146,8 @@ public class RouteService {
           "x-forwarded-port",
           "x-forwarded-proto",
           "x-forwarded-prefix",
-          "forwarded");
+          "forwarded",
+          "range");
 
   private static final Set<String> ALLOWED_RESPONSE_HEADERS =
       Set.of(
@@ -160,7 +158,9 @@ public class RouteService {
           "expires",
           "cache-control",
           "last-modified",
-          "etag");
+          "etag",
+          "content-range",
+          "accept-ranges");
 
   private final List<String> allowedRouteRegexRemoteServers = new ArrayList<>();
 
@@ -306,7 +306,9 @@ public class RouteService {
                 q ->
                     !q.getKey().startsWith("_")
                         || !placeholderQueryParams.containsKey(q.getKey().substring(1)))
-            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+            .collect(
+                Collectors.toMap(
+                    Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, LinkedHashMap::new));
     HttpHeaders headers = filterRequestHeaders(request);
     applyAuthScheme(route, headers, upstreamQueryParams);
     route.getHeaders().forEach(headers::add);
@@ -490,18 +492,10 @@ public class RouteService {
   }
 
   protected WebClient.RequestHeadersSpec<?> buildUpstreamRequestHeaderSpec(
-      HttpServletRequest request, WebClient.RequestBodySpec requestBodySpec)
-      throws BadGatewayException {
-    try {
-      Flux<DataBuffer> requestBodyFlux =
-          DataBufferUtils.read(
-                  new InputStreamResource(request.getInputStream()), dataBufferFactory, 8192)
-              .doOnNext(DataBufferUtils.releaseConsumer());
-      return requestBodySpec.body(requestBodyFlux, DataBuffer.class);
-    } catch (IOException e) {
-      log.error(e.getMessage(), e);
-      throw new BadGatewayException("An error occurred while processing the request");
-    }
+      HttpServletRequest request, WebClient.RequestBodySpec requestBodySpec) {
+    Flux<DataBuffer> requestBodyFlux =
+        DataBufferUtils.readInputStream(request::getInputStream, dataBufferFactory, 8192);
+    return requestBodySpec.body(requestBodyFlux, DataBuffer.class);
   }
 
   protected WebClient.RequestHeadersSpec<?> buildMultipartUpstreamRequestHeaderSpec(
@@ -510,25 +504,16 @@ public class RouteService {
     try {
       MultipartBodyBuilder multipartBodyBuilder = new MultipartBodyBuilder();
       for (Part part : request.getParts()) {
-        multipartBodyBuilder.asyncPart(
-            part.getName(),
-            DataBufferUtils.read(
-                new InputStreamResource(part.getInputStream()), dataBufferFactory, 8192),
-            DataBuffer.class);
-      }
-
-      for (Map.Entry<String, MultipartFile> file :
-          ((MultipartHttpServletRequest) request).getFileMap().entrySet()) {
         MultipartBodyBuilder.PartBuilder partBuilder =
             multipartBodyBuilder.asyncPart(
-                file.getKey(),
-                DataBufferUtils.read(file.getValue().getResource(), dataBufferFactory, 8192),
+                part.getName(),
+                DataBufferUtils.readInputStream(part::getInputStream, dataBufferFactory, 8192),
                 DataBuffer.class);
-        if (file.getValue().getContentType() != null) {
-          partBuilder.contentType(MediaType.valueOf(file.getValue().getContentType()));
+        if (part.getContentType() != null) {
+          partBuilder.contentType(MediaType.valueOf(part.getContentType()));
         }
-        if (file.getValue().getOriginalFilename() != null) {
-          partBuilder.filename(file.getValue().getOriginalFilename());
+        if (part.getSubmittedFileName() != null) {
+          partBuilder.filename(part.getSubmittedFileName());
         }
       }
 
@@ -540,9 +525,8 @@ public class RouteService {
   }
 
   protected MultiValueMap<String, String> getQueryParams(HttpServletRequest request) {
-    if (request.getQueryString() != null) {
-      return UriComponentsBuilder.fromUriString(
-              "?" + URLDecoder.decode(request.getQueryString(), StandardCharsets.UTF_8))
+    if (request.getQueryString() != null && !request.getQueryString().isEmpty()) {
+      return UriComponentsBuilder.fromUriString("?" + request.getQueryString())
           .build()
           .getQueryParams();
     } else {
@@ -558,21 +542,17 @@ public class RouteService {
     if (responseEntityFlux.hasBody()) {
       responseEntityFlux
           .getBody()
+          .publishOn(Schedulers.boundedElastic(), 8)
+          .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
           .subscribe(
               dataBuffer -> {
-                try (DataBuffer.ByteBufferIterator byteBufferIterator =
-                    dataBuffer.readableByteBuffers()) {
-                  byte[] bytes;
-                  ByteBuffer byteBuffer;
-                  while (byteBufferIterator.hasNext()) {
-                    byteBuffer = byteBufferIterator.next();
-                    bytes = new byte[byteBuffer.limit()];
-                    byteBuffer.get(bytes);
-                    responseBodyEmitter.send(bytes);
-                  }
+                try {
+                  byte[] bytes = new byte[dataBuffer.readableByteCount()];
+                  dataBuffer.read(bytes);
+                  responseBodyEmitter.send(bytes);
                 } catch (IOException e) {
                   log.error(e.getMessage(), e);
-                  throw new RuntimeException(e);
+                  throw new UncheckedIOException(e);
                 } finally {
                   DataBufferUtils.release(dataBuffer);
                 }

@@ -44,6 +44,7 @@ public class DhisPostgresDialect extends PostgisPG95Dialect {
   public DhisPostgresDialect() {
     super();
     registerColumnType(Types.JAVA_OBJECT, "jsonb");
+    registerColumnType(Types.ARRAY, "text[]");
     registerHibernateType(Types.OTHER, "pg-uuid");
     registerHibernateType(Types.ARRAY, StringArrayType.class.getName());
     registerFunction(

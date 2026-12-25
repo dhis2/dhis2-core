@@ -35,6 +35,7 @@ import static org.hisp.dhis.tracker.imports.programrule.IssueType.ERROR;
 import static org.hisp.dhis.tracker.imports.programrule.IssueType.WARNING;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1004;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1009;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1133;
 
 import com.google.common.collect.Lists;
 import java.util.ArrayList;
@@ -48,19 +49,24 @@ import java.util.stream.Stream;
 import javax.annotation.Nonnull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.hisp.dhis.category.CategoryOption;
+import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.common.ValueTypedDimensionalItemObject;
+import org.hisp.dhis.common.collection.CollectionUtils;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.event.EventStatus;
 import org.hisp.dhis.eventdatavalue.EventDataValue;
 import org.hisp.dhis.fileresource.FileResource;
 import org.hisp.dhis.fileresource.FileResourceDomain;
 import org.hisp.dhis.organisationunit.FeatureType;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.program.ValidationStrategy;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.tracker.TrackerIdSchemeParams;
+import org.hisp.dhis.tracker.TrackerType;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.domain.Attribute;
 import org.hisp.dhis.tracker.imports.domain.DataValue;
@@ -73,6 +79,7 @@ import org.hisp.dhis.tracker.imports.programrule.ProgramRuleIssue;
 import org.hisp.dhis.tracker.imports.util.Constant;
 import org.hisp.dhis.tracker.imports.validation.Reporter;
 import org.hisp.dhis.tracker.imports.validation.ValidationCode;
+import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.model.TrackedEntityAttributeValue;
 import org.hisp.dhis.user.UserDetails;
@@ -99,6 +106,23 @@ public class ValidationUtils {
 
     if (FeatureType.NONE == featureType || featureType != typeFromName) {
       reporter.addError(dto, ValidationCode.E1012, featureType.name());
+    }
+  }
+
+  /**
+   * Validates that the org unit is the same as or a descendant of the org units of every category
+   * option of the AOC. Category options without org units do not restrict the org unit.
+   */
+  public static void validateOrgUnitIsInCategoryOptions(
+      Reporter reporter,
+      TrackerDto dto,
+      @Nonnull OrganisationUnit orgUnit,
+      @Nonnull CategoryOptionCombo aoc) {
+    for (CategoryOption option : aoc.getCategoryOptions()) {
+      if (!CollectionUtils.isEmpty(option.getOrganisationUnits())
+          && !orgUnit.isDescendant(option.getOrganisationUnits())) {
+        reporter.addError(dto, E1133, orgUnit.getUid(), option.getUid(), aoc.getUid());
+      }
     }
   }
 
@@ -251,6 +275,26 @@ public class ValidationUtils {
         || bundle.getPreheat().getSingleEvent(event) != null
         || bundle.findTrackerEventByUid(event).isPresent()
         || bundle.findSingleEventByUid(event).isPresent();
+  }
+
+  /** A soft deleted {@link Enrollment} or {@link TrackedEntity}. */
+  public record DeletedEntity(@Nonnull TrackerType type, @Nonnull String uid) {}
+
+  /**
+   * Finds the given enrollment if it is soft deleted, otherwise its tracked entity if that is soft
+   * deleted. Tracker data under a soft deleted enrollment or tracked entity must not be created,
+   * updated or linked to by a relationship.
+   */
+  public static Optional<DeletedEntity> findDeletedEnrollmentOrTrackedEntity(
+      @Nonnull Enrollment enrollment) {
+    if (enrollment.isDeleted()) {
+      return Optional.of(new DeletedEntity(TrackerType.ENROLLMENT, enrollment.getUid()));
+    }
+    TrackedEntity trackedEntity = enrollment.getTrackedEntity();
+    if (trackedEntity != null && trackedEntity.isDeleted()) {
+      return Optional.of(new DeletedEntity(TrackerType.TRACKED_ENTITY, trackedEntity.getUid()));
+    }
+    return Optional.empty();
   }
 
   public static <T extends ValueTypedDimensionalItemObject> void validateOptionSet(

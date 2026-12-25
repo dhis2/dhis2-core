@@ -33,8 +33,13 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import org.hisp.dhis.common.UID;
+import org.hisp.dhis.commons.jackson.config.JacksonObjectMapperConfig;
 import org.hisp.dhis.tracker.TrackerIdSchemeParam;
 import org.hisp.dhis.tracker.TrackerIdSchemeParams;
 import org.hisp.dhis.tracker.imports.AtomicMode;
@@ -43,12 +48,43 @@ import org.hisp.dhis.tracker.imports.TrackerImportParams;
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
 import org.hisp.dhis.tracker.imports.ValidationMode;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundleMode;
+import org.hisp.dhis.tracker.imports.domain.TrackerObjects;
 import org.junit.jupiter.api.Test;
 
 /**
  * @author Luciano Fiandesio
  */
 class TrackerImportParamsMapperTest {
+  @Test
+  void shouldMapGeneratedUidsToTrackerObjects() throws JsonProcessingException {
+    Body body =
+        JacksonObjectMapperConfig.jsonMapper.readValue(
+            "{\"trackedEntities\": [{\"enrollments\": [{}]}]}", Body.class);
+
+    TrackerObjects trackerObjects =
+        TrackerImportParamsMapper.trackerObjects(body, TrackerIdSchemeParams.builder().build());
+
+    assertEquals(
+        Set.of(
+            trackerObjects.getTrackedEntities().get(0).getTrackedEntity(),
+            trackerObjects.getEnrollments().get(0).getEnrollment()),
+        trackerObjects.getGeneratedUids());
+  }
+
+  @Test
+  void shouldKeepGeneratedUidsInTheJsonOfAnAsyncImport() throws IOException {
+    Set<UID> generated = Set.of(UID.generate(), UID.generate());
+    TrackerObjects trackerObjects = TrackerObjects.builder().generatedUids(generated).build();
+
+    // TrackerImportController writes the objects of an async import to JSON, TrackerImportJob
+    // reads them back
+    TrackerObjects read =
+        JacksonObjectMapperConfig.jsonMapper.readValue(
+            JacksonObjectMapperConfig.jsonMapper.writeValueAsBytes(trackerObjects),
+            TrackerObjects.class);
+
+    assertEquals(generated, read.getGeneratedUids());
+  }
 
   @Test
   void testDefaultParams() {

@@ -35,6 +35,7 @@ import static java.util.stream.Collectors.toSet;
 import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
+import static org.hisp.dhis.analytics.AnalyticsConstants.KEY_USER_ORGUNIT;
 import static org.hisp.dhis.analytics.OrgUnitFieldType.ATTRIBUTE;
 import static org.hisp.dhis.analytics.SortOrder.ASC;
 import static org.hisp.dhis.analytics.SortOrder.DESC;
@@ -64,6 +65,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -342,6 +344,14 @@ public class EventQueryParams extends DataQueryParams {
    */
   private boolean registrationOuDimensionRequested = false;
 
+  /**
+   * Uids of the category dimensions added as filters by user security constraints, as opposed to
+   * category filters requested by the client. In enrollment queries, these filters also match
+   * enrollments with the default attribute option combo, which have no value in the category
+   * columns.
+   */
+  private Set<String> categoryConstraintDimensions = new HashSet<>();
+
   // -------------------------------------------------------------------------
   // Constructors
   // -------------------------------------------------------------------------
@@ -427,6 +437,7 @@ public class EventQueryParams extends DataQueryParams {
     params.registrationOuDimensionItems = new ArrayList<>(this.registrationOuDimensionItems);
     params.registrationOuFilterItems = new ArrayList<>(this.registrationOuFilterItems);
     params.registrationOuDimensionRequested = this.registrationOuDimensionRequested;
+    params.categoryConstraintDimensions = new HashSet<>(this.categoryConstraintDimensions);
     return params;
   }
 
@@ -672,6 +683,19 @@ public class EventQueryParams extends DataQueryParams {
     return item instanceof OrganisationUnit ou ? ou.getUid() + ":" + ou.getLevel() : item.getUid();
   }
 
+  /**
+   * Returns true if a query item or item filter has a filter with a user org unit keyword
+   * (USER_ORGUNIT, USER_ORGUNIT_CHILDREN, USER_ORGUNIT_GRANDCHILDREN), for example a stage.ou or an
+   * org unit data element filter.
+   */
+  private boolean hasUserOrgUnitItemFilter() {
+    return Stream.concat(items.stream(), itemFilters.stream())
+        .flatMap(item -> item.getFilters().stream())
+        .map(QueryFilter::getFilter)
+        .filter(Objects::nonNull)
+        .anyMatch(filter -> filter.contains(KEY_USER_ORGUNIT));
+  }
+
   /** Returns a unique key representing this query. The key is suitable for caching. */
   @Override
   public String getKey() {
@@ -684,6 +708,10 @@ public class EventQueryParams extends DataQueryParams {
     eventStatus.forEach(status -> key.add("eventStatus", "[" + status + "]"));
     asc.forEach(e -> key.add("asc", "[" + e.getItem().getUid() + "]"));
     desc.forEach(e -> key.add("desc", "[" + e.getItem().getUid() + "]"));
+
+    categoryConstraintDimensions.stream()
+        .sorted()
+        .forEach(uid -> key.add("categoryConstraintDimension", uid));
 
     if (hasRegistrationOu()) {
       key.add("registrationOuDimensionRequested", registrationOuDimensionRequested);
@@ -705,6 +733,15 @@ public class EventQueryParams extends DataQueryParams {
           ou -> key.add("enrollmentOuDimension", getOrgUnitKeyComponent(ou)));
       enrollmentOuFilterItems.forEach(
           ou -> key.add("enrollmentOuFilter", getOrgUnitKeyComponent(ou)));
+    }
+
+    // Item filters such as stage.ou:USER_ORGUNIT are resolved against the user org units only when
+    // the SQL is built, so the result depends on the user and the key must say for which.
+    if (hasUserOrgUnitItemFilter()) {
+      userOrgUnits.stream()
+          .map(OrganisationUnit::getUid)
+          .sorted()
+          .forEach(uid -> key.add("userOrgUnit", uid));
     }
 
     return key.addIgnoreNull("value", value, () -> value.getUid())
@@ -924,14 +961,14 @@ public class EventQueryParams extends DataQueryParams {
   }
 
   /**
-   * Returns the program stage of stage-specific dimension identifiers requested without items (e.g.
-   * {@code stageUid.EVENT_STATUS}). Such items carry no filter, so no per-item stage condition is
-   * rendered for them and the stage must be restricted at query level. Stage-specific items in a
-   * single query always share one stage.
+   * Returns the program stage of stage-prefixed items requested without items (e.g. {@code
+   * stageUid.EVENT_STATUS} or {@code stageUid.dataElementUid}). Such items carry no filter, so no
+   * per-item stage condition is rendered for them and the stage must be restricted at query level.
+   * Stage-prefixed items in a single event query always share one stage.
    */
-  public Optional<ProgramStage> getStageOfStageSpecificItemsWithoutFilter() {
+  public Optional<ProgramStage> getStageOfUnfilteredStageItems() {
     return getItemsAndItemFilters().stream()
-        .filter(item -> item.hasProgramStage() && isStageSpecificDimension(item))
+        .filter(QueryItem::hasProgramStage)
         .filter(item -> !item.hasFilter())
         .map(QueryItem::getProgramStage)
         .findFirst();
@@ -1203,7 +1240,7 @@ public class EventQueryParams extends DataQueryParams {
   public Set<OrganisationUnit> getOrganisationUnitChildren() {
     Set<OrganisationUnit> children = new HashSet<>();
 
-    for (DimensionalItemObject object : getDimensionOrFilterItems(ORGUNIT_DIM_ID)) {
+    for (DimensionalItemObject object : getAllDimensionOrFilterItems(ORGUNIT_DIM_ID)) {
       OrganisationUnit unit = (OrganisationUnit) object;
       children.addAll(unit.getChildren());
     }
@@ -1466,6 +1503,16 @@ public class EventQueryParams extends DataQueryParams {
 
   public boolean hasEnrollmentOuDimension() {
     return isNotEmpty(enrollmentOuDimensionItems);
+  }
+
+  /**
+   * Returns true if the category dimension with the given uid was added as a filter by a user
+   * security constraint, rather than requested by the client.
+   *
+   * @param dimension the dimension uid.
+   */
+  public boolean isCategoryConstraintDimension(String dimension) {
+    return categoryConstraintDimensions.contains(dimension);
   }
 
   /** Returns true if REGISTRATION_OU was named as a dimension, with or without items. */
@@ -2176,6 +2223,16 @@ public class EventQueryParams extends DataQueryParams {
     public Builder withRegistrationOuDimension(List<OrganisationUnit> items) {
       this.params.registrationOuDimensionItems = new ArrayList<>(items);
       this.params.registrationOuDimensionRequested = true;
+      return this;
+    }
+
+    /**
+     * Marks the category dimension with the given uid as added by a user security constraint.
+     *
+     * @param dimension the dimension uid.
+     */
+    public Builder addCategoryConstraintDimension(String dimension) {
+      this.params.categoryConstraintDimensions.add(dimension);
       return this;
     }
 

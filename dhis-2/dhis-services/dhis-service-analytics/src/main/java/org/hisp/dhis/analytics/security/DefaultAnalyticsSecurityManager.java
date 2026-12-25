@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -30,8 +30,10 @@
 package org.hisp.dhis.analytics.security;
 
 import static org.hisp.dhis.analytics.security.CategorySecurityUtils.getConstrainedCategories;
+import static org.hisp.dhis.analytics.security.CategorySecurityUtils.getConstrainedEnrollmentCategories;
 import static org.hisp.dhis.analytics.util.AnalyticsUtils.throwIllegalQueryEx;
 import static org.hisp.dhis.common.DimensionConstants.ORGUNIT_DIM_ID;
+import static org.hisp.dhis.common.DimensionType.CATEGORY;
 import static org.hisp.dhis.security.Authorities.F_VIEW_EVENT_ANALYTICS;
 import static org.hisp.dhis.security.Authorities.F_VIEW_UNAPPROVED_DATA;
 
@@ -56,6 +58,7 @@ import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IllegalQueryException;
+import org.hisp.dhis.common.RequestTypeAware.EndpointItem;
 import org.hisp.dhis.commons.util.TextUtils;
 import org.hisp.dhis.dataapproval.DataApprovalLevel;
 import org.hisp.dhis.dataapproval.DataApprovalLevelService;
@@ -64,6 +67,7 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.security.acl.AclService;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.user.CurrentUserUtil;
+import org.hisp.dhis.user.SystemUser;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
 import org.springframework.stereotype.Service;
@@ -248,7 +252,8 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
 
     boolean hideUnapprovedData =
         settingsProvider.getCurrentSettings().isHideUnapprovedDataInAnalytics();
-    boolean canViewUnapprovedData = currentUser.isAuthorized(F_VIEW_UNAPPROVED_DATA);
+    boolean canViewUnapprovedData =
+        isSystemUser() || currentUser.isAuthorized(F_VIEW_UNAPPROVED_DATA);
 
     if (hideUnapprovedData) {
       Map<OrganisationUnit, Integer> approvalLevels = null;
@@ -275,7 +280,7 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
 
         log.debug(
             "User: '{}' constrained by data approval levels: '{}'",
-            currentUser.getUsername(),
+            CurrentUserUtil.getCurrentUsername(),
             approvalLevels.values());
       }
     }
@@ -312,6 +317,10 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
    * @param params the data query parameters.
    */
   private void applyOrganisationUnitConstraint(QueryParamsBuilder builder, DataQueryParams params) {
+    if (isSystemUser()) {
+      return;
+    }
+
     User currentUser = userService.getUserByUsername(CurrentUserUtil.getCurrentUsername());
 
     // ---------------------------------------------------------------------
@@ -361,6 +370,10 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
    * @param params the data query parameters.
    */
   private void applyDimensionConstraints(QueryParamsBuilder builder, DataQueryParams params) {
+    if (isSystemUser()) {
+      return;
+    }
+
     User currentUser = userService.getUserByUsername(CurrentUserUtil.getCurrentUsername());
 
     // ---------------------------------------------------------------------
@@ -376,11 +389,23 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
         Stream.concat(params.getDimensions().stream(), params.getFilters().stream())
             .collect(Collectors.toList());
 
+    // The attribute option combo of an enrollment belongs to the enrollment category combo of the
+    // program, so enrollment queries are constrained by the categories of that combo only. The
+    // categories of the (event) category combo are not valid dimensions of an enrollment query
+    // (see DefaultEventQueryValidator), and a constraint on them would be rejected by validation.
+    boolean enrollmentQuery = isEnrollmentQuery(params);
+
     // Categories the user is constrained to.
-    List<Category> categories =
-        currentUser.isSuper()
-            ? List.of()
-            : getConstrainedCategories(params.getProgram(), dimensionalObjects);
+    List<Category> categories;
+
+    if (currentUser.isSuper()) {
+      categories = List.of();
+    } else if (enrollmentQuery) {
+      categories = getConstrainedEnrollmentCategories(params.getProgram(), dimensionalObjects);
+    } else {
+      // Events categories.
+      categories = getConstrainedCategories(params.getProgram(), dimensionalObjects);
+    }
 
     // Union of user and category constraints.
     Set<DimensionalObject> dimensionConstraints =
@@ -428,10 +453,35 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
 
       builder.addFilter(constraint);
 
+      // Enrollments with the default attribute option combo have no value in the enrollment
+      // category columns, and must still pass a category constraint.
+      if (dimension.getDimensionType() == CATEGORY
+          && builder instanceof EventQueryParams.Builder eventBuilder) {
+        eventBuilder.addCategoryConstraintDimension(dimension.getDimension());
+      }
+
       log.debug(
           "User: '{}' constrained by dimension: '{}'",
           currentUser.getUsername(),
           constraint.getDimension());
     }
+  }
+
+  /**
+   * Whether the given params are for an enrollment query, which reads the enrollment analytics
+   * table.
+   */
+  private static boolean isEnrollmentQuery(DataQueryParams params) {
+    return params instanceof EventQueryParams eventParams
+        && eventParams.getEndpointItem() == EndpointItem.ENROLLMENT;
+  }
+
+  /**
+   * Whether the current user is the system user, which scheduled jobs without an executing user run
+   * as. It has no user record, so it cannot be loaded by username, and it has no restrictions: no
+   * data approval, organisation unit or dimension constraints apply to it.
+   */
+  private static boolean isSystemUser() {
+    return CurrentUserUtil.getCurrentUserDetails() instanceof SystemUser;
   }
 }

@@ -45,6 +45,7 @@ import org.hisp.dhis.cache.CacheProvider;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.IdentifiableObjectStore;
 import org.hisp.dhis.common.UID;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.feedback.NotFoundException;
@@ -80,6 +81,7 @@ public class DefaultTrackerOwnershipManager implements TrackerOwnershipManager {
   private final ProgramService programService;
   private final IdentifiableObjectManager manager;
   private final AclService aclService;
+  private final DhisConfigurationProvider config;
 
   public DefaultTrackerOwnershipManager(
       UserService userService,
@@ -93,7 +95,8 @@ public class DefaultTrackerOwnershipManager implements TrackerOwnershipManager {
       TrackerProgramService trackerProgramService,
       OrganisationUnitService organisationUnitService,
       IdentifiableObjectManager manager,
-      AclService aclService) {
+      AclService aclService,
+      DhisConfigurationProvider config) {
 
     this.userService = userService;
     this.trackedEntityProgramOwnerService = trackedEntityProgramOwnerService;
@@ -108,6 +111,7 @@ public class DefaultTrackerOwnershipManager implements TrackerOwnershipManager {
     this.ownerCache = cacheProvider.createProgramOwnerCache();
     this.tempOwnerCache = cacheProvider.createProgramTempOwnerCache();
     this.aclService = aclService;
+    this.config = config;
   }
 
   /** Cache for storing recent ownership checks */
@@ -220,7 +224,8 @@ public class DefaultTrackerOwnershipManager implements TrackerOwnershipManager {
 
   private void validateTrackedEntity(TrackedEntity trackedEntity, UserDetails user)
       throws ForbiddenException, NotFoundException {
-    if (trackedEntity == null) {
+    if (trackedEntity == null
+        || !TrackerPermissionTokens.canRead(trackedEntity.getReadPermission(), user, config)) {
       throw new NotFoundException(
           "Temporary ownership not created. Tracked entity supplied does not exist.");
     }

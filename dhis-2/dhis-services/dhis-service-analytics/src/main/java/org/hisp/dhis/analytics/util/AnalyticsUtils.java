@@ -29,6 +29,8 @@
  */
 package org.hisp.dhis.analytics.util;
 
+import static java.text.MessageFormat.format;
+import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.hisp.dhis.common.DimensionConstants.ATTRIBUTEOPTIONCOMBO_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.CATEGORYOPTIONCOMBO_DIM_ID;
 import static org.hisp.dhis.common.DimensionConstants.DATA_X_DIM_ID;
@@ -54,6 +56,7 @@ import static org.springframework.util.Assert.isTrue;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.text.ParseException;
 import java.util.ArrayList;
@@ -146,6 +149,8 @@ public final class AnalyticsUtils {
 
   private static final Pattern OU_LEVEL_PATTERN =
       Pattern.compile(DataQueryParams.PREFIX_ORG_UNIT_LEVEL + "(\\d+)");
+
+  private static final String DEV_MESSAGE = "{0} | Check the server logs";
 
   /**
    * Returns an SQL statement for retrieving raw data values for an aggregate query.
@@ -391,7 +396,7 @@ public final class AnalyticsUtils {
       String operand =
           StringUtils.join(operands, DimensionalObjectUtils.COMPOSITE_DIM_OBJECT_PLAIN_SEP);
       String dimension = StringUtils.join(dimensions, DIMENSION_SEP);
-      dimension = !dimension.isEmpty() ? (DIMENSION_SEP + dimension) : StringUtils.EMPTY;
+      dimension = !dimension.isEmpty() ? (DIMENSION_SEP + dimension) : EMPTY;
       String key = operand + dimension;
 
       map.put(key, entry.getValue());
@@ -486,7 +491,7 @@ public final class AnalyticsUtils {
       dv.setOrgUnit(String.valueOf(row.get(ouInx)));
       dv.setCategoryOptionCombo(coc != null ? String.valueOf(coc) : null);
       dv.setAttributeOptionCombo(aoc != null ? String.valueOf(aoc) : null);
-      dv.setValue(String.valueOf(row.get(vlInx)));
+      dv.setValue(toPlainString(row.get(vlInx)));
       dv.setComment(KEY_AGG_VALUE);
       dv.setCreated(created);
       dv.setLastUpdated(created);
@@ -627,7 +632,7 @@ public final class AnalyticsUtils {
 
       Assert.notNull(item, "Dimensional item cannot be null");
 
-      Object value = AnalyticsUtils.getIntegerOrValue(row.get(vlInx), item);
+      Object value = AnalyticsUtils.getLongOrValue(row.get(vlInx), item);
 
       row.set(vlInx, value);
 
@@ -687,34 +692,59 @@ public final class AnalyticsUtils {
   }
 
   /**
-   * Handles conversion of double values to integer. A value is converted to integer if it is a
-   * double, and if either the dimensional item object is associated with a data element of value
-   * type integer, or associated with an indicator with zero decimals in aggregated output.
+   * Returns the value as a whole number (a {@link Long}) if the item holds integer values: a data
+   * element or data element operand of an integer value type, or an indicator or program indicator
+   * with zero decimals. Decimals are cut off, not rounded. Returns other values unchanged.
    *
    * @param value the value.
    * @param item the dimensional item object.
-   * @return an double or integer depending on the given arguments.
+   * @return a {@link Long} for a double value of an integer item, else the given value.
    */
-  public static Object getIntegerOrValue(Object value, DimensionalItemObject item) {
-    boolean doubleValue = item != null && value != null && (value instanceof Double);
-
-    if (doubleValue) {
-      if (DimensionItemType.DATA_ELEMENT == item.getDimensionItemType()
-          && ((DataElement) item).getValueType().isInteger()) {
-        value = ((Double) value).intValue();
-      } else if (DimensionItemType.DATA_ELEMENT_OPERAND == item.getDimensionItemType()
-          && ((DataElementOperand) item).getDataElement().getValueType().isInteger()) {
-        value = ((Double) value).intValue();
-      } else if (DimensionItemType.INDICATOR == item.getDimensionItemType()
-          && ((Indicator) item).hasZeroDecimals()) {
-        value = ((Double) value).intValue();
-      } else if (DimensionItemType.PROGRAM_INDICATOR == item.getDimensionItemType()
-          && ((ProgramIndicator) item).hasZeroDecimals()) {
-        value = ((Double) value).intValue();
-      }
+  public static Object getLongOrValue(Object value, DimensionalItemObject item) {
+    if (value instanceof Double d && item != null && isIntegerItem(item)) {
+      return d.longValue();
     }
 
     return value;
+  }
+
+  /**
+   * Indicates whether aggregated values of the given item are integers: a data element (or data
+   * element operand) of an integer value type, or an indicator or program indicator with zero
+   * decimals.
+   */
+  private static boolean isIntegerItem(DimensionalItemObject item) {
+    DimensionItemType type = item.getDimensionItemType();
+    if (type == null) {
+      return false;
+    }
+    return switch (type) {
+      case DATA_ELEMENT -> ((DataElement) item).getValueType().isInteger();
+      case DATA_ELEMENT_OPERAND ->
+          ((DataElementOperand) item).getDataElement().getValueType().isInteger();
+      case INDICATOR -> ((Indicator) item).hasZeroDecimals();
+      case PROGRAM_INDICATOR -> ((ProgramIndicator) item).hasZeroDecimals();
+      default -> false;
+    };
+  }
+
+  /**
+   * Returns the given analytics value as text for a data value. A decimal number is written in
+   * plain notation without trailing zeros, because the data value import does not accept scientific
+   * notation (for example {@code 1.23456789E7}). Other values are written with {@link
+   * String#valueOf(Object)}.
+   *
+   * @param value the value, can be null.
+   * @return the value as text.
+   */
+  public static String toPlainString(Object value) {
+    if (value instanceof Double d && Double.isFinite(d)) {
+      return BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();
+    }
+    if (value instanceof BigDecimal bd) {
+      return bd.stripTrailingZeros().toPlainString();
+    }
+    return String.valueOf(value);
   }
 
   /**
@@ -1169,7 +1199,8 @@ public final class AnalyticsUtils {
    * @return true if the rows contains a valid period ISO string at the given index.
    */
   public static boolean hasPeriod(List<Object> row, int periodIndex) {
-    return periodIndex < row.size()
+    return periodIndex >= 0
+        && periodIndex < row.size()
         && row.get(periodIndex) instanceof String
         && Period.ofNullable((String) row.get(periodIndex)) != null;
   }
@@ -1245,7 +1276,8 @@ public final class AnalyticsUtils {
       if ((ex.getCause() instanceof SQLException sqlexception)
           && (columnDoesNotExist(sqlexception) || unionColumnsDontMatch(sqlexception))) {
         log.error(E7154.getMessage(), ex);
-        throw new QueryRuntimeException(E7154);
+        throw new QueryRuntimeException(E7154)
+            .setDevMessage(format(DEV_MESSAGE, getExceptionMessage(ex)));
       }
       log.error(E7132.getMessage(), ex);
       throw new QueryRuntimeException(E7132);
@@ -1255,6 +1287,18 @@ public final class AnalyticsUtils {
     }
 
     return Optional.empty();
+  }
+
+  private static String getExceptionMessage(Exception exception) {
+    if (exception != null) {
+      if (exception.getCause() != null) {
+        return exception.getCause().getMessage();
+      } else {
+        return exception.getMessage();
+      }
+    }
+
+    return EMPTY;
   }
 
   private static void handleDataAccessException(DataAccessException ex, boolean isMultipleQueries) {
@@ -1272,7 +1316,8 @@ public final class AnalyticsUtils {
       if (!isMultipleQueries) {
         if (columnDoesNotExist(sqlexception) || unionColumnsDontMatch(sqlexception)) {
           log.error(E7154.getMessage(), ex);
-          throw new QueryRuntimeException(E7154);
+          throw new QueryRuntimeException(E7154)
+              .setDevMessage(format(DEV_MESSAGE, getExceptionMessage(ex)));
         } else {
           log.error(ERR_MSG_SQL_SYNTAX_ERROR, ex);
           throw ex;

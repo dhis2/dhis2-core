@@ -30,6 +30,7 @@
 package org.hisp.dhis.analytics.event.data;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
@@ -162,7 +163,7 @@ class EventQueryValidatorTest extends TestBase {
   }
 
   @Test
-  void validateFailsWithValueDimensionAsItem() {
+  void validateValueDimensionAsItemSuccess() {
     QueryItem item = new QueryItem(deA, null, deA.getValueType(), deA.getAggregationType(), null);
 
     EventQueryParams params =
@@ -175,9 +176,7 @@ class EventQueryValidatorTest extends TestBase {
             .addItem(item)
             .build();
 
-    ErrorMessage error = eventQueryValidator.validateForErrorMessage(params);
-
-    assertEquals(ErrorCode.E7203, error.getErrorCode());
+    assertNull(eventQueryValidator.validateForErrorMessage(params));
   }
 
   @Test
@@ -198,7 +197,25 @@ class EventQueryValidatorTest extends TestBase {
   }
 
   @Test
-  void validateFailsWithValueDimensionAsOptionSetItem() {
+  void validateValueDimensionAsItemWithConditionSuccess() {
+    QueryItem item = new QueryItem(deA, null, deA.getValueType(), deA.getAggregationType(), null);
+    item.addFilter(new QueryFilter(QueryOperator.LT, "6"));
+
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withProgram(prA)
+            .withStartDate(new DateTime(2010, 6, 1, 0, 0).toDate())
+            .withEndDate(new DateTime(2012, 3, 20, 0, 0).toDate())
+            .withOrganisationUnits(List.of(ouA))
+            .withValue(new Value(deA))
+            .addItem(item)
+            .build();
+
+    assertNull(eventQueryValidator.validateForErrorMessage(params));
+  }
+
+  @Test
+  void validateValueDimensionAsOptionSetItemSuccess() {
     QueryItem item = new QueryItem(deA, null, deA.getValueType(), deA.getAggregationType(), osA);
 
     EventQueryParams params =
@@ -211,9 +228,7 @@ class EventQueryValidatorTest extends TestBase {
             .addItem(item)
             .build();
 
-    ErrorMessage error = eventQueryValidator.validateForErrorMessage(params);
-
-    assertEquals(ErrorCode.E7203, error.getErrorCode());
+    assertNull(eventQueryValidator.validateForErrorMessage(params));
   }
 
   @Test
@@ -1103,20 +1118,116 @@ class EventQueryValidatorTest extends TestBase {
             .addDimension(stageDimension(psA, category.getUid(), DimensionType.CATEGORY))
             .build();
 
+    assertValidationError(ErrorCode.E7272, params);
+  }
+
+  @Test
+  void validateSuccessEventCategoryInProgramCategoryCombo() {
+    Category category = createCategory('A');
+    prA.setCategoryCombo(createCategoryCombo('A', category));
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.EVENT).addDimension(categoryDimension(category)).build();
+
+    assertNull(eventQueryValidator.validateForErrorMessage(params));
+  }
+
+  @Test
+  void validateSuccessEnrollmentCategoryInEnrollmentCategoryCombo() {
+    Category category = createCategory('A');
+    prA.setEnrollmentCategoryCombo(createCategoryCombo('A', category));
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.ENROLLMENT).addDimension(categoryDimension(category)).build();
+
+    assertNull(eventQueryValidator.validateForErrorMessage(params));
+  }
+
+  @Test
+  void validateSuccessEnrollmentCategoryOnlyInEventCategoryCombo() {
+    // The enrollment analytics table keeps the columns of the (event) category combo
+    Category eventCategory = createCategory('A');
+    Category enrollmentCategory = createCategory('B');
+    prA.setCategoryCombo(createCategoryCombo('A', eventCategory));
+    prA.setEnrollmentCategoryCombo(createCategoryCombo('B', enrollmentCategory));
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.ENROLLMENT)
+            .addDimension(categoryDimension(eventCategory))
+            .build();
+
+    assertNotNull(eventQueryValidator.validateForErrorMessage(params));
+  }
+
+  @Test
+  void validateFailsEnrollmentCategoryInNoCategoryComboOfProgram() {
+    Category eventCategory = createCategory('A');
+    Category enrollmentCategory = createCategory('B');
+    Category otherCategory = createCategory('C');
+    prA.setCategoryCombo(createCategoryCombo('A', eventCategory));
+    prA.setEnrollmentCategoryCombo(createCategoryCombo('B', enrollmentCategory));
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.ENROLLMENT)
+            .addDimension(categoryDimension(otherCategory))
+            .build();
+
     assertValidationError(ErrorCode.E7268, params);
   }
 
   @Test
-  void validateSuccessCategoryInProgramCategoryCombo() {
+  void validateSuccessEnrollmentStageCategoryInEventCategoryCombo() {
+    Category eventCategory = createCategory('A');
+    Category enrollmentCategory = createCategory('B');
+    prA.setCategoryCombo(createCategoryCombo('A', eventCategory));
+    prA.setEnrollmentCategoryCombo(createCategoryCombo('B', enrollmentCategory));
+    ProgramStage psA = createProgramStage('A', prA);
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.ENROLLMENT)
+            .addDimension(stageDimension(psA, eventCategory.getUid(), DimensionType.CATEGORY))
+            .build();
+
+    assertNotNull(eventQueryValidator.validateForErrorMessage(params));
+  }
+
+  @Test
+  void validateFailsEventCategoryOnlyInEnrollmentCategoryCombo() {
+    Category category = createCategory('A');
+    prA.setEnrollmentCategoryCombo(createCategoryCombo('A', category));
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.EVENT).addDimension(categoryDimension(category)).build();
+
+    assertValidationError(ErrorCode.E7268, params);
+  }
+
+  @Test
+  void validateFailsEnrollmentStageCategoryInEnrollmentCategoryCombo() {
+    Category category = createCategory('A');
+    prA.setEnrollmentCategoryCombo(createCategoryCombo('A', category));
+    ProgramStage psA = createProgramStage('A', prA);
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.ENROLLMENT)
+            .addDimension(stageDimension(psA, category.getUid(), DimensionType.CATEGORY))
+            .build();
+
+    assertValidationError(ErrorCode.E7272, params);
+  }
+
+  @Test
+  void validateSuccessEventStageCategoryInProgramCategoryCombo() {
     Category category = createCategory('A');
     prA.setCategoryCombo(createCategoryCombo('A', category));
+    ProgramStage psA = createProgramStage('A', prA);
 
-    for (EndpointItem endpoint : List.of(EndpointItem.EVENT, EndpointItem.ENROLLMENT)) {
-      EventQueryParams params =
-          categoryQuery(endpoint).addDimension(categoryDimension(category)).build();
+    EventQueryParams params =
+        categoryQuery(EndpointItem.EVENT)
+            .addDimension(stageDimension(psA, category.getUid(), DimensionType.CATEGORY))
+            .build();
 
-      assertNull(eventQueryValidator.validateForErrorMessage(params));
-    }
+    assertNull(eventQueryValidator.validateForErrorMessage(params));
   }
 
   @Test
@@ -1132,7 +1243,7 @@ class EventQueryValidatorTest extends TestBase {
                     List.copyOf(category.getCategoryOptions())))
             .build();
 
-    assertNull(eventQueryValidator.validateForErrorMessage(params));
+    assertNotNull(eventQueryValidator.validateForErrorMessage(params));
   }
 
   @Test

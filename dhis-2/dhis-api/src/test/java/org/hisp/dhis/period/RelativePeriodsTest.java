@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.period;
 
+import static org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey.FINANCIAL_YEAR_NOVEMBER;
 import static org.hisp.dhis.analytics.AnalyticsFinancialYearStartKey.FINANCIAL_YEAR_OCTOBER;
 import static org.hisp.dhis.analytics.AnalyticsWeeklyStartKey.WEEKLY;
 import static org.hisp.dhis.analytics.AnalyticsWeeklyStartKey.WEEKLY_FRIDAY;
@@ -694,6 +695,26 @@ class RelativePeriodsTest {
     assertEquals(
         new Period(new YearlyPeriodType(), getDate(2000, 1, 1), getDate(2000, 12, 31)),
         relatives.get(9));
+  }
+
+  @Test
+  void testGetFinancialYearsStartingInNovember() {
+    List<Period> relatives =
+        new RelativePeriods()
+                .setThisFinancialYear(true)
+                .setLastFinancialYear(true)
+                .getRelativePeriods(
+                    getDate(2001, 11, 1), I18N_FORMAT, false, FINANCIAL_YEAR_NOVEMBER, WEEKLY)
+                .stream()
+                .map(PeriodDimension::getPeriod)
+                .toList();
+    assertEquals(2, relatives.size());
+    assertEquals(
+        new Period(new FinancialNovemberPeriodType(), getDate(2001, 11, 1), getDate(2002, 10, 31)),
+        relatives.get(0));
+    assertEquals(
+        new Period(new FinancialNovemberPeriodType(), getDate(2000, 11, 1), getDate(2001, 10, 31)),
+        relatives.get(1));
   }
 
   @Test
