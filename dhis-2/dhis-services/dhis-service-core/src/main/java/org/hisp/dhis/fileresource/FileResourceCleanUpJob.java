@@ -84,6 +84,9 @@ import org.springframework.stereotype.Component;
  * </ol>
  *
  * <br>
+ * A metadata attribute value of type {@code FILE_RESOURCE} or {@code IMAGE} references a {@link
+ * FileResource} without assigning it. The job never deletes a {@link FileResource} that such a
+ * value references, see {@link FileResourceService#getUidsReferencedByAttributeValues()}.<br>
  * The job currently excludes {@code MESSAGE_ATTACHMENT} domain. Product need to review this. As
  * such, these files are not currently cleaned up.<br>
  * This job runs nightly (see {@link JobType for details}.<br>
@@ -125,18 +128,24 @@ public class FileResourceCleanUpJob implements Job {
     // isassigned=false and would be deleted here. Restore once the trim SQL
     // is widened to scan event JSONB and TEAVs.
 
-    // Job Data FRs
     List<FileResource> jobDataUnassigned =
         fileResourceService.getAllUnassignedByJobDataDomainWithNoJobConfig();
+    List<FileResource> remainingUnassigned =
+        fileResourceService.getExpiredFileResources(domainsToDeleteWhenUnassigned);
+
+    Set<String> referencedByAttributeValues =
+        jobDataUnassigned.isEmpty() && remainingUnassigned.isEmpty()
+            ? Set.of()
+            : fileResourceService.getUidsReferencedByAttributeValues();
+
+    // Job Data FRs
     deleteFrs(
         progress,
         "Deleting unassigned JOB_DATA file resources associated with deleted ONCE_ASAP jobs",
-        jobDataUnassigned,
+        notReferenced(jobDataUnassigned, referencedByAttributeValues),
         deletedFileResources);
 
     // Remaining applicable FRs to be deleted
-    List<FileResource> remainingUnassigned =
-        fileResourceService.getExpiredFileResources(domainsToDeleteWhenUnassigned);
     deleteFrs(
         progress,
         "Deleting unassigned file resources for domains %s"
@@ -144,7 +153,7 @@ public class FileResourceCleanUpJob implements Job {
                 domainsToDeleteWhenUnassigned.stream()
                     .map(Enum::name)
                     .collect(Collectors.joining(","))),
-        remainingUnassigned,
+        notReferenced(remainingUnassigned, referencedByAttributeValues),
         deletedFileResources);
 
     log.info(
@@ -153,6 +162,14 @@ public class FileResourceCleanUpJob implements Job {
         deletedFileResources.isEmpty() ? "" : deletedFileResources);
 
     progress.completedProcess("File resource clean-up complete");
+  }
+
+  private static List<FileResource> notReferenced(
+      List<FileResource> fileResources, Set<String> referencedUids) {
+    if (referencedUids.isEmpty()) {
+      return fileResources;
+    }
+    return fileResources.stream().filter(fr -> !referencedUids.contains(fr.getUid())).toList();
   }
 
   private void deleteFrs(

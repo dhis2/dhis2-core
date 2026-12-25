@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.fileresource;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -152,6 +153,16 @@ public interface FileResourceStore extends IdentifiableObjectStore<FileResource>
 
   List<FileResource> getUnassignedPassedGracePeriod(
       Set<FileResourceDomain> domainsToDeleteWhenUnassigned, DateTime minus);
+
+  /**
+   * Finds the file resources that metadata attribute values reference. Only values of attributes
+   * with value type {@code FILE_RESOURCE} or {@code IMAGE} count.
+   *
+   * @param tableNames the tables to search, each with an {@code attributevalues} jsonb column
+   * @return the UIDs of the referenced file resources, empty when no such attribute exists
+   */
+  @Nonnull
+  Set<String> getUidsReferencedByAttributeValues(@Nonnull Collection<String> tableNames);
 
   /**
    * Updates the assignment state and owner of the file resource with the given uid via a single

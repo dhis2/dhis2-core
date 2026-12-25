@@ -32,10 +32,14 @@ package org.hisp.dhis.dxf2.metadata.objectbundle.validation;
 import static org.hisp.dhis.dxf2.metadata.objectbundle.validation.ValidationUtils.createObjectReport;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import javax.annotation.CheckForNull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.common.IdentifiableObject;
@@ -55,6 +59,10 @@ import org.springframework.stereotype.Component;
  *
  * <p>It will validate Metadata {@link Attribute} of all importing objects by executing {@link
  * AttributeValidator}'s functions.
+ *
+ * <p>A {@code FILE_RESOURCE} or {@code IMAGE} value that the persisted object already holds is not
+ * validated again. Old data can hold such values that do not resolve to a file resource, and the
+ * object must stay updatable.
  *
  * @author viet
  */
@@ -86,12 +94,20 @@ public class MetadataAttributeCheck implements ObjectValidationCheck {
             ? bundle.getPreheat().getAttributesByClass(klass)
             : Map.of();
 
+    // the preheat also holds the new objects, so only an object that exists has a stored state
+    Set<T> existing = Collections.newSetFromMap(new IdentityHashMap<>());
+    existing.addAll(persistedObjects);
+
     for (T object : objects) {
       if (object.getAttributeValues().isEmpty()) {
         continue;
       }
 
       List<ErrorReport> errorReports = new ArrayList<>();
+      T persisted =
+          existing.contains(object)
+              ? bundle.getPreheat().get(bundle.getPreheatIdentifier(), object)
+              : null;
 
       object
           .getAttributeValues()
@@ -99,6 +115,7 @@ public class MetadataAttributeCheck implements ObjectValidationCheck {
               (key, value) -> {
                 String attributeId = key.toString();
                 getValueType(attributeId, attributesMap, klass.getSimpleName(), errorReports::add)
+                    .filter(type -> !isUnchangedFileValue(type, attributeId, value, persisted))
                     .ifPresent(
                         type ->
                             attributeValidator.validate(type, value.toString(), errorReports::add));
@@ -108,6 +125,16 @@ public class MetadataAttributeCheck implements ObjectValidationCheck {
         ctx.markForRemoval(object);
       }
     }
+  }
+
+  private static boolean isUnchangedFileValue(
+      ValueType type,
+      String attributeId,
+      Object value,
+      @CheckForNull IdentifiableObject persisted) {
+    return type.isFile()
+        && persisted != null
+        && value.toString().equals(persisted.getAttributeValues().get(attributeId));
   }
 
   /**

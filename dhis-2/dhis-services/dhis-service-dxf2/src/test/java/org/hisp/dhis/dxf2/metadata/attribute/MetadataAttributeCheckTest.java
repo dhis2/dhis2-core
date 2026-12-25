@@ -63,6 +63,8 @@ import org.hisp.dhis.user.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -474,9 +476,12 @@ class MetadataAttributeCheckTest {
     assertTrue(CollectionUtils.isEmpty(objectReportList));
   }
 
-  @Test
-  void testAttributeNotFileResource() {
-    attribute.setValueType(ValueType.FILE_RESOURCE);
+  @ParameterizedTest
+  @EnumSource(
+      value = ValueType.class,
+      names = {"FILE_RESOURCE", "IMAGE"})
+  void testAttributeNotFileResource(ValueType valueType) {
+    attribute.setValueType(valueType);
     organisationUnit.addAttributeValue(attribute.getUid(), "FileResourceID");
 
     // FileResource doesn't exist
@@ -495,6 +500,92 @@ class MetadataAttributeCheckTest {
 
     assertFalse(CollectionUtils.isEmpty(objectReportList));
     assertEquals(ErrorCode.E6019, objectReportList.get(0).getErrorReports().get(0).getErrorCode());
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = ValueType.class,
+      names = {"FILE_RESOURCE", "IMAGE"})
+  void testAttributeUnchangedFileValueIsNotValidated(ValueType valueType) {
+    attribute.setValueType(valueType);
+    organisationUnit.addAttributeValue(attribute.getUid(), "https://example.org/logo.png");
+    givenPersistedValue("https://example.org/logo.png");
+
+    List<ObjectReport> objectReportList = checkUpdate();
+
+    assertTrue(CollectionUtils.isEmpty(objectReportList));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = ValueType.class,
+      names = {"FILE_RESOURCE", "IMAGE"})
+  void testAttributeChangedFileValueIsValidated(ValueType valueType) {
+    attribute.setValueType(valueType);
+    organisationUnit.addAttributeValue(attribute.getUid(), "https://example.org/other.png");
+    givenPersistedValue("https://example.org/logo.png");
+
+    List<ObjectReport> objectReportList = checkUpdate();
+
+    assertEquals(ErrorCode.E6019, objectReportList.get(0).getErrorReports().get(0).getErrorCode());
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = ValueType.class,
+      names = {"FILE_RESOURCE", "IMAGE"})
+  void testAttributeFileValueOfNewObjectIsValidated(ValueType valueType) {
+    // the preheat also holds the objects that the import creates
+    attribute.setValueType(valueType);
+    organisationUnit.addAttributeValue(attribute.getUid(), "https://example.org/logo.png");
+    Mockito.lenient()
+        .when(preheat.get(objectBundle.getPreheatIdentifier(), organisationUnit))
+        .thenReturn(organisationUnit);
+
+    List<ObjectReport> objectReportList = new ArrayList<>();
+    metadataAttributeCheck.check(
+        objectBundle,
+        OrganisationUnit.class,
+        Collections.emptyList(),
+        Lists.newArrayList(organisationUnit),
+        ImportStrategy.CREATE,
+        validationContext,
+        objectReportList::add);
+
+    assertEquals(ErrorCode.E6019, objectReportList.get(0).getErrorReports().get(0).getErrorCode());
+  }
+
+  @Test
+  void testAttributeUnchangedValueOfOtherTypeIsStillValidated() {
+    attribute.setValueType(ValueType.INTEGER);
+    organisationUnit.addAttributeValue(attribute.getUid(), "not a number");
+    givenPersistedValue("not a number");
+
+    List<ObjectReport> objectReportList = checkUpdate();
+
+    assertEquals(ErrorCode.E6006, objectReportList.get(0).getErrorReports().get(0).getErrorCode());
+  }
+
+  private void givenPersistedValue(String value) {
+    OrganisationUnit persisted = createOrganisationUnit('A');
+    persisted.setUid(organisationUnit.getUid());
+    persisted.addAttributeValue(attribute.getUid(), value);
+    Mockito.lenient()
+        .when(preheat.get(objectBundle.getPreheatIdentifier(), organisationUnit))
+        .thenReturn(persisted);
+  }
+
+  private List<ObjectReport> checkUpdate() {
+    List<ObjectReport> objectReportList = new ArrayList<>();
+    metadataAttributeCheck.check(
+        objectBundle,
+        OrganisationUnit.class,
+        Lists.newArrayList(organisationUnit),
+        Collections.emptyList(),
+        ImportStrategy.UPDATE,
+        validationContext,
+        objectReportList::add);
+    return objectReportList;
   }
 
   @Test
