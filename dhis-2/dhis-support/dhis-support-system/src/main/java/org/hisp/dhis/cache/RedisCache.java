@@ -41,6 +41,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import org.hisp.dhis.common.collection.CollectionUtils;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 
 /**
  * A redis backed implementation of {@link Cache}. This implementation uses a shared redis cache
@@ -50,6 +51,17 @@ import org.springframework.data.redis.core.RedisTemplate;
  */
 public class RedisCache<V> implements Cache<V> {
   private static final String VALUE_CANNOT_BE_NULL = "Value cannot be null";
+
+  /**
+   * Same as the command GETDEL, which needs Redis 6.2 while DHIS2 also runs with older versions.
+   */
+  private static final RedisScript<Object> GET_AND_DELETE =
+      RedisScript.of(
+          """
+          local value = redis.call('GET', KEYS[1])
+          if value then redis.call('DEL', KEYS[1]) end
+          return value""",
+          Object.class);
 
   private final RedisTemplate<String, V> redisTemplate;
 
@@ -183,6 +195,13 @@ public class RedisCache<V> implements Cache<V> {
     } else {
       return ops.setIfAbsent(value) == Boolean.TRUE;
     }
+  }
+
+  @Override
+  @SuppressWarnings("unchecked")
+  public Optional<V> getAndInvalidate(String key) {
+    return Optional.ofNullable(
+        (V) redisTemplate.execute(GET_AND_DELETE, List.of(generateKey(key))));
   }
 
   @Override

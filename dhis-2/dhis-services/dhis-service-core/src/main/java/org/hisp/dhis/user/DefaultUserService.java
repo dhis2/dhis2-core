@@ -102,6 +102,8 @@ import org.hisp.dhis.period.Cal;
 import org.hisp.dhis.period.PeriodType;
 import org.hisp.dhis.security.PasswordManager;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.security.passkey.PasskeyRelyingPartyConfig;
+import org.hisp.dhis.security.passkey.WebAuthnCredentialStore;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.setting.UserSettings;
 import org.hisp.dhis.system.util.ValidationUtils;
@@ -140,6 +142,8 @@ public class DefaultUserService implements UserService {
   private final I18nManager i18nManager;
   private final ObjectMapper jsonMapper;
   private final AttributeService attributeService;
+  private final PasskeyRelyingPartyConfig passkeyRelyingParty;
+  private final WebAuthnCredentialStore passkeyStore;
 
   private final Cache<String> userDisplayNameCache;
   private final Cache<Integer> userFailedLoginAttemptCache;
@@ -161,7 +165,9 @@ public class DefaultUserService implements UserService {
       AclService aclService,
       OrganisationUnitService organisationUnitService,
       SessionRegistry sessionRegistry,
-      AttributeService attributeService) {
+      AttributeService attributeService,
+      PasskeyRelyingPartyConfig passkeyRelyingParty,
+      WebAuthnCredentialStore passkeyStore) {
     checkNotNull(userStore);
     checkNotNull(userGroupService);
     checkNotNull(userRoleStore);
@@ -177,6 +183,8 @@ public class DefaultUserService implements UserService {
     checkNotNull(i18nManager);
     checkNotNull(jsonMapper);
     checkNotNull(attributeService);
+    checkNotNull(passkeyRelyingParty);
+    checkNotNull(passkeyStore);
 
     this.userStore = userStore;
     this.userGroupService = userGroupService;
@@ -193,6 +201,8 @@ public class DefaultUserService implements UserService {
     this.i18nManager = i18nManager;
     this.jsonMapper = jsonMapper;
     this.attributeService = attributeService;
+    this.passkeyRelyingParty = passkeyRelyingParty;
+    this.passkeyStore = passkeyStore;
     this.userFailedLoginAttemptCache = cacheProvider.createUserFailedLoginAttemptCache(0);
     this.userAccountRecoverAttemptCache = cacheProvider.createUserAccountRecoverAttemptCache(0);
     this.twoFaDisableFailedAttemptCache = cacheProvider.createDisable2FAFailedAttemptCache(0);
@@ -1209,11 +1219,17 @@ public class DefaultUserService implements UserService {
         user,
         accountNonLocked,
         credentialsNonExpired,
+        hasPasskeys(user),
         new HashSet<>(organisationUnitsUidsByUser),
         new HashSet<>(searchOrganisationUnitsUidsByUser),
         new HashSet<>(dataViewOrganisationUnitsUidsByUser),
         true,
         managedGroupLongIds);
+  }
+
+  private boolean hasPasskeys(User user) {
+    return passkeyRelyingParty.isEnabled()
+        && passkeyStore.countByUser(user.getId(), passkeyRelyingParty.getRpId()) > 0;
   }
 
   @Override
