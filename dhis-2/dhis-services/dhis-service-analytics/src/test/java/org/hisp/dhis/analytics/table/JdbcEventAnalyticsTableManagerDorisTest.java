@@ -368,9 +368,10 @@ class JdbcEventAnalyticsTableManagerDorisTest {
         ev.occurreddate,ev.completeddate,ev.created,ev.createdatclient,ev.lastupdated,\
         ev.lastupdatedatclient,ev.status,ev.enrollmentid,ev.scheduleddate,\
         %s,%s,\
-        (select jsonb_object_agg(de.uid, jsonb_build_object('value', de.datavalue->'value')) \
+        (select '{' || string_agg(to_json(de.uid)::text || ':{\\"value\\":' \
+        || (de.datavalue->'value')::text || '}', ',') || '}' \
         from jsonb_each(ev.eventdatavalues) de(uid, datavalue) \
-        where de.datavalue->>'value' is not null)::text as eventdatavalues \
+        where de.datavalue->>'value' is not null) as eventdatavalues \
         from trackerevent ev \
         where ev.lastupdated < '2019-08-01T00:00:00' \
         and ev.programstageid in (12) \
@@ -579,7 +580,7 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     String sourceQuery = getSourceQuery(sql);
     String remainder = sql.replace(sourceQuery, "");
     List<String> columns =
-        Pattern.compile("(?:^select |,)ev\\.(\\w+)(?=,)|::text as (\\w+)")
+        Pattern.compile("(?:^select |,)ev\\.(\\w+)(?=,)|(?:::text|\\)) as (\\w+)")
             .matcher(sourceQuery)
             .results()
             .map(r -> r.group(1) != null ? r.group(1) : r.group(2))

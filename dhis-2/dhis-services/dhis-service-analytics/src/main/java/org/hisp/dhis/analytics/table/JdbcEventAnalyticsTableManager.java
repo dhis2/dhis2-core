@@ -138,13 +138,15 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
 
   /**
    * The data values of an event with only the {@code value} property of each. Data values without a
-   * value are left out.
+   * value are left out. The JSON is written as text, because PostgreSQL needs more time to build it
+   * with {@code jsonb_object_agg}, and Doris reads the events on one connection.
    */
   private static final String REDUCED_EVENT_DATA_VALUES =
       """
-      (select jsonb_object_agg(de.uid, jsonb_build_object('value', de.datavalue->'value')) \
+      (select '{' || string_agg(to_json(de.uid)::text || ':{"value":' \
+      || (de.datavalue->'value')::text || '}', ',') || '}' \
       from jsonb_each(ev.eventdatavalues) de(uid, datavalue) \
-      where de.datavalue->>'value' is not null)::text as eventdatavalues""";
+      where de.datavalue->>'value' is not null) as eventdatavalues""";
 
   /** Lowest range first, with the UID as tie-breaker so that the order is always the same. */
   private static final Comparator<Legend> LEGEND_RANGE_ORDER =
