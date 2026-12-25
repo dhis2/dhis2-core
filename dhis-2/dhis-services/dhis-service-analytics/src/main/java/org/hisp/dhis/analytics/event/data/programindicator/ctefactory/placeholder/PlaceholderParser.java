@@ -123,6 +123,22 @@ public class PlaceholderParser {
     return ProgramStageDataElementPlaceholderParser.parse(placeholder);
   }
 
+  /**
+   * Makes every PS/DE placeholder in the given SQL keep a missing value as null instead of
+   * replacing it with the value type default.
+   *
+   * @param sql the SQL that can contain PS/DE placeholders
+   * @return the SQL with null-preserving PS/DE placeholders
+   */
+  public static String preserveNulls(String sql) {
+    return psDePattern()
+        .matcher(sql)
+        .replaceAll(
+            m ->
+                Matcher.quoteReplacement(
+                    m.group().replace("replaceNulls='true'", "replaceNulls='false'")));
+  }
+
   public static Optional<FilterFields> parseFilter(String expr) {
     return FilterPlaceholderParser.parse(expr);
   }

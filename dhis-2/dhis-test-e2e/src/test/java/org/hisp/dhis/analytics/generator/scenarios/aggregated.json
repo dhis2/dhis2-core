@@ -262,6 +262,34 @@
       }
     },
     {
+      "name": "enrollmentIndicatorLessThanFilterExcludesMissingStageValue",
+      "query": "/api/analytics.json?dimension=dx:Oy1a11KynDC&dimension=pe:2022;2023&filter=ou:ImspTQPwCqd&skipMeta=true",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "enrollmentIndicatorNotEqualFilterExcludesMissingStageValue",
+      "query": "/api/analytics.json?dimension=dx:pi22724Ne01&dimension=pe:2022;2023&filter=ou:ImspTQPwCqd&skipMeta=true",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "enrollmentIndicatorEqualsZeroFilterExcludesMissingStageValue",
+      "query": "/api/analytics.json?dimension=dx:pi22724Eq01&dimension=pe:2022;2023&filter=ou:ImspTQPwCqd&skipMeta=true",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "enrollmentIndicatorHasValueFilterMatchesPlainComparison",
+      "query": "/api/analytics.json?dimension=dx:pi22724Hv01&dimension=pe:2022;2023&filter=ou:ImspTQPwCqd&skipMeta=true",
+      "version": {
+        "min": 44
+      }
+    },
+    {
       "name": "programIndicatorProgramWithCategory",
       "query": "/api/analytics.json?dimension=dx:JUDwywDtmEM&dimension=pe:2022&dimension=ou:ImspTQPwCqd&dimension=LFsZ8v5v7rq:RkbOhHwiOgW&skipMeta=true",
       "version": {
