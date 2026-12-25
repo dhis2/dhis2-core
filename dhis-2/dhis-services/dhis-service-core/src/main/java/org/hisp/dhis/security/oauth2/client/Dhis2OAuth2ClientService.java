@@ -48,7 +48,7 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
  *
  * <ul>
  *   <li>CRUD + lookup used by the metadata import path and the REST controller (see {@code save},
- *       {@code findByUID}, {@code findByClientId}, {@code getAll}).
+ *       {@code findById}, {@code findByClientId}, {@code getAll}).
  *   <li>Validation and defaulting hooks ({@link #validateCreate}, {@link #validateUpdate}, {@link
  *       #applyCreateDefaults}, {@link #applyUpdateDefaults}) invoked by both the CRUD controller
  *       and the metadata-bundle import so admin input is checked the same way on every entry point.
@@ -74,10 +74,14 @@ public interface Dhis2OAuth2ClientService {
   /** Persist a {@link RegisteredClient} recording the given user as {@code createdBy}. */
   void save(RegisteredClient registeredClient, UserDetails userDetails);
 
-  /** Look up a client by its DHIS2 UID. Returns {@code null} if no match. */
-  RegisteredClient findByUID(String uid);
-
-  /** Look up a client by its internal id. Returns {@code null} if no match. */
+  /**
+   * Look up a client by its {@link RegisteredClient#getId() id}, which is the DHIS2 UID of the
+   * client. Spring Authorization Server calls this with the registered client id stored on an
+   * authorization or consent.
+   *
+   * @return the matching {@link RegisteredClient}, or {@code null} if none.
+   */
+  @CheckForNull
   RegisteredClient findById(String id);
 
   /**

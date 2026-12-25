@@ -123,7 +123,10 @@ public class SessionStatisticsProvider {
     return new SessionGauges(active, users);
   }
 
-  /** The registry holds UserDetails principals in-memory but plain usernames under Redis. */
+  /**
+   * Both registries resolve principals to plain usernames; a registry that holds {@link
+   * UserDetails} principals (such as a plain {@code SessionRegistryImpl}) is handled too.
+   */
   private static String sessionUsername(SessionInformation session) {
     Object principal = session.getPrincipal();
     return principal instanceof UserDetails userDetails
