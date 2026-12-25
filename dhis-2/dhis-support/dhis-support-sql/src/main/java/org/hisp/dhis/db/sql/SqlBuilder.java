@@ -227,6 +227,12 @@ public interface SqlBuilder {
   boolean requiresUniqueKeyAnalyticsTables();
 
   /**
+   * @return true if the DBMS can run a query in the source database and use the result as a table,
+   *     see {@link #sourceDatabaseQuery(String)}.
+   */
+  boolean supportsSourceDatabaseQuery();
+
+  /**
    * The percentile_cont function is a statistical function that calculates the continuous
    * percentile value for a given set of data.
    *
@@ -277,6 +283,16 @@ public interface SqlBuilder {
    * @return a fully qualified, quoted table reference specifying the catalog, database and table.
    */
   String qualifyTable(String name);
+
+  /**
+   * Returns a table expression with the result of a query which runs in the source database. The
+   * query must select only columns which the enclosing statement uses, since the DBMS may reject a
+   * query with unused columns. Filters outside the query are not applied in the source database.
+   *
+   * @param sql the query, in the SQL dialect of the source database, which is PostgreSQL.
+   * @return a table expression, without alias.
+   */
+  String sourceDatabaseQuery(String sql);
 
   /**
    * @return The name of the database extracted from the connection URL.

@@ -102,6 +102,11 @@ public abstract class AbstractSqlBuilder implements SqlBuilder {
     return "trim(" + expression + ")";
   }
 
+  @Override
+  public String sourceDatabaseQuery(String sql) {
+    return notSupported();
+  }
+
   // Index types
 
   @Override

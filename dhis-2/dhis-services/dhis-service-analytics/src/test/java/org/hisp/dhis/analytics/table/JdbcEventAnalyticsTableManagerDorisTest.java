@@ -51,6 +51,7 @@ import static org.hisp.dhis.test.TestBase.createProgramTrackedEntityAttribute;
 import static org.hisp.dhis.test.TestBase.createTrackedEntityAttribute;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -59,9 +60,12 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.AnalyticsTableType;
 import org.hisp.dhis.analytics.AnalyticsTableUpdateParams;
@@ -100,6 +104,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -345,6 +351,253 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     verify(jdbcTemplate).execute(populateSql.capture());
     assertTrue(
         populateSql.getValue().contains("and ev.programstageid in (9,12)"), populateSql.getValue());
+  }
+
+  @Test
+  @DisplayName(
+      "Tracker events are read with a query in the source database, which filters them and removes"
+          + " the parts of the JSON which analytics does not use")
+  void testTrackerEventsAreReadWithReducedJson() {
+    DataElement deA = createDataElement('A', ValueType.NUMBER, AggregationType.SUM);
+
+    String sql = getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA));
+
+    String expected =
+        """
+        select ev.uid,ev.programstageid,ev.organisationunitid,ev.attributeoptioncomboid,\
+        ev.occurreddate,ev.completeddate,ev.created,ev.createdatclient,ev.lastupdated,\
+        ev.lastupdatedatclient,ev.status,ev.enrollmentid,ev.scheduleddate,\
+        %s,%s,\
+        (select jsonb_object_agg(de.uid, jsonb_build_object('value', de.datavalue->'value')) \
+        from jsonb_each(ev.eventdatavalues) de(uid, datavalue) \
+        where de.datavalue->>'value' is not null)::text as eventdatavalues \
+        from trackerevent ev \
+        where ev.lastupdated < '2019-08-01T00:00:00' \
+        and ev.programstageid in (12) \
+        and (CASE WHEN 'SCHEDULE' = ev.status THEN ev.scheduleddate ELSE ev.occurreddate END) is not null \
+        and ev.status in ('COMPLETED','ACTIVE','SCHEDULE') \
+        and ev.deleted = false"""
+            .formatted(
+                reducedUserInfo("createdbyuserinfo"), reducedUserInfo("lastupdatedbyuserinfo"));
+    assertEquals(expected, getSourceQuery(sql));
+
+    String value = "json_extract_string(eventdatavalues, '$.%s.value')".formatted(deA.getUid());
+    assertTrue(
+        sql.contains(
+            "case when %s regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(%s as double) end as `%s`"
+                .formatted(value, value, deA.getUid())),
+        sql);
+    assertAllSourceColumnsAreUsed(sql);
+    assertEventsAreOnlyFilteredInSourceQuery(sql);
+  }
+
+  @Test
+  @DisplayName("Single events are read without the columns which only tracker events have")
+  void testSingleEventsAreReadWithReducedJson() {
+    DataElement deA = createDataElement('A', ValueType.TEXT, AggregationType.NONE);
+
+    String sql = getPopulateSql(ProgramType.WITHOUT_REGISTRATION, Set.of(deA));
+
+    String sourceQuery = getSourceQuery(sql);
+    assertTrue(
+        sourceQuery.endsWith(
+            """
+            \sfrom singleevent ev \
+            where ev.lastupdated < '2019-08-01T00:00:00' \
+            and ev.programstageid = 12 \
+            and (ev.occurreddate) is not null \
+            and ev.status in ('COMPLETED','ACTIVE','SCHEDULE') \
+            and ev.deleted = false"""),
+        sourceQuery);
+    assertTrue(sourceQuery.contains(" as eventdatavalues "), sourceQuery);
+    assertFalse(sourceQuery.contains("enrollmentid"), sourceQuery);
+    assertFalse(sourceQuery.contains("scheduleddate"), sourceQuery);
+    assertAllSourceColumnsAreUsed(sql);
+    assertEventsAreOnlyFilteredInSourceQuery(sql);
+  }
+
+  @ParameterizedTest
+  @EnumSource(ProgramType.class)
+  @DisplayName(
+      "Data values are not read for a program without data elements, since Doris rejects a source"
+          + " query with an unused column")
+  void testDataValuesAreNotReadWithoutDataElements(ProgramType programType) {
+    String sql = getPopulateSql(programType, Set.of());
+
+    assertFalse(sql.contains("eventdatavalues"), sql);
+    assertAllSourceColumnsAreUsed(sql);
+  }
+
+  @Test
+  @DisplayName("A continuous update filters the events by last updated date in the source query")
+  void testLatestPartitionFiltersEventsInSourceQuery() {
+    Program program = createProgram('A');
+    program.setProgramType(ProgramType.WITH_REGISTRATION);
+    Date lastUpdate = new DateTime(2019, 3, 1, 9, 0).toDate();
+    Date startTime = new DateTime(2019, 3, 1, 10, 0).toDate();
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder().startTime(startTime).build().withLatestPartition();
+
+    when(settings.getLastSuccessfulAnalyticsTablesUpdate()).thenReturn(lastUpdate);
+    when(settings.getLastSuccessfulAnalyticsTablesUpdate(AnalyticsTableType.EVENT))
+        .thenReturn(lastUpdate);
+    when(settings.getLastSuccessfulLatestAnalyticsPartitionUpdate(AnalyticsTableType.EVENT))
+        .thenReturn(lastUpdate);
+    when(jdbcTemplate.queryForList(Mockito.anyString())).thenReturn(List.of(Map.of("eventid", 1)));
+    when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
+    when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, 2019));
+    when(configurationService.getConfiguration()).thenReturn(configuration);
+    when(configuration.getDataOutputPeriodTypes())
+        .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
+
+    List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
+    assertThat(tables, hasSize(1));
+
+    subject.populateTable(params, tables.get(0).getLatestTablePartition());
+
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate).execute(sql.capture());
+    assertTrue(
+        getSourceQuery(sql.getValue())
+            .contains(
+                "where ev.lastupdated < '2019-03-01T10:00:00' and ev.lastupdated >= '2019-03-01T09:00:00' and "),
+        sql.getValue());
+    assertEventsAreOnlyFilteredInSourceQuery(sql.getValue());
+  }
+
+  @Test
+  @DisplayName("Legends of data elements are resolved without reading the event table again")
+  void testDataElementLegendIsResolvedFromEventValue() {
+    LegendSet legendSet = createLegendSet('A');
+    Legend legend = createLegend('A', 0d, 10d);
+    legendSet.setLegends(Set.of(legend));
+    DataElement deA = createDataElement('A', ValueType.NUMBER, AggregationType.SUM);
+    deA.setLegendSets(List.of(legendSet));
+
+    String sql = getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA));
+
+    String json = "json_extract_string(eventdatavalues, '$.%s.value')".formatted(deA.getUid());
+    String value =
+        "case when %s regexp '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(%s as double) end"
+            .formatted(json, json);
+    String expected =
+        "(case when %s >= 0.0 and %s < 10.0 then '%s' else null end) as %s_%s"
+            .formatted(value, value, legend.getUid(), deA.getUid(), legendSet.getUid());
+    assertTrue(sql.contains(expected), sql);
+    assertFalse(sql.contains("maplegend"), sql);
+    assertEquals(1, StringUtils.countMatches(sql, "trackerevent"), sql);
+  }
+
+  @Test
+  @DisplayName("A legend set without legends gives a null column, since a case needs a condition")
+  void testDataElementLegendSetWithoutLegendsGivesNull() {
+    LegendSet legendSet = createLegendSet('A');
+    legendSet.setLegends(Set.of());
+    DataElement deA = createDataElement('A', ValueType.NUMBER, AggregationType.SUM);
+    deA.setLegendSets(List.of(legendSet));
+
+    String sql = getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA));
+
+    assertTrue(sql.contains(",null as %s_%s".formatted(deA.getUid(), legendSet.getUid())), sql);
+    assertFalse(sql.contains("case else"), sql);
+  }
+
+  @Test
+  @DisplayName(
+      "Legends are tested by start value, end value and UID, so that the lowest range wins when"
+          + " ranges overlap")
+  void testDataElementLegendsAreTestedInRangeOrder() {
+    Legend highest = createLegend('B', 5d, 15d);
+    Legend wide = createLegend('C', 0d, 20d);
+    Legend sameRangeLastUid = createLegend('D', 0d, 10d);
+    sameRangeLastUid.setUid("legendUid0B");
+    Legend sameRangeFirstUid = createLegend('E', 0d, 10d);
+    sameRangeFirstUid.setUid("legendUid0A");
+    LegendSet legendSet = createLegendSet('A');
+    legendSet.setLegends(
+        new LinkedHashSet<>(List.of(highest, wide, sameRangeLastUid, sameRangeFirstUid)));
+    DataElement deA = createDataElement('A', ValueType.NUMBER, AggregationType.SUM);
+    deA.setLegendSets(List.of(legendSet));
+
+    String sql = getPopulateSql(ProgramType.WITH_REGISTRATION, Set.of(deA));
+
+    List<String> legendUids =
+        Pattern.compile("then '(\\w{11})'").matcher(sql).results().map(r -> r.group(1)).toList();
+    assertEquals(
+        List.of(
+            sameRangeFirstUid.getUid(), sameRangeLastUid.getUid(), wide.getUid(), highest.getUid()),
+        legendUids);
+  }
+
+  /** Returns the SQL which populates the event table of a program with the given data elements. */
+  private String getPopulateSql(ProgramType programType, Set<DataElement> dataElements) {
+    Program program = createProgram('A');
+    program.setProgramType(programType);
+    ProgramStage stage = createProgramStage('A', dataElements);
+    stage.setId(12);
+    program.setProgramStages(Set.of(stage));
+
+    when(configurationService.getConfiguration()).thenReturn(configuration);
+    when(configuration.getDataOutputPeriodTypes())
+        .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
+    when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
+    when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, 2019));
+    when(jdbcTemplate.queryForList(Mockito.anyString(), Mockito.eq(Integer.class)))
+        .thenReturn(List.of(2018, 2019));
+
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder().startTime(START_TIME).today(today).build();
+    List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
+    assertThat(tables, hasSize(1));
+
+    subject.populateTable(params, new AnalyticsTablePartition(tables.get(0)));
+
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate).execute(sql.capture());
+    return sql.getValue();
+  }
+
+  private String reducedUserInfo(String column) {
+    return """
+        jsonb_strip_nulls(jsonb_build_object(\
+        'username', ev.%1$s->'username',\
+        'firstName', ev.%1$s->'firstName',\
+        'surname', ev.%1$s->'surname'))::text as %1$s"""
+        .formatted(column);
+  }
+
+  /** Returns the query which reads the events in the source database. */
+  private String getSourceQuery(String sql) {
+    String query =
+        StringUtils.substringBetween(
+            sql, " from query(\"catalog\" = \"dhis2\", \"query\" = \"", "\") ev inner join ");
+    assertNotNull(query, sql);
+    return query;
+  }
+
+  private void assertAllSourceColumnsAreUsed(String sql) {
+    String sourceQuery = getSourceQuery(sql);
+    String remainder = sql.replace(sourceQuery, "");
+    List<String> columns =
+        Pattern.compile("(?:^select |,)ev\\.(\\w+)(?=,)|::text as (\\w+)")
+            .matcher(sourceQuery)
+            .results()
+            .map(r -> r.group(1) != null ? r.group(1) : r.group(2))
+            .toList();
+    assertTrue(columns.contains("uid") && columns.contains("createdbyuserinfo"), sourceQuery);
+    columns.forEach(
+        column ->
+            assertTrue(
+                Pattern.compile("\\bev\\." + column + "\\b|\\(" + column + ",")
+                    .matcher(remainder)
+                    .find(),
+                () -> column + " is not used in: " + remainder));
+  }
+
+  private void assertEventsAreOnlyFilteredInSourceQuery(String sql) {
+    String filter = StringUtils.substringAfterLast(sql.replace(getSourceQuery(sql), ""), " where ");
+    assertFalse(filter.isBlank(), sql);
+    assertFalse(filter.contains("ev."), filter);
   }
 
   @Test
