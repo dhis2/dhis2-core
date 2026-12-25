@@ -56,6 +56,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +74,9 @@ import org.hisp.dhis.dataentryform.DataEntryFormService;
 import org.hisp.dhis.dataintegrity.DataIntegrityDetails.DataIntegrityIssue;
 import org.hisp.dhis.dataset.DataSet;
 import org.hisp.dhis.dataset.DataSetService;
+import org.hisp.dhis.eventchart.EventChart;
+import org.hisp.dhis.eventreport.EventReport;
+import org.hisp.dhis.eventvisualization.EventVisualization;
 import org.hisp.dhis.expression.ExpressionService;
 import org.hisp.dhis.external.location.DefaultLocationManager;
 import org.hisp.dhis.i18n.I18n;
@@ -97,12 +101,15 @@ import org.hisp.dhis.programrule.ProgramRuleActionService;
 import org.hisp.dhis.programrule.ProgramRuleService;
 import org.hisp.dhis.programrule.ProgramRuleVariable;
 import org.hisp.dhis.programrule.ProgramRuleVariableService;
+import org.hisp.dhis.schema.Schema;
 import org.hisp.dhis.schema.SchemaService;
 import org.hisp.dhis.test.random.BeanRandomizer;
 import org.hisp.dhis.validation.ValidationRuleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -510,6 +517,35 @@ class DataIntegrityServiceTest {
     when(i18n.getString(contains("severity"), eq("WARNING"))).thenReturn("WARNING");
     Collection<DataIntegrityCheck> dataIntegrityChecks = subject.getDataIntegrityChecks();
     assertFalse(dataIntegrityChecks.isEmpty());
+  }
+
+  /** EventChart, EventReport and EventVisualization are all mapped to the same table. */
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1, 2})
+  void testGetSharingWithDeletedUsersOrGroups_EventVisualizationTable(int position) {
+    List<Schema> schemas =
+        new ArrayList<>(
+            List.of(
+                createEventVisualizationTableSchema(EventChart.class, "eventChart"),
+                createEventVisualizationTableSchema(EventReport.class, "eventReport")));
+    schemas.add(
+        position,
+        createEventVisualizationTableSchema(EventVisualization.class, "eventVisualization"));
+    when(schemaService.getSchemas()).thenReturn(schemas);
+
+    subject.getSharingWithDeletedUsersOrGroups();
+
+    verify(dataIntegrityStore)
+        .getSharingWithDeletedUsersOrGroups("eventVisualization", "eventvisualization", "uid");
+    verifyNoMoreInteractions(dataIntegrityStore);
+  }
+
+  private static Schema createEventVisualizationTableSchema(Class<?> type, String singular) {
+    Schema schema = new Schema(type, singular, singular + "s");
+    schema.setTableName("eventvisualization");
+    schema.setPersisted(true);
+    schema.setShareable(true);
+    return schema;
   }
 
   private Map<String, DataElement> createRandomDataElements(int quantity, String uidSeed) {
