@@ -58,19 +58,37 @@ public class UserActions extends RestApiActions {
       final String username,
       final String password,
       String... auth) {
+    return addUserFullWithCaptureOrgUnit(null, firstName, surname, username, password, auth);
+  }
+
+  /**
+   * Like {@link #addUserFull}, but the user gets the given data capture org unit on create. A user
+   * manager without ALL must give every user at least one data capture org unit.
+   */
+  public String addUserFullWithCaptureOrgUnit(
+      final String captureOrgUnitId,
+      final String firstName,
+      final String surname,
+      final String username,
+      final String password,
+      String... auth) {
     String roleUid = new UserRoleActions().createWithAuthorities(auth);
 
     String id = idGenerator.generateUniqueId();
 
-    JsonObject user =
+    JsonObjectBuilder builder =
         new JsonObjectBuilder()
             .addProperty("id", id)
             .addProperty("firstName", firstName)
             .addProperty("surname", surname)
             .addProperty("username", username)
             .addProperty("password", password)
-            .addArray("userRoles", new JsonObjectBuilder().addProperty("id", roleUid).build())
-            .build();
+            .addArray("userRoles", new JsonObjectBuilder().addProperty("id", roleUid).build());
+    if (captureOrgUnitId != null) {
+      builder.addArray(
+          "organisationUnits", new JsonObjectBuilder().addProperty("id", captureOrgUnitId).build());
+    }
+    JsonObject user = builder.build();
 
     ApiResponse response = this.post(user);
 
