@@ -29,11 +29,27 @@
  */
 package org.hisp.dhis.validation;
 
+import static org.hisp.dhis.hibernate.HibernateProxyUtils.getRealClass;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.SequenceGenerator;
+import jakarta.persistence.Table;
+import jakarta.persistence.Temporal;
+import jakarta.persistence.TemporalType;
+import jakarta.persistence.UniqueConstraint;
 import java.io.Serializable;
 import java.util.Date;
 import org.apache.commons.lang3.builder.CompareToBuilder;
@@ -52,24 +68,62 @@ import org.hisp.dhis.period.Period;
  *
  * @author Margrethe Store
  */
+@Entity
+@Table(
+    name = "validationresult",
+    uniqueConstraints =
+        @UniqueConstraint(
+            name = "uk_r6ebedjcac8c49c53aa1mpa8e",
+            columnNames = {
+              "validationruleid",
+              "periodid",
+              "organisationunitid",
+              "attributeoptioncomboid",
+              "dayinperiod"
+            }))
 @JacksonXmlRootElement(localName = "validationResult", namespace = DxfNamespaces.DXF_2_0)
 public class ValidationResult implements Comparable<ValidationResult>, Serializable {
+  @Id
+  @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "validationresult_sequence")
+  @SequenceGenerator(
+      name = "validationresult_sequence",
+      sequenceName = "validationresult_sequence",
+      allocationSize = 1)
+  @Column(name = "validationresultid")
   private long id;
 
+  @Temporal(TemporalType.TIMESTAMP)
+  @Column(name = "created", nullable = false)
   private Date created;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "validationruleid",
+      foreignKey = @ForeignKey(name = "fk_validationresult_validationruleid"))
   private ValidationRule validationRule;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "periodid", foreignKey = @ForeignKey(name = "fk_validationresult_period"))
   private Period period;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "organisationunitid",
+      foreignKey = @ForeignKey(name = "fk_validationresult_organisationunitid"))
   private OrganisationUnit organisationUnit;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "attributeoptioncomboid",
+      foreignKey = @ForeignKey(name = "fk_validationresult_attributeoptioncomboid"))
   private CategoryOptionCombo attributeOptionCombo;
 
   /** The leftsideValue at the time of the violation */
+  @Column(name = "leftsidevalue")
   private Double leftsideValue;
 
   /** The rightsideValue at the time of the violation */
+  @Column(name = "rightsidevalue")
   private Double rightsideValue;
 
   /**
@@ -79,9 +133,11 @@ public class ValidationResult implements Comparable<ValidationResult>, Serializa
    * window was during the validation (IE: the window will span over the days: (period.startDate +
    * dayInPeriod - period.daysInPeriod) to (period.startDate + dayInPeriod)
    */
+  @Column(name = "dayinperiod")
   private int dayInPeriod;
 
   /** Indicated whether this ValidationResult has generated a notification for users or not. */
+  @Column(name = "notificationsent")
   private Boolean notificationSent = false;
 
   // -------------------------------------------------------------------------
@@ -119,9 +175,10 @@ public class ValidationResult implements Comparable<ValidationResult>, Serializa
   public int hashCode() {
     final int prime = 31;
     int result = 1;
-    result = prime * result + ((validationRule == null) ? 0 : validationRule.hashCode());
-    result = prime * result + ((period == null) ? 0 : period.hashCode());
-    result = prime * result + ((organisationUnit == null) ? 0 : organisationUnit.hashCode());
+    result = prime * result + ((getValidationRule() == null) ? 0 : getValidationRule().hashCode());
+    result = prime * result + ((getPeriod() == null) ? 0 : getPeriod().hashCode());
+    result =
+        prime * result + ((getOrganisationUnit() == null) ? 0 : getOrganisationUnit().hashCode());
 
     return result;
   }
@@ -140,61 +197,63 @@ public class ValidationResult implements Comparable<ValidationResult>, Serializa
       return false;
     }
 
-    if (getClass() != object.getClass()) {
+    if (getRealClass(this) != getRealClass(object)) {
       return false;
     }
 
     final ValidationResult other = (ValidationResult) object;
 
-    if (period == null) {
-      if (other.period != null) {
+    if (getPeriod() == null) {
+      if (other.getPeriod() != null) {
         return false;
       }
-    } else if (!period.equals(other.period)) {
+    } else if (!getPeriod().equals(other.getPeriod())) {
       return false;
     }
 
-    if (attributeOptionCombo == null) {
-      if (other.attributeOptionCombo != null) {
+    if (getAttributeOptionCombo() == null) {
+      if (other.getAttributeOptionCombo() != null) {
         return false;
       }
-    } else if (attributeOptionCombo.getId() != other.attributeOptionCombo.getId()) {
+    } else if (getAttributeOptionCombo().getId() != other.getAttributeOptionCombo().getId()) {
       return false;
     }
 
-    if (organisationUnit == null) {
-      if (other.organisationUnit != null) {
+    if (getOrganisationUnit() == null) {
+      if (other.getOrganisationUnit() != null) {
         return false;
       }
-    } else if (!organisationUnit.equals(other.organisationUnit)) {
+    } else if (!getOrganisationUnit().equals(other.getOrganisationUnit())) {
       return false;
     }
 
-    if (validationRule == null) {
-      if (other.validationRule != null) {
+    if (getValidationRule() == null) {
+      if (other.getValidationRule() != null) {
         return false;
       }
-    } else if (!validationRule.equals(other.validationRule)) {
+    } else if (!getValidationRule().equals(other.getValidationRule())) {
       return false;
     }
 
-    if (leftsideValue == null) {
-      if (other.leftsideValue != null) {
+    if (getLeftsideValue() == null) {
+      if (other.getLeftsideValue() != null) {
         return false;
       }
-    } else if (other.leftsideValue == null) {
+    } else if (other.getLeftsideValue() == null) {
       return false;
-    } else if (Math.round(100.0 * leftsideValue) != Math.round(100.0 * other.leftsideValue)) {
+    } else if (Math.round(100.0 * getLeftsideValue())
+        != Math.round(100.0 * other.getLeftsideValue())) {
       return false;
     }
 
-    if (rightsideValue == null) {
-      if (other.rightsideValue != null) {
+    if (getRightsideValue() == null) {
+      if (other.getRightsideValue() != null) {
         return false;
       }
-    } else if (other.rightsideValue == null) {
+    } else if (other.getRightsideValue() == null) {
       return false;
-    } else if (Math.round(100.0 * rightsideValue) != Math.round(100.0 * other.rightsideValue)) {
+    } else if (Math.round(100.0 * getRightsideValue())
+        != Math.round(100.0 * other.getRightsideValue())) {
       return false;
     }
 
