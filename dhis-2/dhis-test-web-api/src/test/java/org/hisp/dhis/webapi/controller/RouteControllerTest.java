@@ -844,6 +844,58 @@ class RouteControllerTest extends PostgresControllerIntegrationTestBase {
   }
 
   @Test
+  void testRunRouteGivenPlaceholderDotValue()
+      throws JsonProcessingException, UnsupportedEncodingException {
+    Map<String, Object> route = new HashMap<>();
+    route.put("name", "route-under-test");
+    route.put("url", "https://stub/api/{resource}");
+
+    HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
+    MvcResult mvcResult =
+        webRequestWithMvcResult(
+            buildMockRequest(
+                HttpMethod.GET,
+                "/routes/"
+                    + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
+                    + "/run?_resource=.",
+                new ArrayList<>(),
+                "application/json",
+                null));
+
+    assertEquals(502, mvcResult.getResponse().getStatus());
+    JsonObject responseBody = JsonValue.of(mvcResult.getResponse().getContentAsString()).asObject();
+    assertEquals(
+        "Invalid value for placeholder: .",
+        responseBody.get("message").as(JsonString.class).string());
+  }
+
+  @Test
+  void testRunRouteGivenPlaceholderDoubleDotValue()
+      throws JsonProcessingException, UnsupportedEncodingException {
+    Map<String, Object> route = new HashMap<>();
+    route.put("name", "route-under-test");
+    route.put("url", "https://stub/api/{resource}");
+
+    HttpResponse postHttpResponse = POST("/routes", jsonMapper.writeValueAsString(route));
+    MvcResult mvcResult =
+        webRequestWithMvcResult(
+            buildMockRequest(
+                HttpMethod.GET,
+                "/routes/"
+                    + postHttpResponse.content().get("response.uid").as(JsonString.class).string()
+                    + "/run?_resource=..",
+                new ArrayList<>(),
+                "application/json",
+                null));
+
+    assertEquals(502, mvcResult.getResponse().getStatus());
+    JsonObject responseBody = JsonValue.of(mvcResult.getResponse().getContentAsString()).asObject();
+    assertEquals(
+        "Invalid value for placeholder: ..",
+        responseBody.get("message").as(JsonString.class).string());
+  }
+
+  @Test
   void testRunRouteGivenEncodedAndUnencodedCharactersUrl()
       throws JsonProcessingException, UnsupportedEncodingException {
     Map<String, Object> route = new HashMap<>();

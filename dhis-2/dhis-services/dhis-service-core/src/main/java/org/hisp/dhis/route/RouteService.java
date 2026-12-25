@@ -369,6 +369,16 @@ public class RouteService {
       }
     }
 
+    List<String> pathVariableNames =
+        new UriTemplate(UriComponentsBuilder.fromUriString(route.getBaseUrl()).build().getPath())
+            .getVariableNames();
+    for (String pathVariableName : pathVariableNames) {
+      String variableValue = placeholderQueryParams.get(pathVariableName);
+      if (variableValue.equals("..") || variableValue.equals(".")) {
+        throw new BadGatewayException("Invalid value for placeholder: " + variableValue);
+      }
+    }
+
     return UriUtils.encodeUriVariables(placeholderQueryParams);
   }
 
