@@ -234,6 +234,66 @@ class RuleEngineMapperTest extends TrackerTestBase {
   }
 
   @Test
+  void shouldMapPayloadCreatedAtClientWhenTrackerEventDoesNotExistYet() {
+    org.hisp.dhis.tracker.imports.domain.TrackerEvent payload = payloadEvent();
+    payload.setCreatedAtClient(YESTERDAY.toInstant());
+
+    List<RuleEvent> ruleEvents =
+        RuleEngineMapper.mapPayloadTrackerEvents(preheat(), List.of(payload));
+
+    assertDates(YESTERDAY, ruleEvents.get(0).getCreatedAtClientDate());
+  }
+
+  @Test
+  void shouldMapSavedCreatedAtClientWhenUpdatingTrackerEventWithoutIt() {
+    org.hisp.dhis.tracker.imports.domain.TrackerEvent payload = payloadEvent();
+    TrackerEvent savedEvent = dbEvent();
+    savedEvent.setUid(payload.getUID().getValue());
+    savedEvent.setCreatedAtClient(YESTERDAY);
+    TrackerPreheat preheat = preheat();
+    preheat.putTrackerEvent(savedEvent);
+
+    List<RuleEvent> ruleEvents =
+        RuleEngineMapper.mapPayloadTrackerEvents(preheat, List.of(payload));
+
+    assertDates(YESTERDAY, ruleEvents.get(0).getCreatedAtClientDate());
+  }
+
+  @Test
+  void shouldMapSavedCreatedAtClientWhenUpdatingTrackerEventWithADifferentOne() {
+    org.hisp.dhis.tracker.imports.domain.TrackerEvent payload = payloadEvent();
+    payload.setCreatedAtClient(TOMORROW.toInstant());
+    TrackerEvent savedEvent = dbEvent();
+    savedEvent.setUid(payload.getUID().getValue());
+    savedEvent.setCreatedAtClient(YESTERDAY);
+    TrackerPreheat preheat = preheat();
+    preheat.putTrackerEvent(savedEvent);
+
+    List<RuleEvent> ruleEvents =
+        RuleEngineMapper.mapPayloadTrackerEvents(preheat, List.of(payload));
+
+    assertDates(YESTERDAY, ruleEvents.get(0).getCreatedAtClientDate());
+  }
+
+  @Test
+  void shouldMapSavedCreatedAtClientWhenMappingDBEvents() {
+    TrackerEvent savedEvent = dbEvent();
+    savedEvent.setCreatedAtClient(YESTERDAY);
+
+    List<RuleEvent> ruleEvents = RuleEngineMapper.mapSavedEvents(List.of(savedEvent));
+
+    assertDates(YESTERDAY, ruleEvents.get(0).getCreatedAtClientDate());
+  }
+
+  private TrackerPreheat preheat() {
+    TrackerPreheat preheat = new TrackerPreheat();
+    preheat.put(programStage);
+    preheat.put(TrackerIdSchemeParam.UID, organisationUnit);
+    preheat.put(TrackerIdSchemeParam.UID, dataElement);
+    return preheat;
+  }
+
+  @Test
   void shouldMapDBEventsToRuleEvents() {
     TrackerEvent eventA = dbEvent();
     TrackerEvent eventB = dbEvent();
