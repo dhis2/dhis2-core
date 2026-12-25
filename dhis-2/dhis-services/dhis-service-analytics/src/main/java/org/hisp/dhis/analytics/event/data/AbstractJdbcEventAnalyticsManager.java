@@ -3103,7 +3103,8 @@ public abstract class AbstractJdbcEventAnalyticsManager {
         shouldCoalesceProgramIndicatorFilter(cteDef)
             ? "coalesce(" + cteDef.getAlias() + ".value, 0)"
             : cteDef.getAlias() + ".value";
-    return Condition.raw(String.format("%s %s %s", lhs, operator, value));
+    String column = filter.getSqlFilterColumn(lhs, item.getValueType());
+    return Condition.raw(String.format("%s %s %s", column, operator, value));
   }
 
   private boolean shouldCoalesceProgramIndicatorFilter(CteDefinition cteDef) {
@@ -3151,7 +3152,9 @@ public abstract class AbstractJdbcEventAnalyticsManager {
     }
 
     // Handle text and numeric values
-    return item.isNumeric() ? filterValue : sqlBuilder.singleQuote(filterValue);
+    return item.isNumeric()
+        ? filterValue
+        : item.getSqlFilter(filter, sqlBuilder.escape(filterValue), false);
   }
 
   /**

@@ -44,11 +44,15 @@ import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
+import org.hisp.dhis.db.sql.ClickHouseAnalyticsSqlBuilder;
 import org.hisp.dhis.db.sql.PostgreSqlAnalyticsSqlBuilder;
+import org.hisp.dhis.option.OptionSet;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -95,5 +99,142 @@ class QueryItemFilterBuilderTest {
     // Then
     assertEquals("event_ou in ('ImspTQPwCqd','O6uvpzGd5pu','fdc6uOvgoji')", sql);
     verify(organisationUnitResolver).resolveOrgUnits(filter, List.of(userOrgUnit), item);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "EQ     | At Risk | col = 'At Risk'",
+        "NE     | At Risk | col != 'At Risk'",
+        "NEQ    | At Risk | col != 'At Risk'",
+        "IEQ    | At Risk | lower(col) = 'at risk'",
+        "NIEQ   | At Risk | lower(col) != 'at risk'",
+        "LIKE   | At Risk | col like '%At Risk%'",
+        "NLIKE  | At Risk | col not like '%At Risk%'",
+        "ILIKE  | At Risk | col ilike '%At Risk%'",
+        "NILIKE | At Risk | col not ilike '%At Risk%'",
+        "SW     | At Risk | col like 'At Risk%'",
+        "EW     | At Risk | col like '%At Risk'",
+        "IN     | At Risk | col in ('At Risk')",
+        "IEQ    | O'Neil  | lower(col) = 'o''neil'"
+      })
+  void extractFiltersAsSqlRendersTextOperators(
+      QueryOperator operator, String value, String expected) {
+    QueryItem item = createItem(ValueType.TEXT, null, new QueryFilter(operator, value));
+
+    assertEquals(expected, target.extractFiltersAsSql(item, "col"));
+    assertEquals(expected, target.extractFiltersAsSql(item, "col", emptyParams()));
+    assertEquals(expected, target.extractActualValueFiltersAsSql(item, "col", emptyParams()));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "EQ   | col = '3000'",
+        "NEQ  | col != '3000'",
+        "IEQ  | col = '3000'",
+        "NIEQ | col != '3000'",
+        "GT   | col > '3000'",
+        "GE   | col >= '3000'",
+        "LT   | col < '3000'",
+        "LE   | col <= '3000'",
+        "IN   | col in (3000)"
+      })
+  void extractFiltersAsSqlRendersNumericOperators(QueryOperator operator, String expected) {
+    QueryItem item = createItem(ValueType.NUMBER, null, new QueryFilter(operator, "3000"));
+
+    assertEquals(expected, target.extractFiltersAsSql(item, "col", emptyParams()));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "EQ   | NV | col is null",
+        "NEQ  | NV | col is not null",
+        "IEQ  | NV | lower(col) is null",
+        "NIEQ | NV | lower(col) is not null",
+        "IN   | NV | col is null",
+        "EQ   | nv | col = 'nv'",
+        "IEQ  | nv | lower(col) = 'nv'",
+        "NIEQ | nv | lower(col) != 'nv'"
+      })
+  void extractFiltersAsSqlTreatsOnlyTheExactKeywordAsNoValue(
+      QueryOperator operator, String value, String expected) {
+    QueryItem item = createItem(ValueType.TEXT, null, new QueryFilter(operator, value));
+
+    assertEquals(expected, target.extractFiltersAsSql(item, "col", emptyParams()));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "EQ   | NV          | col = 'NV'",
+        "IEQ  | NV          | lower(col) = 'nv'",
+        "EQ   | D2__NOVALUE | col is null",
+        "NIEQ | D2__NOVALUE | lower(col) is not null"
+      })
+  void extractFiltersAsSqlUsesTheOptionSetNoValueKeyword(
+      QueryOperator operator, String value, String expected) {
+    QueryItem item = createItem(ValueType.TEXT, new OptionSet(), new QueryFilter(operator, value));
+
+    assertEquals(expected, target.extractFiltersAsSql(item, "col", emptyParams()));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "TEXT   | EQ   | NV   | nullif(col, '') is null",
+        "TEXT   | NEQ  | NV   | nullif(col, '') is not null",
+        "TEXT   | NIEQ | NV   | lower(nullif(col, '')) is not null",
+        "TEXT   | NEQ  | Risk | col != 'Risk'",
+        "NUMBER | NEQ  | NV   | col is not null"
+      })
+  void extractFiltersAsSqlTreatsEmptyTextAsNoValueOnClickHouse(
+      ValueType valueType, QueryOperator operator, String value, String expected) {
+    target =
+        new QueryItemFilterBuilder(
+            organisationUnitResolver, new ClickHouseAnalyticsSqlBuilder("dhis2"));
+    QueryItem item = createItem(valueType, null, new QueryFilter(operator, value));
+
+    assertEquals(expected, target.extractFiltersAsSql(item, "col", emptyParams()));
+  }
+
+  @Test
+  void extractFiltersAsSqlJoinsFiltersWithAnd() {
+    QueryItem item =
+        createItem(
+            ValueType.TEXT,
+            null,
+            new QueryFilter(QueryOperator.SW, "At"),
+            new QueryFilter(QueryOperator.NIEQ, "At Risk"));
+
+    assertEquals(
+        "col like 'At%' and lower(col) != 'at risk'",
+        target.extractFiltersAsSql(item, "col", emptyParams()));
+  }
+
+  private static QueryItem createItem(
+      ValueType valueType, OptionSet optionSet, QueryFilter... filters) {
+    DataElement dataElement = createDataElement('A');
+    dataElement.setValueType(valueType);
+
+    QueryItem item =
+        new QueryItem(dataElement, null, valueType, dataElement.getAggregationType(), optionSet);
+    List.of(filters).forEach(item::addFilter);
+    return item;
+  }
+
+  private static EventQueryParams emptyParams() {
+    return new EventQueryParams.Builder().build();
   }
 }

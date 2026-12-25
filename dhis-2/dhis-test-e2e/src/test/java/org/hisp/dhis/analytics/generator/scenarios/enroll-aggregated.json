@@ -517,6 +517,27 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "stageTextFilterEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/aggregate/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:IEQ:AT%20RISK",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterStartsWith",
+      "query": "/api/analytics/enrollments/aggregate/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:SW:At",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterEndsWithAndNotEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/aggregate/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:EW:risk:!IEQ:OTHER%20RISK",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }
