@@ -41,7 +41,9 @@ import com.google.gson.internal.Primitives;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -1010,16 +1012,27 @@ public class DefaultIdentifiableObjectManager implements IdentifiableObjectManag
 
   @Override
   @Transactional
-  public void removeUserGroupFromSharing(@Nonnull String userGroupUid) {
-    List<Schema> schemas =
-        schemaService.getSchemas().stream()
-            .filter(Schema::isShareable)
-            .filter(Schema::isPersisted)
-            .toList();
+  public void removeUserFromSharing(@Nonnull String userUid) {
+    removeFromSharing(userUid, true);
+  }
 
-    IdentifiableObjectStore<?> store = getIdentifiableObjectStore(UserGroup.class);
-    schemas.forEach(
-        schema -> store.removeUserGroupFromSharing(userGroupUid, schema.getTableName()));
+  @Override
+  @Transactional
+  public void removeUserGroupFromSharing(@Nonnull String userGroupUid) {
+    removeFromSharing(userGroupUid, false);
+  }
+
+  private void removeFromSharing(String uid, boolean isUser) {
+    // User groups are first, as the delete of a user group locks them before other objects
+    Map<String, Class<?>> typesByTable = new LinkedHashMap<>();
+    typesByTable.put(schemaService.getSchema(UserGroup.class).getTableName(), UserGroup.class);
+    schemaService.getSchemas().stream()
+        .filter(Schema::isShareable)
+        .filter(Schema::isPersisted)
+        .sorted(Comparator.comparing(Schema::getTableName))
+        .forEach(schema -> typesByTable.put(schema.getTableName(), schema.getKlass()));
+
+    getIdentifiableObjectStore(UserGroup.class).removeFromSharing(uid, isUser, typesByTable);
   }
 
   /**

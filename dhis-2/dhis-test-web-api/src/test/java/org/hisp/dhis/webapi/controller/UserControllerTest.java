@@ -37,6 +37,7 @@ import static org.hisp.dhis.http.HttpClientAdapter.Body;
 import static org.hisp.dhis.http.HttpStatus.OK;
 import static org.hisp.dhis.http.HttpStatus.Series.SUCCESSFUL;
 import static org.hisp.dhis.test.webapi.Assertions.assertWebMessage;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -56,6 +57,7 @@ import java.util.stream.Collectors;
 import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryOptionGroupSet;
 import org.hisp.dhis.common.IdentifiableObject;
+import org.hisp.dhis.constant.Constant;
 import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
@@ -86,7 +88,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.postgresql.util.PGobject;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -97,6 +101,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 class UserControllerTest extends H2ControllerIntegrationTestBase {
+  @Autowired private JdbcTemplate jdbcTemplate;
+
   @Autowired private MessageSender emailMessageSender;
 
   @Autowired private SystemSettingsService settingsService;
@@ -545,6 +551,37 @@ class UserControllerTest extends H2ControllerIntegrationTestBase {
     assertEquals(
         "User with id does-not-exist could not be found.",
         POST("/users/does-not-exist/reset").error(HttpStatus.NOT_FOUND).getMessage());
+  }
+
+  @Test
+  @DisplayName("Deleting a user removes the user from sharing, also when other objects have none")
+  void testDeleteUser_Sharing() {
+    String deletedUser = createAndAddUser("deleted").getUid();
+    String shared = createConstant("shared", deletedUser);
+    List<String> unshared =
+        List.of(
+            createConstant("nosharing", peter.getUid()), createConstant("nousers", peter.getUid()));
+    manager.flush();
+    jdbcTemplate.update("update constant set sharing = null where uid = ?", unshared.get(0));
+    PGobject sharing = new PGobject();
+    assertDoesNotThrow(() -> sharing.setValue("{\"public\":\"rw------\",\"users\":null}"));
+    jdbcTemplate.update("update constant set sharing = ? where uid = ?", sharing, unshared.get(1));
+
+    assertStatus(OK, DELETE("/users/" + deletedUser));
+
+    manager.clear();
+    assertEquals(Map.of(), manager.get(Constant.class, shared).getSharing().getUsers());
+  }
+
+  private String createConstant(String name, String userId) {
+    return assertStatus(
+        HttpStatus.CREATED,
+        POST(
+            "/constants",
+            """
+            {'name':'%1$s','shortName':'%1$s','value':1,'sharing':{'public':'rw------',
+            'users':{'%2$s':{'id':'%2$s','access':'rw------'}}}}"""
+                .formatted(name, userId)));
   }
 
   @Test

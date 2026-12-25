@@ -57,6 +57,7 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.test.config.PostgresDhisConfigurationProvider;
 import org.hisp.dhis.test.integration.PostgresIntegrationTestBase;
 import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserGroup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -159,6 +160,24 @@ class BookkeepingAuditIntegrationTest extends PostgresIntegrationTestBase {
         .atMost(TIMEOUT, TimeUnit.SECONDS)
         .until(() -> hasUpdateAuditContaining(orgUnit.getUid()));
     assertEquals(updateAudits + 1, auditService.countAudits(updateAuditsOf(user.getUid())));
+  }
+
+  @Test
+  void testDeleteOfManagedUserGroupIsAuditedForManagingUserGroup() {
+    UserGroup managed = createUserGroup('A', Set.of());
+    UserGroup managing = createUserGroup('B', Set.of());
+    managing.addManagedGroup(managed);
+    manager.save(managed);
+    manager.save(managing);
+    int updateAudits = auditService.countAudits(updateAuditsOf(managing.getUid()));
+
+    transactionTemplate.executeWithoutResult(
+        status -> manager.delete(manager.get(UserGroup.class, managed.getUid())));
+
+    await()
+        .atMost(TIMEOUT, TimeUnit.SECONDS)
+        .until(
+            () -> auditService.countAudits(updateAuditsOf(managing.getUid())) == updateAudits + 1);
   }
 
   /**

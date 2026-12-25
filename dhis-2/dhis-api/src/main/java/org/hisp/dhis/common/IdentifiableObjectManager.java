@@ -343,7 +343,10 @@ public interface IdentifiableObjectManager {
   List<String> getUidsCreatedBefore(
       @Nonnull Class<? extends IdentifiableObject> type, @Nonnull Date date);
 
-  /** Remove given UserGroup UID from all sharing records in database */
+  /** Remove given User UID from the sharing of all objects that are shared with it */
+  void removeUserFromSharing(@Nonnull String userUid);
+
+  /** Remove given UserGroup UID from the sharing of all objects that are shared with it */
   void removeUserGroupFromSharing(@Nonnull String userGroupUid);
 
   // -------------------------------------------------------------------------

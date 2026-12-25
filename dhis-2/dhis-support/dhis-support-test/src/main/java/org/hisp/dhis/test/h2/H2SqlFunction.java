@@ -34,6 +34,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -50,11 +51,14 @@ import org.postgresql.util.PGobject;
  * @author Morten Svanæs <msvanaes@dhis2.org>
  */
 @Slf4j
+@SuppressWarnings("java:S100") // the methods have the names of the Postgres functions
 public class H2SqlFunction {
   public static void registerH2Functions(DataSource dataSource) throws SQLException {
     try (Connection connection = dataSource.getConnection()) {
       createAliasForFunction(connection, "jsonb_extract_path_text");
       createAliasForFunction(connection, "jsonb_extract_path");
+      createAliasForFunction(connection, "jsonb_exists");
+      createAliasForFunction(connection, "jsonb_delete_path");
       createAliasForFunction(connection, "jsonb_typeof");
       createAliasForFunction(connection, "jsonb_has_user_id");
       createAliasForFunction(connection, "jsonb_check_user_access");
@@ -111,7 +115,7 @@ public class H2SqlFunction {
   // Postgres inbuilt function
   public static String jsonb_extract_path(PGobject json, String... paths) throws SQLException {
     try {
-      String content = json.getValue();
+      String content = json == null ? null : json.getValue();
       if (content == null) {
         return null;
       }
@@ -124,6 +128,27 @@ public class H2SqlFunction {
       log.error("Failed to extract path", e);
       throw e;
     }
+  }
+
+  // Postgres inbuilt function, for the output of jsonb_extract_path
+  public static boolean jsonb_exists(String json, String key) {
+    return json != null
+        && JsonParser.parseString(json) instanceof JsonObject object
+        && object.has(key);
+  }
+
+  // Postgres inbuilt function
+  public static PGobject jsonb_delete_path(PGobject json, String[] path) throws SQLException {
+    JsonObject root = new Gson().fromJson(json.getValue(), JsonObject.class);
+    JsonObject parent = root;
+    for (int i = 0; i < path.length - 1; i++) {
+      parent = parent.getAsJsonObject(path[i]);
+    }
+    parent.remove(path[path.length - 1]);
+    PGobject result = new PGobject();
+    result.setType("jsonb");
+    result.setValue(root.toString());
+    return result;
   }
 
   private static String toJsonPath(String[] paths) {

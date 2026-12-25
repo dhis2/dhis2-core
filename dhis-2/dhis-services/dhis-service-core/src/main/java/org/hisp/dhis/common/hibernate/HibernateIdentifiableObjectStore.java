@@ -43,12 +43,16 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.ObjectUtils;
+import org.hibernate.CacheMode;
+import org.hibernate.engine.spi.EntityEntry;
+import org.hibernate.engine.spi.SessionImplementor;
+import org.hibernate.persister.entity.EntityPersister;
 import org.hisp.dhis.common.AuditLogUtil;
 import org.hisp.dhis.common.BaseIdentifiableObject;
 import org.hisp.dhis.common.GenericDimensionalObjectStore;
@@ -65,6 +69,7 @@ import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.user.SystemUser;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
+import org.hisp.dhis.user.sharing.Sharing;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -840,20 +845,97 @@ public class HibernateIdentifiableObjectStore<T extends IdentifiableObject>
     return getList(builder, parameters);
   }
 
-  /** Remove given UserGroup UID from all sharing records in given tableName */
   @Override
-  public void removeUserGroupFromSharing(@Nonnull String userGroupUid, @Nonnull String tableName) {
-    if (!ObjectUtils.allNotNull(userGroupUid, tableName)) {
-      return;
+  public void removeFromSharing(
+      @Nonnull String uid, boolean isUser, @Nonnull Map<String, Class<?>> typesByTable) {
+    String entries = isUser ? "users" : "userGroups";
+    // The functions behind the operators -> ? and #-, as the ? is a parameter in JDBC
+    String isShared = "jsonb_exists(jsonb_extract_path(sharing, '%s'), %s)";
+
+    getSession().flush();
+    for (Map.Entry<String, Class<?>> type : typesByTable.entrySet()) {
+      // Each clean-up locks the rows in the same order, which makes a deadlock less likely
+      Long matches =
+          jdbcTemplate.queryForObject(
+              "select count(*) from (select uid from %s where %s order by uid for update) locked"
+                  .formatted(type.getKey(), isShared.formatted(entries, "?")),
+              Long.class,
+              uid);
+      // Few types have a match and the update evicts the whole type from the second-level cache
+      if (matches == null || matches == 0) continue;
+
+      ignoreSecondLevelCacheUntilCompletion();
+      getSession()
+          .createNativeQuery(
+              "update %s set sharing = jsonb_delete_path(sharing, array['%s', cast(:uid as text)]) where %s"
+                  .formatted(type.getKey(), entries, isShared.formatted(entries, ":uid")))
+          .addSynchronizedEntityClass(type.getValue())
+          .setParameter("uid", uid)
+          .executeUpdate();
     }
+    refreshSharingOfLoadedObjects(uid, isUser);
+  }
 
-    String sql =
-        String.format(
-            "update %1$s set sharing = sharing #- '{userGroups, %2$s }'", tableName, userGroupUid);
+  /**
+   * Hibernate evicts the changed types when the transaction completes. Until then, the cache has
+   * the old sharing, and other transactions can put it there again. If this session read it, a
+   * later update of the object would write the removed entry again.
+   */
+  private void ignoreSecondLevelCacheUntilCompletion() {
+    SessionImplementor session = getSession().unwrap(SessionImplementor.class);
+    CacheMode cacheMode = session.getCacheMode();
+    if (cacheMode == CacheMode.IGNORE) return;
 
-    log.debug("Executing query: " + sql);
+    session.setCacheMode(CacheMode.IGNORE);
+    session
+        .getActionQueue()
+        .registerProcess((success, completedSession) -> session.setCacheMode(cacheMode));
+  }
 
-    jdbcTemplate.execute(sql);
+  /**
+   * Loaded objects still have the removed entry, and a later flush would write it again. They get
+   * the sharing that the database has now. The state that Hibernate compares them with gets it too,
+   * so that they do not count as changed.
+   */
+  private void refreshSharingOfLoadedObjects(String uid, boolean isUser) {
+    SessionImplementor session = getSession().unwrap(SessionImplementor.class);
+    for (Map.Entry<Object, EntityEntry> loaded :
+        session.getPersistenceContext().reentrantSafeEntityEntries()) {
+      Integer index =
+          loaded.getValue().getPersister().getEntityMetamodel().getPropertyIndexOrNull("sharing");
+      if (index != null) {
+        refreshSharing(session, loaded.getKey(), loaded.getValue(), index, uid, isUser);
+      }
+    }
+  }
+
+  private static void refreshSharing(
+      SessionImplementor session,
+      Object object,
+      EntityEntry entry,
+      int index,
+      String uid,
+      boolean isUser) {
+    EntityPersister persister = entry.getPersister();
+    // a read-only object has no state to compare with
+    Object[] state = entry.getLoadedState();
+    Object sharing = state == null ? persister.getPropertyValue(object, index) : state[index];
+    if (!isSharedWith(sharing, uid, isUser)) return;
+
+    Object[] stored = persister.getDatabaseSnapshot(entry.getId(), session);
+    if (stored == null) return; // another transaction deleted the row
+
+    if (state != null) state[index] = stored[index];
+    Object copy =
+        persister.getPropertyTypes()[index].deepCopy(stored[index], session.getSessionFactory());
+    persister.setPropertyValue(object, index, copy);
+  }
+
+  private static boolean isSharedWith(Object value, String uid, boolean isUser) {
+    if (!(value instanceof Sharing sharing)) return false;
+
+    Map<String, ?> entries = isUser ? sharing.getUsers() : sharing.getUserGroups();
+    return entries != null && entries.containsKey(uid);
   }
 
   /**
