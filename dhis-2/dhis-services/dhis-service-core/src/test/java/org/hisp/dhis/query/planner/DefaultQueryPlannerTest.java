@@ -32,6 +32,7 @@ package org.hisp.dhis.query.planner;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -58,6 +59,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
@@ -315,6 +317,83 @@ class DefaultQueryPlannerTest {
     assertTrue(plan.dbQuery().getFilters().isEmpty());
     assertEquals(query.getFilters(), plan.memoryQuery().getFilters());
     assertTrue(plan.dbQuery().isSkipPaging());
+  }
+
+  static Stream<Arguments> filtersCombinedWithDisplayName() {
+    return Stream.of(
+        arguments(Filters.like("displayName", "A_B", MatchMode.ANYWHERE), true),
+        arguments(Filters.eq("id", "A_B"), true),
+        arguments(Filters.in("id", List.of("A_B")), true),
+        arguments(Filters.eq("code", "A_B"), true),
+        arguments(Filters.in("code", List.of("A_B")), true),
+        arguments(Filters.ne("code", "AB"), false),
+        arguments(Filters.notIn("code", List.of("AB")), false),
+        arguments(Filters.like("code", "A_B", MatchMode.ANYWHERE), false),
+        arguments(Filters.ilike("code", "AB", MatchMode.ANYWHERE), false),
+        arguments(Filters.notLike("code", "AB", MatchMode.ANYWHERE), false),
+        arguments(Filters.isNull("code"), false),
+        arguments(Filters.eq("value", 3.14), false),
+        arguments(Filters.eq("translations", 0), false),
+        arguments(Filters.query("AB"), false));
+  }
+
+  /**
+   * An OR with displayName runs in SQL only when the other filters match the same objects in SQL
+   * and in memory.
+   */
+  @ParameterizedTest
+  @MethodSource("filtersCombinedWithDisplayName")
+  void testDisplayNameOrOtherFilter(Filter other, boolean inDatabase) {
+    Property displayName = mockTranslatableProperty("displayName", "NAME");
+    Schema schema = mockSchema();
+    when(schema.getProperty("displayName")).thenReturn(displayName);
+    when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
+    for (String path : List.of("id", "code", "value")) {
+      when(schemaService.getPropertyPath(DataElement.class, path))
+          .thenReturn(new PropertyPath(mockSimplePersistedProperty(path), true));
+    }
+    when(schemaService.getPropertyPath(DataElement.class, "translations"))
+        .thenReturn(new PropertyPath(mockCollectionProperty("translations"), true));
+
+    Query<DataElement> query =
+        Query.of(DataElement.class, Junction.Type.OR)
+            .add(Filters.ilike("displayName", "Health", MatchMode.ANYWHERE))
+            .add(other);
+    QueryPlan<DataElement> plan = queryPlanner.planQuery(query);
+
+    Query<DataElement> used = inDatabase ? plan.dbQuery() : plan.memoryQuery();
+    Query<DataElement> unused = inDatabase ? plan.memoryQuery() : plan.dbQuery();
+    assertEquals(query.getFilters(), used.getFilters());
+    assertTrue(unused.getFilters().isEmpty());
+    assertEquals(!inDatabase, plan.dbQuery().isSkipPaging());
+  }
+
+  static Stream<Arguments> ordersOfPagedDisplayNameSearch() {
+    return Stream.of(
+        arguments(List.of(), List.of(Order.asc("id"))),
+        arguments(List.of(Order.asc("name")), List.of(Order.asc("name"), Order.asc("id"))),
+        arguments(List.of(Order.iasc("id")), List.of(Order.iasc("id"), Order.asc("id"))),
+        arguments(List.of(Order.desc("id")), List.of(Order.desc("id"))));
+  }
+
+  /** Pages of a displayName search need a unique order, as each page is a separate SQL query. */
+  @ParameterizedTest
+  @MethodSource("ordersOfPagedDisplayNameSearch")
+  void testPagedDisplayNameSearchHasUniqueOrder(List<Order> orders, List<Order> expected) {
+    Property displayName = mockTranslatableProperty("displayName", "NAME");
+    Schema schema = mockSchema();
+    when(schema.getProperty("displayName")).thenReturn(displayName);
+    when(schema.getProperty("id")).thenReturn(mockSimplePersistedProperty("id"));
+    when(schema.hasPersistedProperty("id")).thenReturn(true);
+    when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
+
+    Query<DataElement> query =
+        Query.of(DataElement.class)
+            .add(Filters.ilike("displayName", "Health", MatchMode.ANYWHERE))
+            .addOrders(orders)
+            .setMaxResults(5);
+
+    assertEquals(expected, queryPlanner.planQuery(query).dbQuery().getOrders());
   }
 
   /**

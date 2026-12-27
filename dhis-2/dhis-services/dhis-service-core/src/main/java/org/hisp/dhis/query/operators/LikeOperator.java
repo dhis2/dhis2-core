@@ -75,12 +75,10 @@ public class LikeOperator<T extends Comparable<T>> extends Operator<T> {
    */
   public Predicate getLiteralPredicate(CriteriaBuilder builder, Expression<String> value) {
     String search = getValue(String.class);
-    if (!caseSensitive) {
-      value = builder.lower(value);
-      search = search.toLowerCase();
-    }
     if (jpaMatchMode == JpaQueryUtils.StringSearchMode.EQUALS) {
-      return builder.equal(value, search);
+      return caseSensitive
+          ? builder.equal(value, search)
+          : builder.equal(builder.lower(value), builder.lower(builder.literal(search)));
     }
     String escaped = search.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     String pattern =
@@ -90,7 +88,10 @@ public class LikeOperator<T extends Comparable<T>> extends Operator<T> {
           case ANYWHERE -> "%" + escaped + "%";
           default -> throw new IllegalStateException("Unsupported LIKE mode: " + jpaMatchMode);
         };
-    return builder.like(value, pattern, '!');
+    // The database lowers both sides: its case rules can differ from those of Java.
+    return caseSensitive
+        ? builder.like(value, pattern, '!')
+        : builder.like(builder.lower(value), builder.lower(builder.literal(pattern)), '!');
   }
 
   @Override

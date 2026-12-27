@@ -38,19 +38,26 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.query.operators.MatchMode;
 import org.hisp.dhis.setting.ThreadUserSettings;
+import org.hisp.dhis.test.config.QueryCountDataSourceProxy;
 import org.hisp.dhis.test.integration.PostgresIntegrationTestBase;
 import org.hisp.dhis.translation.Translation;
+import org.hisp.dhis.user.CurrentUserUtil;
+import org.hisp.dhis.user.UserDetails;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -59,10 +66,11 @@ import org.springframework.transaction.annotation.Transactional;
  * which is several times slower for this filter. The session here prefers generic plans, which is
  * what PostgreSQL chooses on its own once it has cached one.
  *
- * @author Morten Svanæs
+ * @author Morten Svanæs <msvanaes@dhis2.org>
  */
 @TestInstance(Lifecycle.PER_CLASS)
 @Transactional
+@ContextConfiguration(classes = {QueryCountDataSourceProxy.class})
 class DisplayNameQueryPlanTest extends PostgresIntegrationTestBase {
 
   private static final int SEARCHES = 8;
@@ -112,8 +120,10 @@ class DisplayNameQueryPlanTest extends PostgresIntegrationTestBase {
     }
 
     Map<String, PreparedPlan> executed = executedSince(before);
-    assertFalse(
-        executed.isEmpty(), "pgjdbc should have server-prepared the display-name statements");
+    assertEquals(
+        2,
+        executed.size(),
+        "pgjdbc should have server-prepared the list and the count: " + executed.keySet());
     executed.forEach(
         (statement, plan) ->
             assertEquals(
@@ -121,6 +131,33 @@ class DisplayNameQueryPlanTest extends PostgresIntegrationTestBase {
                 plan.generic(),
                 "generic plans of " + statement));
     assertEquals("force_generic_plan", planCacheMode(), "the session setting is restored");
+  }
+
+  @Test
+  void planCacheModeIsOnlySetWithASessionBoundToTheThread() throws Exception {
+    UserDetails user = CurrentUserUtil.getCurrentUserDetails();
+    Callable<Long> search =
+        () -> {
+          ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+          QueryCountDataSourceProxy.clearCapturedSql();
+          queryService.query(
+              Query.of(OrganisationUnit.class)
+                  .add(Filters.ilike("displayName", "bound session", MatchMode.ANYWHERE))
+                  .setCurrentUserDetails(user)
+                  .setCacheable(false));
+          assertEquals(
+              1, QueryCountDataSourceProxy.countCapturedSqlMatching("jsonb_path_query_first"));
+          return QueryCountDataSourceProxy.countCapturedSqlMatching("plan_cache_mode");
+        };
+
+    assertEquals(3, search.call(), "read, set and restore the setting");
+
+    ExecutorService otherThread = Executors.newSingleThreadExecutor();
+    try {
+      assertEquals(0, otherThread.submit(search).get());
+    } finally {
+      otherThread.shutdownNow();
+    }
   }
 
   @Test
@@ -179,7 +216,8 @@ class DisplayNameQueryPlanTest extends PostgresIntegrationTestBase {
             .createNativeQuery(
                 "select statement, name, cardinality(parameter_types), generic_plans, custom_plans"
                     + " from pg_prepared_statements"
-                    + " where statement like '%jsonb_path_query_first%'")
+                    + " where statement like '%jsonb_path_query_first%'"
+                    + " and statement not like '%pg_prepared_statements%'")
             .getResultList();
     Map<String, PreparedPlan> plans = new HashMap<>();
     for (Object[] row : rows) {

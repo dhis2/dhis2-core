@@ -69,9 +69,24 @@ public class DefaultQueryPlanner implements QueryPlanner {
     } else {
       dbQuery.setFirstResult(query.getFirstResult());
       dbQuery.setMaxResults(query.getMaxResults());
+      if (query.getMaxResults() < Integer.MAX_VALUE && hasTranslatedNameFilter(query)) {
+        addIdOrder(dbQuery);
+      }
     }
 
     return plan;
+  }
+
+  /**
+   * Orders objects with equal order values by id. Many objects can have the same display name, and
+   * each page is a separate SQL query. Without a unique order, pages can repeat or skip objects.
+   */
+  private void addIdOrder(Query<?> dbQuery) {
+    if (dbQuery.getOrders().stream()
+            .noneMatch(order -> "id".equals(order.getProperty()) && !order.isIgnoreCase())
+        && schemaService.getSchema(dbQuery.getObjectType()).hasPersistedProperty("id")) {
+      dbQuery.addOrder(Order.asc("id"));
+    }
   }
 
   /** Modifies the query based on schema data */
@@ -107,8 +122,12 @@ public class DefaultQueryPlanner implements QueryPlanner {
     List<Filter> aliasedDbFilters = new ArrayList<>();
     Set<String> distinctRootAliases = new HashSet<>();
 
+    boolean orWithTranslatedName =
+        query.getRootJunctionType() == Junction.Type.OR && hasTranslatedNameFilter(query);
+
     for (Filter filter : query.getFilters()) {
-      if (!isDbFilter(query, filter)) {
+      if (!isDbFilter(query, filter)
+          || orWithTranslatedName && !canJoinTranslatedNameOr(query, filter)) {
         memoryQuery.add(filter);
         continue;
       }
@@ -171,11 +190,8 @@ public class DefaultQueryPlanner implements QueryPlanner {
    * @return {@code true} when the filter is DB-eligible, {@code false} otherwise
    */
   private boolean isDbFilter(Query<?> query, Filter filter) {
+    if (isTranslatedNameFilter(query, filter)) return true;
     if (filter.isVirtual()) return filter.isIdentifiable() || filter.isQuery();
-    if (JpaCriteriaQueryEngine.supportsTranslatedNameFilter(
-        schemaService.getSchema(query.getObjectType()), filter)) {
-      return true;
-    }
     PropertyPath path = schemaService.getPropertyPath(query.getObjectType(), filter.getPath());
     if (path == null || !path.isPersisted()) return false;
     if (Attribute.ObjectType.isValidType(path.getPath())) return false;
@@ -187,19 +203,32 @@ public class DefaultQueryPlanner implements QueryPlanner {
       if (pathRequiresInMemoryFiltering(query.getObjectType(), path.getAlias())) {
         return false;
       }
-      // Implicit relationship joins are not null-preserving. Keep the old all-memory OR
-      // fallback when displayName pushdown would otherwise discard matching parentless objects.
-      if (query.getRootJunctionType() == Junction.Type.OR
-          && query.getFilters().stream()
-              .anyMatch(
-                  f ->
-                      JpaCriteriaQueryEngine.supportsTranslatedNameFilter(
-                          schemaService.getSchema(query.getObjectType()), f))) {
-        return false;
-      }
       return path.getProperty().isSimple();
     }
     return true;
+  }
+
+  private boolean hasTranslatedNameFilter(Query<?> query) {
+    return query.getFilters().stream().anyMatch(filter -> isTranslatedNameFilter(query, filter));
+  }
+
+  private boolean isTranslatedNameFilter(Query<?> query, Filter filter) {
+    return JpaCriteriaQueryEngine.supportsTranslatedNameFilter(
+        schemaService.getSchema(query.getObjectType()), filter);
+  }
+
+  /**
+   * Returns whether a filter can run in SQL when it is combined by OR with a displayName filter.
+   *
+   * <p>One filter that needs the in-memory engine keeps the whole OR in memory. SQL and the
+   * in-memory engine can match different objects, for example for null, LIKE wildcards, letter case
+   * or objects without a relationship. Only filters that match the same objects in both are
+   * accepted, so that running displayName in SQL does not change the result of the other filters.
+   */
+  private boolean canJoinTranslatedNameOr(Query<?> query, Filter filter) {
+    return isTranslatedNameFilter(query, filter)
+        || filter.isIdentityMatch()
+            && ("id".equals(filter.getPath()) || "code".equals(filter.getPath()));
   }
 
   private boolean isCollectionDbFilter(Query<?> query, Filter filter) {

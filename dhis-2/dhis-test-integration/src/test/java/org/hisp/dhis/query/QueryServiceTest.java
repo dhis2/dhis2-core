@@ -44,14 +44,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
+import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementGroup;
+import org.hisp.dhis.fieldfilter.Defaults;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.query.operators.MatchMode;
 import org.hisp.dhis.relationship.RelationshipConstraint;
@@ -71,6 +75,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -86,6 +91,8 @@ class QueryServiceTest extends PostgresIntegrationTestBase {
   @Autowired private IdentifiableObjectManager identifiableObjectManager;
 
   @Autowired private SchemaService schemaService;
+
+  @Autowired private CategoryService categoryService;
 
   @AfterEach
   void clearUserSettings() {
@@ -1198,6 +1205,146 @@ class QueryServiceTest extends PostgresIntegrationTestBase {
 
   @ParameterizedTest
   @CsvSource({
+    "code:like:A_B, B;D",
+    "code:ne:A_B, A;C;D;E",
+    "code:!in:[A_B], A;C;D;E",
+    "code:!like:A_B, A;D;E",
+    "code:eq:A_B, B;D",
+    "code:in:[A_B], B;D",
+    "code:null, C;D",
+    "code:!null, A;B;D;E",
+    "code:ilike:a1, A;D",
+    "code:ilike:\u0130, D;E",
+    "translations:eq:0, A;B;C;D;E"
+  })
+  void displayNameOrOtherFilterMatchesTheSameObjectsAsTheMemoryEngine(
+      String filter, String expected) {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    saveSearchOrganisationUnit('A', "Unit A").setCode("A1B");
+    saveSearchOrganisationUnit('B', "Unit B").setCode("A_B");
+    saveSearchOrganisationUnit('C', "Unit C").setCode(null);
+    saveSearchOrganisationUnit('D', "Unit D", new Translation(Locale.FRENCH, "NAME", "Clinique"))
+        .setCode("OTHER");
+    saveSearchOrganisationUnit('E', "Unit E").setCode("\u01305");
+    entityManager.flush();
+    List<String> uids = Stream.of(expected.split(";")).map(s -> "ouabcdefgh" + s).toList();
+
+    GetObjectListParams params =
+        new GetObjectListParams()
+            .setRootJunction(Junction.Type.OR)
+            .setFilters(List.of("displayName:ilike:clinique", filter))
+            .setOrders(List.of("id:asc"));
+    Query<OrganisationUnit> all =
+        queryService.getQueryFromUrl(OrganisationUnit.class, params.setPageSize(10));
+    assertEquals(uids, queryService.query(all).stream().map(OrganisationUnit::getUid).toList());
+    assertEquals(uids.size(), queryService.count(all));
+
+    Query<OrganisationUnit> lastPage =
+        queryService.getQueryFromUrl(
+            OrganisationUnit.class, params.setPageSize(1).setPage(uids.size()));
+    assertEquals(
+        List.of(uids.get(uids.size() - 1)),
+        queryService.query(lastPage).stream().map(OrganisationUnit::getUid).toList());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void displayNamePagesDoNotRepeatOrSkipObjectsWithTheSameName(boolean ordered) {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    Set<String> expected = new HashSet<>();
+    for (int i = 0; i < 60; i++) {
+      OrganisationUnit unit = createOrganisationUnit("Same name " + i);
+      unit.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Clinique")));
+      identifiableObjectManager.save(unit);
+      expected.add(unit.getUid());
+    }
+
+    Set<String> found = new HashSet<>();
+    for (int page = 0; page < 12; page++) {
+      Query<OrganisationUnit> query =
+          Query.of(OrganisationUnit.class)
+              .add(Filters.ilike("displayName", "clinique", MatchMode.ANYWHERE))
+              .setFirstResult(page * 5)
+              .setMaxResults(5);
+      if (ordered) query.addOrder(Order.asc("displayName"));
+      List<OrganisationUnit> units = queryService.query(query);
+      assertEquals(5, units.size());
+      units.forEach(unit -> assertTrue(found.add(unit.getUid()), "repeated " + unit.getUid()));
+    }
+    assertEquals(expected, found);
+  }
+
+  @Test
+  void displayNameAndCollectionFilterMatchEachObjectOnce() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    DataElement inBothGroups = saveTranslatedDataElement('U', "Clinique U");
+    DataElement inOneGroup = saveTranslatedDataElement('V', "Clinique V");
+    DataElement otherName = saveTranslatedDataElement('W', "Hopital W");
+    saveTranslatedDataElement('X', "Clinique X");
+    DataElementGroup first = createDataElementGroup('U');
+    first.setName("Shared first");
+    first.setMembers(Set.of(inBothGroups, inOneGroup, otherName));
+    identifiableObjectManager.save(first);
+    DataElementGroup second = createDataElementGroup('V');
+    second.setName("Shared second");
+    second.setMembers(Set.of(inBothGroups));
+    identifiableObjectManager.save(second);
+
+    Query<DataElement> query =
+        Query.of(DataElement.class)
+            .add(Filters.ilike("displayName", "clinique", MatchMode.ANYWHERE))
+            .add(Filters.like("dataElementGroups.name", "Shared", MatchMode.ANYWHERE))
+            .addOrder(Order.asc("id"));
+    assertEquals(
+        List.of(inBothGroups.getUid(), inOneGroup.getUid()),
+        queryService.query(query).stream().map(DataElement::getUid).toList());
+    assertEquals(2, queryService.count(query));
+
+    query.setFirstResult(1).setMaxResults(1);
+    assertEquals(
+        List.of(inOneGroup.getUid()),
+        queryService.query(query).stream().map(DataElement::getUid).toList());
+  }
+
+  @Test
+  void displayNameSearchFindsCategoryOptionComboWithoutStoredName() {
+    CategoryOptionCombo combo = categoryService.getDefaultCategoryOptionCombo();
+    String uid = combo.getUid();
+    entityManager.flush();
+    entityManager
+        .createNativeQuery("update categoryoptioncombo set name = null where uid = :uid")
+        .setParameter("uid", uid)
+        .executeUpdate();
+    entityManager.clear();
+    entityManager
+        .getEntityManagerFactory()
+        .unwrap(SessionFactory.class)
+        .getCache()
+        .evictEntityData(CategoryOptionCombo.class);
+
+    Query<CategoryOptionCombo> query =
+        Query.of(CategoryOptionCombo.class)
+            .add(Filters.ilike("displayName", "default", MatchMode.ANYWHERE))
+            .setDefaults(Defaults.INCLUDE);
+    assertEquals(
+        List.of(uid), queryService.query(query).stream().map(CategoryOptionCombo::getUid).toList());
+    assertEquals(1, queryService.count(query));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"\u0130stanbul", "\u00c9cole", "\u00d8stfold", "\u039f\u03b4\u03cc\u03c2"})
+  void displayNameSearchIgnoringCaseMatchesTheIdenticalText(String name) {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    OrganisationUnit unit =
+        saveSearchOrganisationUnit('A', "Base", new Translation(Locale.FRENCH, "NAME", name));
+
+    assertEquals(List.of(unit.getUid()), searchDisplayName(name));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "name, NAME",
     "displayName, NAME",
     "displayShortName, SHORT_NAME",
     "displayDescription, DESCRIPTION"
@@ -1207,13 +1354,15 @@ class QueryServiceTest extends PostgresIntegrationTestBase {
     // An empty translation falls back to the base value, and translation keys match ignoring case.
     saveOrderOrganisationUnit('A', "Delta", new Translation(Locale.FRENCH, translationKey, ""));
     saveOrderOrganisationUnit(
-        'B', "Bravo", new Translation(Locale.FRENCH, translationKey.toLowerCase(), "Zulu"));
+        'B',
+        "Bravo",
+        new Translation(Locale.FRENCH, translationKey.toLowerCase(java.util.Locale.ROOT), "Zulu"));
     saveOrderOrganisationUnit('C', "Alpha", new Translation(Locale.FRENCH, translationKey, "Echo"));
     saveOrderOrganisationUnit('D', "Charlie");
     clearSession();
     Function<OrganisationUnit, String> displayValue =
         switch (property) {
-          case "displayName" -> OrganisationUnit::getDisplayName;
+          case "name", "displayName" -> OrganisationUnit::getDisplayName;
           case "displayShortName" -> OrganisationUnit::getDisplayShortName;
           default -> OrganisationUnit::getDisplayDescription;
         };
@@ -1221,6 +1370,13 @@ class QueryServiceTest extends PostgresIntegrationTestBase {
     List<String> expected = List.of("Charlie", "Delta", "Echo", "Zulu");
     assertEquals(expected, orderedDisplayValues(Order.asc(property), displayValue));
     assertEquals(Lists.reverse(expected), orderedDisplayValues(Order.desc(property), displayValue));
+    if (translationKey.equals("NAME")) {
+      assertEquals(
+          expected,
+          queryService.query(Query.of(OrganisationUnit.class).setDefaultOrder()).stream()
+              .map(displayValue)
+              .toList());
+    }
   }
 
   @Test
@@ -1249,6 +1405,14 @@ class QueryServiceTest extends PostgresIntegrationTestBase {
     return queryService.query(Query.of(OrganisationUnit.class).addOrder(order)).stream()
         .map(displayValue)
         .toList();
+  }
+
+  private DataElement saveTranslatedDataElement(char suffix, String translatedName) {
+    DataElement dataElement = createDataElement(suffix);
+    dataElement.setUid("deabcdefgh" + suffix);
+    dataElement.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", translatedName)));
+    identifiableObjectManager.save(dataElement);
+    return dataElement;
   }
 
   private void saveOrderOrganisationUnit(char suffix, String base, Translation... translations) {

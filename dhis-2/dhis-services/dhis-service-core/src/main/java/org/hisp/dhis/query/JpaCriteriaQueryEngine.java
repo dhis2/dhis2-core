@@ -67,6 +67,7 @@ import org.hibernate.dialect.Dialect;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.hibernate.jpa.QueryHints;
 import org.hisp.dhis.cache.QueryCacheManager;
+import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectStore;
 import org.hisp.dhis.common.Locale;
@@ -84,6 +85,7 @@ import org.hisp.dhis.setting.UserSettings;
 import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.user.UserSettingsService;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * @author Viet Nguyen <viet@dhis2.org>
@@ -221,7 +223,8 @@ public class JpaCriteriaQueryEngine implements QueryEngine {
    * wrong: the generic plan scans by the order index and is several times slower than the custom
    * plan. This forces custom plans for this statement only and restores the previous setting
    * afterwards. The session holds its connection ({@code DELAYED_ACQUISITION_AND_HOLD}, set by
-   * Spring's {@code HibernateJpaVendorAdapter}), so the setting and the query share it.
+   * Spring's {@code HibernateJpaVendorAdapter}), so the setting and the query share it. Without a
+   * session bound to the thread, each call can use another connection, so the setting is not used.
    */
   private <T extends IdentifiableObject, R> R withCustomPlan(
       Query<T> query, Supplier<R> execution) {
@@ -237,6 +240,7 @@ public class JpaCriteriaQueryEngine implements QueryEngine {
 
   private <T extends IdentifiableObject> boolean needsCustomPlan(Query<T> query) {
     if (!(getDialect() instanceof DhisPostgresDialect)
+        || !TransactionSynchronizationManager.hasResource(entityManager.getEntityManagerFactory())
         || UserSettings.getCurrentSettings().getUserDbLocale() == null) {
       return false;
     }
@@ -446,12 +450,14 @@ public class JpaCriteriaQueryEngine implements QueryEngine {
     return Stream.of(path.getAlias());
   }
 
-  /** Only root displayName LIKE/ILIKE has a computed SQL filtering implementation. */
+  /**
+   * Only root displayName LIKE/ILIKE has a computed SQL filtering implementation. It falls back to
+   * the name column, while a category option combo without a stored name derives its name from its
+   * category options.
+   */
   public static boolean supportsTranslatedNameFilter(Schema schema, Filter filter) {
-    if (!"displayName".equals(filter.getPath())
-        || !(filter.getOperator() instanceof LikeOperator)) {
-      return false;
-    }
+    if (!"displayName".equals(filter.getPath()) || !filter.isLike()) return false;
+    if (schema.getKlass() == CategoryOptionCombo.class) return false;
     Property displayName = schema.getProperty("displayName");
     Property name = schema.getProperty("name");
     return displayName != null

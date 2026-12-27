@@ -42,7 +42,6 @@ import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementService;
-import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.jsontree.JsonList;
 import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
@@ -149,25 +148,19 @@ class AbstractFullReadOnlyControllerTest extends H2ControllerIntegrationTestBase
     masked.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Different label")));
     dataElementService.addDataElement(masked);
 
-    String previousLocale = GET("/userSettings/keyDbLocale").content("text/plain");
-    try {
-      assertEquals(HttpStatus.OK, POST("/userSettings/keyDbLocale?value=fr").status());
-      String query =
-          "/dataElements?fields=id,displayName&filter=displayName:ilike:FILTRE"
-              + "&paging=true&pageSize=1&order=displayName:asc";
-      JsonObject first = GET(query).content();
-      JsonObject second = GET(query + "&page=2").content();
-      assertEquals(2, first.getObject("pager").getNumber("total").intValue());
-      assertEquals(2, second.getObject("pager").getNumber("total").intValue());
-      JsonObject firstMatch = first.getList("dataElements", JsonObject.class).get(0);
-      JsonObject secondMatch = second.getList("dataElements", JsonObject.class).get(0);
-      assertEquals(fallback.getUid(), firstMatch.getString("id").string());
-      assertEquals("H2 filtre base", firstMatch.getString("displayName").string());
-      assertEquals(translated.getUid(), secondMatch.getString("id").string());
-      assertEquals("H2 filtre traduit", secondMatch.getString("displayName").string());
-    } finally {
-      POST("/userSettings/keyDbLocale?value=" + previousLocale);
-    }
+    String query =
+        "/dataElements?locale=fr&fields=id,displayName&filter=displayName:ilike:FILTRE"
+            + "&paging=true&pageSize=1&order=displayName:asc";
+    JsonObject first = GET(query).content();
+    JsonObject second = GET(query + "&page=2").content();
+    assertEquals(2, first.getObject("pager").getNumber("total").intValue());
+    assertEquals(2, second.getObject("pager").getNumber("total").intValue());
+    JsonObject firstMatch = first.getList("dataElements", JsonObject.class).get(0);
+    JsonObject secondMatch = second.getList("dataElements", JsonObject.class).get(0);
+    assertEquals(fallback.getUid(), firstMatch.getString("id").string());
+    assertEquals("H2 filtre base", firstMatch.getString("displayName").string());
+    assertEquals(translated.getUid(), secondMatch.getString("id").string());
+    assertEquals("H2 filtre traduit", secondMatch.getString("displayName").string());
   }
 
   private void createDataElements(int count) {
