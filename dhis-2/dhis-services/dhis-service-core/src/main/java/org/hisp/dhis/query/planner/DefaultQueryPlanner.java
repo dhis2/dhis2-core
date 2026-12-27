@@ -122,12 +122,10 @@ public class DefaultQueryPlanner implements QueryPlanner {
     List<Filter> aliasedDbFilters = new ArrayList<>();
     Set<String> distinctRootAliases = new HashSet<>();
 
-    boolean orWithTranslatedName =
-        query.getRootJunctionType() == Junction.Type.OR && hasTranslatedNameFilter(query);
+    boolean orWithTranslatedName = isOrWithTranslatedName(query);
 
     for (Filter filter : query.getFilters()) {
-      if (!isDbFilter(query, filter)
-          || orWithTranslatedName && !canJoinTranslatedNameOr(query, filter)) {
+      if (!isDbFilter(query, filter, orWithTranslatedName)) {
         memoryQuery.add(filter);
         continue;
       }
@@ -187,10 +185,12 @@ public class DefaultQueryPlanner implements QueryPlanner {
    *
    * @param query query containing the filter
    * @param filter filter to evaluate
+   * @param orWithTranslatedName whether the query combines a displayName filter by OR
    * @return {@code true} when the filter is DB-eligible, {@code false} otherwise
    */
-  private boolean isDbFilter(Query<?> query, Filter filter) {
+  private boolean isDbFilter(Query<?> query, Filter filter, boolean orWithTranslatedName) {
     if (isTranslatedNameFilter(query, filter)) return true;
+    if (orWithTranslatedName && !canJoinTranslatedNameOr(filter)) return false;
     if (filter.isVirtual()) return filter.isIdentifiable() || filter.isQuery();
     PropertyPath path = schemaService.getPropertyPath(query.getObjectType(), filter.getPath());
     if (path == null || !path.isPersisted()) return false;
@@ -208,6 +208,10 @@ public class DefaultQueryPlanner implements QueryPlanner {
     return true;
   }
 
+  private boolean isOrWithTranslatedName(Query<?> query) {
+    return query.getRootJunctionType() == Junction.Type.OR && hasTranslatedNameFilter(query);
+  }
+
   private boolean hasTranslatedNameFilter(Query<?> query) {
     return query.getFilters().stream().anyMatch(filter -> isTranslatedNameFilter(query, filter));
   }
@@ -218,17 +222,17 @@ public class DefaultQueryPlanner implements QueryPlanner {
   }
 
   /**
-   * Returns whether a filter can run in SQL when it is combined by OR with a displayName filter.
+   * Returns whether another filter can run in SQL when it is combined by OR with a displayName
+   * filter.
    *
    * <p>One filter that needs the in-memory engine keeps the whole OR in memory. SQL and the
    * in-memory engine can match different objects, for example for null, LIKE wildcards, letter case
    * or objects without a relationship. Only filters that match the same objects in both are
    * accepted, so that running displayName in SQL does not change the result of the other filters.
    */
-  private boolean canJoinTranslatedNameOr(Query<?> query, Filter filter) {
-    return isTranslatedNameFilter(query, filter)
-        || filter.isIdentityMatch()
-            && ("id".equals(filter.getPath()) || "code".equals(filter.getPath()));
+  private static boolean canJoinTranslatedNameOr(Filter filter) {
+    return filter.isIdentityMatch()
+        && ("id".equals(filter.getPath()) || "code".equals(filter.getPath()));
   }
 
   private boolean isCollectionDbFilter(Query<?> query, Filter filter) {
