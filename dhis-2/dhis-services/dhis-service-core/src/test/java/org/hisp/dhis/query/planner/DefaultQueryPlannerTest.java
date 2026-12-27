@@ -37,11 +37,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementGroup;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.query.Filter;
 import org.hisp.dhis.query.Filters;
+import org.hisp.dhis.query.InMemoryQueryEngine;
 import org.hisp.dhis.query.Junction;
 import org.hisp.dhis.query.Order;
 import org.hisp.dhis.query.Query;
@@ -49,6 +52,8 @@ import org.hisp.dhis.query.operators.MatchMode;
 import org.hisp.dhis.schema.Property;
 import org.hisp.dhis.schema.Schema;
 import org.hisp.dhis.schema.SchemaService;
+import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.user.UserDetails;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -310,6 +315,47 @@ class DefaultQueryPlannerTest {
     assertTrue(plan.dbQuery().getFilters().isEmpty());
     assertEquals(query.getFilters(), plan.memoryQuery().getFilters());
     assertTrue(plan.dbQuery().isSkipPaging());
+  }
+
+  /**
+   * The database applies the filter and the memory stage only sorts. Sorting must keep every object
+   * that the database returned, under either junction.
+   */
+  @ParameterizedTest
+  @EnumSource(Junction.Type.class)
+  void testMemoryOrderingKeepsObjectsFilteredInDatabase(Junction.Type junction) throws Exception {
+    Property displayName = mockTranslatableProperty("displayName", "NAME");
+    Property leaf = mockNonPersistedProperty("leaf");
+    leaf.setGetterMethod(OrganisationUnit.class.getMethod("isLeaf"));
+    Schema schema = mockSchema();
+    when(schema.getProperty("displayName")).thenReturn(displayName);
+    when(schema.getProperty("leaf")).thenReturn(leaf);
+    when(schemaService.getSchema(OrganisationUnit.class)).thenReturn(schema);
+    when(schemaService.getPropertyPath(OrganisationUnit.class, "displayName"))
+        .thenReturn(new PropertyPath(displayName, false));
+
+    Query<OrganisationUnit> query =
+        Query.of(OrganisationUnit.class, junction)
+            .add(Filters.ilike("displayName", "Clinic", MatchMode.ANYWHERE))
+            .addOrder(Order.desc("leaf"))
+            .setCurrentUserDetails(mock(UserDetails.class));
+    QueryPlan<OrganisationUnit> plan = queryPlanner.planQuery(query);
+
+    assertEquals(query.getFilters(), plan.dbQuery().getFilters());
+    assertTrue(plan.dbQuery().getOrders().isEmpty());
+    assertTrue(plan.dbQuery().isSkipPaging());
+    assertTrue(plan.memoryQuery().getFilters().isEmpty());
+    assertEquals(query.getOrders(), plan.memoryQuery().getOrders());
+
+    OrganisationUnit parent = new OrganisationUnit("Clinic parent");
+    OrganisationUnit child = new OrganisationUnit("Clinic child");
+    parent.setChildren(Set.of(child));
+    InMemoryQueryEngine memoryEngine =
+        new InMemoryQueryEngine(schemaService, mock(AclService.class));
+    Query<OrganisationUnit> memoryQuery = plan.memoryQuery().setObjects(List.of(parent, child));
+
+    assertEquals(List.of(child, parent), memoryEngine.query(memoryQuery));
+    assertEquals(2, memoryEngine.count(memoryQuery));
   }
 
   // -------------------------------------------------------------------------
