@@ -49,7 +49,8 @@ public interface ApiTokenStore extends IdentifiableObjectStore<ApiToken> {
   /**
    * Deletes all tokens created by the given user, without a sharing check. Only for the cascade
    * that runs when the owner itself is deleted: the caller has already been allowed to delete the
-   * user, and the tokens are private to that user, so nobody else would pass the check.
+   * user, and the tokens are private to that user by default, so another user without the {@code
+   * ALL} authority would fail the check.
    */
   void deleteAllOwning(@Nonnull User owner);
 }
