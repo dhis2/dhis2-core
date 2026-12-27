@@ -344,7 +344,7 @@ public interface IdentifiableObjectManager {
       @Nonnull Class<? extends IdentifiableObject> type, @Nonnull Date date);
 
   /** Remove given User UID from the sharing of all objects that are shared with it */
-  void removeUserFromSharing(@Nonnull String userUid);
+  void removeUserFromSharing(@Nonnull UID userUid);
 
   /** Remove given UserGroup UID from the sharing of all objects that are shared with it */
   void removeUserGroupFromSharing(@Nonnull String userGroupUid);

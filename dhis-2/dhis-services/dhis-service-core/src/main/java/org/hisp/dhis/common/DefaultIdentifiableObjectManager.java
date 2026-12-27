@@ -1012,8 +1012,8 @@ public class DefaultIdentifiableObjectManager implements IdentifiableObjectManag
 
   @Override
   @Transactional
-  public void removeUserFromSharing(@Nonnull String userUid) {
-    removeFromSharing(userUid, true);
+  public void removeUserFromSharing(@Nonnull UID userUid) {
+    removeFromSharing(userUid.getValue(), true);
   }
 
   @Override

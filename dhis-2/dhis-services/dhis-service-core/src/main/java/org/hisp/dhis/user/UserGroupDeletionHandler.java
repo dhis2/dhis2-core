@@ -61,9 +61,10 @@ public class UserGroupDeletionHandler extends IdObjectDeletionHandler<UserGroup>
   }
 
   private void deleteUser(User user) {
+    UID userUid = UID.of(user.getUid());
     // First the sharing, as the delete of a user group locks user groups before memberships
-    idObjectManager.removeUserFromSharing(user.getUid());
-    userGroupStore.removeAllMemberships(UID.of(user.getUid()));
+    idObjectManager.removeUserFromSharing(userUid);
+    userGroupStore.removeAllMemberships(userUid);
   }
 
   private void deleteUserGroup(UserGroup userGroup) {
