@@ -370,6 +370,9 @@ public class JpaCriteriaQueryEngine implements QueryEngine {
    * on the current user's locale, with the same expression as the displayName filter, so that the
    * sort order matches the values in the response.
    *
+   * <p>displayFormName is an exception. Its getter falls back to the display name when the form
+   * name is empty, while this order falls back to the form name column only.
+   *
    * @param builder the criteria builder
    * @param root the root entity
    * @param property the property to order by
@@ -466,8 +469,8 @@ public class JpaCriteriaQueryEngine implements QueryEngine {
 
   /**
    * Returns the SQL expression of a translatable display property (for example {@code
-   * displayName}), with the semantics of the Java getter: the first non-empty translation for the
-   * translation key and the current DB locale, else the base property.
+   * displayName}): the first non-empty translation for the translation key and the current DB
+   * locale, else the base property.
    */
   private <Y> Expression<String> getDisplayValue(
       CriteriaBuilder builder, Root<Y> root, String translationKey, String baseProperty) {
