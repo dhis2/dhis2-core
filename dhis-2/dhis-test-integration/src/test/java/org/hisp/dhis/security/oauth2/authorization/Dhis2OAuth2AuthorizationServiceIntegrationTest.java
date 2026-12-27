@@ -125,6 +125,36 @@ public class Dhis2OAuth2AuthorizationServiceIntegrationTest extends PostgresInte
   }
 
   @Test
+  void testAddAttributesKeepsTheRestOfTheAuthorization() {
+    Instant now = Instant.now();
+    String uid = CodeGenerator.generateUid();
+    authorizationService.save(
+        OAuth2Authorization.withRegisteredClient(registeredClient)
+            .principalName("user1")
+            .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+            .token(new OAuth2AuthorizationCode("bound-code", now, now.plusSeconds(300)))
+            .attribute("existing", "value1")
+            .id(uid)
+            .build());
+    entityManager.flush();
+
+    authorizationService.addAttributes("bound-code", Map.of("added", "value2"));
+    authorizationService.addAttributes("unknown-code", Map.of("added", "value3"));
+    entityManager.flush();
+    entityManager.clear();
+
+    OAuth2Authorization found =
+        authorizationService.findByToken(
+            "bound-code", new OAuth2TokenType(OAuth2ParameterNames.CODE));
+    assertNotNull(found);
+    assertEquals("value1", found.getAttribute("existing"));
+    assertEquals("value2", found.getAttribute("added"));
+    assertEquals(
+        CurrentUserUtil.getCurrentUsername(),
+        authorizationStore.getByUid(uid).getCreatedBy().getUsername());
+  }
+
+  @Test
   void testSaveDerivesNameFromPrincipalName() {
     // The Spring OAuth2Authorization domain object has no name field; the DHIS2
     // entity derives `name` from `principalName` to satisfy the NOT NULL
