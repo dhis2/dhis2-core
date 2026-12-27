@@ -193,6 +193,87 @@ class FileResourceAttributeValueCleanUpTest extends PostgresControllerIntegratio
     assertNull(fileResourceStore.getByUid(file), "the unreferenced file resource was kept");
   }
 
+  @ParameterizedTest
+  @EnumSource(
+      value = ValueType.class,
+      names = {"FILE_RESOURCE", "IMAGE"})
+  @DisplayName("An old file resource gets a grace period when its last reference goes away")
+  void oldFileResourceGetsGracePeriodWhenValueIsRemoved(ValueType valueType) throws IOException {
+    String attributeId = createAttribute(valueType, "dataElementAttribute");
+    String file = upload(valueType);
+    String dataElementId = createDataElement("DE", attributeId, file);
+    setLastUpdatedDaysAgo(file, 10);
+    runCleanUpJobWithinGracePeriod();
+
+    assertStatus(
+        HttpStatus.OK, PUT("/dataElements/" + dataElementId, dataElementJson("DE", null, null)));
+    runCleanUpJobWithinGracePeriod();
+    assertNotNull(fileResourceStore.getByUid(file), "deleted without a grace period");
+
+    assertStatus(
+        HttpStatus.OK,
+        PUT("/dataElements/" + dataElementId, dataElementJson("DE", attributeId, file)));
+    assertStatus(
+        HttpStatus.OK, PUT("/dataElements/" + dataElementId, dataElementJson("DE", null, null)));
+    runCleanUpJobPastGracePeriod();
+    assertNull(fileResourceStore.getByUid(file), "the unreferenced file resource was kept");
+  }
+
+  @Test
+  @DisplayName("A file resource two objects reference is kept until the last reference goes away")
+  void sharedFileResourceIsKeptUntilLastReferenceIsRemoved() {
+    String attributeId = createAttribute(ValueType.FILE_RESOURCE, "dataElementAttribute");
+    String file = uploadDocument();
+    String firstId = createDataElement("DE", attributeId, file);
+    String secondId = createDataElement("DE2", attributeId, file);
+
+    assertStatus(HttpStatus.OK, DELETE("/dataElements/" + firstId));
+    runCleanUpJobPastGracePeriod();
+    assertNotNull(fileResourceStore.getByUid(file), "deleted while still referenced");
+
+    assertStatus(HttpStatus.OK, DELETE("/dataElements/" + secondId));
+    runCleanUpJobWithinGracePeriod();
+    assertNotNull(fileResourceStore.getByUid(file), "deleted before the grace period passed");
+    runCleanUpJobPastGracePeriod();
+    assertNull(fileResourceStore.getByUid(file), "the unreferenced file resource was kept");
+  }
+
+  @Test
+  @DisplayName("Each run restarts the grace period of a referenced file resource")
+  void runRestartsGracePeriodBeforeItHasPassed() {
+    String attributeId = createAttribute(ValueType.FILE_RESOURCE, "dataElementAttribute");
+    String file = uploadDocument();
+    createDataElement("DE", attributeId, file);
+    setLastUpdatedDaysAgo(file, 1);
+
+    runCleanUpJobWithinGracePeriod();
+
+    assertTrue(
+        fileResourceStore
+            .getByUid(file)
+            .getLastUpdated()
+            .after(DateTime.now().minusHours(12).toDate()),
+        "a run without any file resource to delete must restart the grace period too");
+  }
+
+  @Test
+  @DisplayName("An old file resource is kept while referenced and deleted if never referenced")
+  void oldFileResourceIsKeptOnlyWhileReferenced() {
+    String attributeId = createAttribute(ValueType.FILE_RESOURCE, "dataElementAttribute");
+    String referencedFile = uploadDocument();
+    String neverReferencedFile = uploadDocument();
+    createDataElement("DE", attributeId, referencedFile);
+    setLastUpdatedDaysAgo(referencedFile, 10);
+    setLastUpdatedDaysAgo(neverReferencedFile, 10);
+
+    runCleanUpJobWithinGracePeriod();
+    assertNull(fileResourceStore.getByUid(neverReferencedFile), "an unreferenced file was kept");
+    assertNotNull(fileResourceStore.getByUid(referencedFile), "a referenced file was deleted");
+
+    runCleanUpJobWithinGracePeriod();
+    assertNotNull(fileResourceStore.getByUid(referencedFile), "a referenced file was deleted");
+  }
+
   @Test
   @DisplayName("A file resource of a deleted object is deleted after the grace period")
   void fileResourceOfDeletedObjectIsDeletedAfterGracePeriod() throws IOException {
@@ -236,6 +317,44 @@ class FileResourceAttributeValueCleanUpTest extends PostgresControllerIntegratio
             .as(JsonImportSummary.class);
 
     assertEquals(List.of(ErrorCode.E6019), errorCodes(summary.getTypeReport(DataElement.class)));
+  }
+
+  /**
+   * An import from another instance: the payload holds the file resource id, but not the file. By
+   * default one such object rejects the whole import.
+   */
+  @Test
+  @DisplayName("New objects with an IMAGE value import once the file is uploaded with the same id")
+  void metadataImportWithUnknownImageIsRejectedUntilFileIsUploaded() throws IOException {
+    String attributeId = createAttribute(ValueType.IMAGE, "dataElementAttribute");
+    String payload =
+        """
+        {"dataElements": [
+          {"id": "DeWithImage", "name": "DE image", "shortName": "DE image",
+           "valueType": "NUMBER", "aggregationType": "SUM", "domainType": "AGGREGATE",
+           "attributeValues": [%s]},
+          {"id": "DeWithoutIm", "name": "DE plain", "shortName": "DE plain",
+           "valueType": "NUMBER", "aggregationType": "SUM", "domainType": "AGGREGATE"}]}
+        """
+            .formatted(attributeValue(attributeId, MISSING_FILE_RESOURCE));
+
+    assertEquals(
+        List.of(ErrorCode.E6019), errorCodes(SavePath.METADATA, POST("/metadata", payload)));
+    assertEquals(HttpStatus.NOT_FOUND, GET("/dataElements/DeWithImage").status());
+    assertEquals(HttpStatus.NOT_FOUND, GET("/dataElements/DeWithoutIm").status());
+
+    POST_MULTIPART(
+            "/fileResources?domain=DOCUMENT&uid=" + MISSING_FILE_RESOURCE,
+            new MockMultipartFile(
+                "file",
+                "dhis2.png",
+                "image/png",
+                Files.readAllBytes(new ClassPathResource("file/dhis2.png").getFile().toPath())))
+        .content(HttpStatus.ACCEPTED);
+
+    POST("/metadata", payload).content(HttpStatus.OK);
+    assertEquals(MISSING_FILE_RESOURCE, storedAttributeValue("DeWithImage"));
+    assertEquals(HttpStatus.OK, GET("/dataElements/DeWithoutIm").status());
   }
 
   @ParameterizedTest
@@ -338,9 +457,33 @@ class FileResourceAttributeValueCleanUpTest extends PostgresControllerIntegratio
     assertTrue(fileResourceStore.getByUid(avatar).isAssigned(), "precondition: user owns it");
 
     createDataElement("DE", attributeId, avatar);
+    setLastUpdatedDaysAgo(avatar, 10);
 
     runCleanUpJobPastGracePeriod();
-    assertNotNull(fileResourceStore.getByUid(avatar));
+    FileResource kept = fileResourceStore.getByUid(avatar);
+    assertNotNull(kept);
+    assertTrue(kept.isAssigned(), "the clean-up must not change the assignment");
+    assertTrue(
+        kept.getLastUpdated().before(DateTime.now().minusDays(9).toDate()),
+        "the clean-up must not touch an assigned file resource");
+  }
+
+  @Test
+  @DisplayName("A referenced JOB_DATA file resource is kept, this domain has no grace period")
+  void jobDataFileResourceIsKeptWhileReferenced() {
+    String attributeId = createAttribute(ValueType.FILE_RESOURCE, "dataElementAttribute");
+    String file =
+        upload(
+            FileResourceDomain.JOB_DATA,
+            new MockMultipartFile("file", "job.json", "application/json", "{}".getBytes()));
+    String dataElementId = createDataElement("DE", attributeId, file);
+
+    runCleanUpJobWithinGracePeriod();
+    assertNotNull(fileResourceStore.getByUid(file), "the referenced file resource was deleted");
+
+    assertStatus(HttpStatus.OK, DELETE("/dataElements/" + dataElementId));
+    runCleanUpJobWithinGracePeriod();
+    assertNull(fileResourceStore.getByUid(file), "the unreferenced file resource was kept");
   }
 
   @Test
@@ -415,6 +558,42 @@ class FileResourceAttributeValueCleanUpTest extends PostgresControllerIntegratio
     assertEquals(List.of(ErrorCode.E6019), errorCodes(path, response));
   }
 
+  @ParameterizedTest
+  @EnumSource(SavePath.class)
+  @DisplayName("An object without stored attribute values gets its first FILE_RESOURCE value")
+  void firstFileValueOfObjectWithNullAttributeValues(SavePath path) {
+    String attributeId = createAttribute(ValueType.FILE_RESOURCE, "dataElementAttribute");
+    String file = uploadDocument();
+    String dataElementId = createDataElement("DE", null, null);
+    entityManager.flush();
+    entityManager
+        .createNativeQuery("update dataelement set attributevalues = null where uid = :uid")
+        .setParameter("uid", dataElementId)
+        .executeUpdate();
+    entityManager.clear();
+
+    HttpResponse response = saveDataElement(path, dataElementId, attributeValue(attributeId, file));
+
+    assertTrue(response.success(), () -> response.contentUnchecked().toJson());
+    assertEquals(file, storedAttributeValue(dataElementId));
+  }
+
+  @Test
+  @DisplayName("A TEXT attribute value that equals a file resource id does not keep the file")
+  void textValueDoesNotReferenceFileResource() {
+    String fileAttributeId = createAttribute(ValueType.FILE_RESOURCE, "dataElementAttribute");
+    String textAttributeId = createAttribute(ValueType.TEXT, "dataElementAttribute");
+    String referencedFile = uploadDocument();
+    String mentionedFile = uploadDocument();
+    createDataElement("DE", fileAttributeId, referencedFile);
+    createDataElement("DE2", textAttributeId, mentionedFile);
+
+    runCleanUpJobPastGracePeriod();
+
+    assertNotNull(fileResourceStore.getByUid(referencedFile), "a referenced file was deleted");
+    assertNull(fileResourceStore.getByUid(mentionedFile), "a TEXT value kept a file");
+  }
+
   @Test
   @DisplayName("An unchanged legacy value does not block changing another file attribute value")
   void unchangedLegacyValueAllowsChangingOtherFileValue() {
@@ -454,6 +633,17 @@ class FileResourceAttributeValueCleanUpTest extends PostgresControllerIntegratio
 
     assertNull(fileResourceStore.getByUid(unreferencedFile), "an unreferenced file was kept");
     assertNotNull(fileResourceStore.getByUid(referencedFile), "a referenced file was deleted");
+  }
+
+  /** The grace period counts from {@code lastupdated}, which an upload sets. */
+  private void setLastUpdatedDaysAgo(String uid, int days) {
+    entityManager.flush();
+    entityManager
+        .createNativeQuery("update fileresource set lastupdated = :date where uid = :uid")
+        .setParameter("date", DateTime.now().minusDays(days).toDate())
+        .setParameter("uid", uid)
+        .executeUpdate();
+    entityManager.clear();
   }
 
   private void runCleanUpJobPastGracePeriod() {

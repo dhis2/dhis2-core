@@ -42,6 +42,7 @@ import java.util.function.Consumer;
 import javax.annotation.CheckForNull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.attribute.Attribute;
+import org.hisp.dhis.attribute.AttributeValues;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.common.adapter.BaseIdentifiableObject_;
@@ -132,9 +133,12 @@ public class MetadataAttributeCheck implements ObjectValidationCheck {
       String attributeId,
       Object value,
       @CheckForNull IdentifiableObject persisted) {
-    return type.isFile()
-        && persisted != null
-        && value.toString().equals(persisted.getAttributeValues().get(attributeId));
+    if (!type.isFile() || persisted == null) {
+      return false;
+    }
+    // null when the database column is null
+    AttributeValues storedValues = persisted.getAttributeValues();
+    return storedValues != null && value.toString().equals(storedValues.get(attributeId));
   }
 
   /**

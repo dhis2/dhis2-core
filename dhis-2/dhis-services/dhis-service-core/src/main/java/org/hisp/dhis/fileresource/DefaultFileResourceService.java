@@ -167,6 +167,12 @@ public class DefaultFileResourceService implements FileResourceService {
     return fileResourceStore.getUidsReferencedByAttributeValues(tableNames);
   }
 
+  @Override
+  @Transactional
+  public void restartGracePeriod(@Nonnull Set<String> uids) {
+    fileResourceStore.updateLastUpdatedOfUnassigned(uids);
+  }
+
   public static DateTime getGracePeriod() {
     return new DateTime().minus(UNASSIGNED_GRACE_PERIOD);
   }

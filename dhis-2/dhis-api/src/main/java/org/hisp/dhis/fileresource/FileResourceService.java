@@ -90,6 +90,14 @@ public interface FileResourceService {
   Set<String> getUidsReferencedByAttributeValues();
 
   /**
+   * Restarts the grace period of the given file resources, so that it counts from now and not from
+   * the upload. Assigned file resources are left as they are, because the clean-up ignores them.
+   *
+   * @param uids the UIDs of the file resources, UIDs that do not exist are ignored
+   */
+  void restartGracePeriod(@Nonnull Set<String> uids);
+
+  /**
    * Get all unassigned File Resources by JOB_DATA FileResourceDomain, which have no associated job
    * config of scheduling type ONCE_ASAP.
    *

@@ -165,6 +165,14 @@ public interface FileResourceStore extends IdentifiableObjectStore<FileResource>
   Set<String> getUidsReferencedByAttributeValues(@Nonnull Collection<String> tableNames);
 
   /**
+   * Sets {@code lastUpdated} to the current time for those of the given file resources that are not
+   * assigned, via a single UPDATE.
+   *
+   * @param uids the UIDs of the file resources, UIDs that do not exist are ignored
+   */
+  void updateLastUpdatedOfUnassigned(@Nonnull Collection<String> uids);
+
+  /**
    * Updates the assignment state and owner of the file resource with the given uid via a single
    * JDBC UPDATE. No-op if no file resource with that uid exists.
    */

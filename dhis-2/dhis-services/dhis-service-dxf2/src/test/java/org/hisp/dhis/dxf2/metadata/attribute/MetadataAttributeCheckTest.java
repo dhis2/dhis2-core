@@ -546,7 +546,7 @@ class MetadataAttributeCheckTest {
     metadataAttributeCheck.check(
         objectBundle,
         OrganisationUnit.class,
-        Collections.emptyList(),
+        List.of(),
         Lists.newArrayList(organisationUnit),
         ImportStrategy.CREATE,
         validationContext,
@@ -581,7 +581,7 @@ class MetadataAttributeCheckTest {
         objectBundle,
         OrganisationUnit.class,
         Lists.newArrayList(organisationUnit),
-        Collections.emptyList(),
+        List.of(),
         ImportStrategy.UPDATE,
         validationContext,
         objectReportList::add);

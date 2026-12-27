@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.fileresource.hibernate;
 
+import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import jakarta.persistence.EntityManager;
 import java.util.Collection;
 import java.util.List;
@@ -359,5 +360,18 @@ public class HibernateFileResourceStore extends HibernateIdentifiableObjectStore
         .filter(Objects::nonNull)
         .map(Object::toString)
         .collect(Collectors.toUnmodifiableSet());
+  }
+
+  @Override
+  public void updateLastUpdatedOfUnassigned(@Nonnull Collection<String> uids) {
+    if (uids.isEmpty()) {
+      return;
+    }
+    @Language("SQL")
+    String sql =
+        "update fileresource set lastupdated = now() where isassigned = false and uid = any(:uids)";
+    nativeSynchronizedQuery(sql)
+        .setParameter("uids", uids.toArray(String[]::new), StringArrayType.INSTANCE)
+        .executeUpdate();
   }
 }

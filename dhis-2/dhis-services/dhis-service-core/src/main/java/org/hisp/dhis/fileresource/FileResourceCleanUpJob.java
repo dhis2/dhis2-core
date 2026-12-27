@@ -85,8 +85,10 @@ import org.springframework.stereotype.Component;
  *
  * <br>
  * A metadata attribute value of type {@code FILE_RESOURCE} or {@code IMAGE} references a {@link
- * FileResource} without assigning it. The job never deletes a {@link FileResource} that such a
- * value references, see {@link FileResourceService#getUidsReferencedByAttributeValues()}.<br>
+ * FileResource} without assigning it. The job skips each {@link FileResource} that such a value
+ * references, see {@link FileResourceService#getUidsReferencedByAttributeValues()}. Each run
+ * restarts the grace period of these files. When the last reference goes away, the grace period
+ * therefore counts from the last run that still found the reference.<br>
  * The job currently excludes {@code MESSAGE_ATTACHMENT} domain. Product need to review this. As
  * such, these files are not currently cleaned up.<br>
  * This job runs nightly (see {@link JobType for details}.<br>
@@ -128,33 +130,35 @@ public class FileResourceCleanUpJob implements Job {
     // isassigned=false and would be deleted here. Restore once the trim SQL
     // is widened to scan event JSONB and TEAVs.
 
+    // JOB_DATA has no grace period, so a file uploaded after the lookup must not be a candidate
     List<FileResource> jobDataUnassigned =
         fileResourceService.getAllUnassignedByJobDataDomainWithNoJobConfig();
-    List<FileResource> remainingUnassigned =
-        fileResourceService.getExpiredFileResources(domainsToDeleteWhenUnassigned);
-
     Set<String> referencedByAttributeValues =
-        jobDataUnassigned.isEmpty() && remainingUnassigned.isEmpty()
-            ? Set.of()
-            : fileResourceService.getUidsReferencedByAttributeValues();
+        fileResourceService.getUidsReferencedByAttributeValues();
+    try {
+      // The candidates are read right before their deletion, as they can become assigned
+      deleteFrs(
+          progress,
+          "Deleting unassigned file resources for domains %s"
+              .formatted(
+                  domainsToDeleteWhenUnassigned.stream()
+                      .map(Enum::name)
+                      .collect(Collectors.joining(","))),
+          notReferenced(
+              fileResourceService.getExpiredFileResources(domainsToDeleteWhenUnassigned),
+              referencedByAttributeValues),
+          deletedFileResources);
 
-    // Job Data FRs
-    deleteFrs(
-        progress,
-        "Deleting unassigned JOB_DATA file resources associated with deleted ONCE_ASAP jobs",
-        notReferenced(jobDataUnassigned, referencedByAttributeValues),
-        deletedFileResources);
-
-    // Remaining applicable FRs to be deleted
-    deleteFrs(
-        progress,
-        "Deleting unassigned file resources for domains %s"
-            .formatted(
-                domainsToDeleteWhenUnassigned.stream()
-                    .map(Enum::name)
-                    .collect(Collectors.joining(","))),
-        notReferenced(remainingUnassigned, referencedByAttributeValues),
-        deletedFileResources);
+      deleteFrs(
+          progress,
+          "Deleting unassigned JOB_DATA file resources associated with deleted ONCE_ASAP jobs",
+          notReferenced(jobDataUnassigned, referencedByAttributeValues),
+          deletedFileResources);
+    } finally {
+      // Needed in every run, also when there is nothing to delete: nothing records when a value
+      // stops referencing a file, so the grace period must already be recent when that happens
+      fileResourceService.restartGracePeriod(referencedByAttributeValues);
+    }
 
     log.info(
         "Deleted {} unassigned FileResources {}",
