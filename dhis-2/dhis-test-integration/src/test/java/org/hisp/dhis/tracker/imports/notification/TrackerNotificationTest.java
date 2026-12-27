@@ -77,6 +77,7 @@ import org.hisp.dhis.user.UserGroup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Integration tests for the unified tracker notification dispatch. Tests lifecycle notifications
@@ -92,6 +93,7 @@ class TrackerNotificationTest extends PostgresIntegrationTestBase {
   @Autowired private IdentifiableObjectManager manager;
   @Autowired private ProgramRuleService programRuleService;
   @Autowired private ProgramRuleActionService programRuleActionService;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   private Program program;
   private ProgramStage programStage;
@@ -362,6 +364,11 @@ class TrackerNotificationTest extends PostgresIntegrationTestBase {
     Program programWithoutRegistration = manager.get(Program.class, "BFcipDERJne");
     ProgramStage singleEventStage = manager.get(ProgramStage.class, "NpsdDv6kKSe");
     addLifecycleTemplate("single_event_subject", NotificationTrigger.COMPLETION, singleEventStage);
+    User disabledUser = createAndAddUser("disabledrecipient");
+    disabledUser.setDisabled(true);
+    manager.update(disabledUser);
+    userGroup.addUser(disabledUser);
+    manager.update(userGroup);
 
     org.hisp.dhis.tracker.imports.domain.TrackerEvent event =
         org.hisp.dhis.tracker.imports.domain.TrackerEvent.builder()
@@ -384,6 +391,16 @@ class TrackerNotificationTest extends PostgresIntegrationTestBase {
         .until(() -> !manager.getAll(MessageConversation.class).isEmpty());
 
     assertContainsOnly(List.of("single_event_subject"), messageSubjects());
+    // the only enabled member of the user group
+    assertContainsOnly(List.of("lPaILkLkgOM"), messageRecipients());
+    assertEquals(
+        1,
+        jdbcTemplate.queryForObject(
+            "select count(*) from usergroupmembers where usergroupid = ? and userid = ?",
+            Integer.class,
+            userGroup.getId(),
+            disabledUser.getId()),
+        "disabled user lost its user group membership");
   }
 
   // -------------------------------------------------------------------------
@@ -471,6 +488,12 @@ class TrackerNotificationTest extends PostgresIntegrationTestBase {
     return manager.getAll(MessageConversation.class).stream()
         .map(MessageConversation::getSubject)
         .toList();
+  }
+
+  private List<String> messageRecipients() {
+    return jdbcTemplate.queryForList(
+        "select u.uid from usermessage um join userinfo u on u.userinfoid = um.userid",
+        String.class);
   }
 
   private List<String> messageTexts() {

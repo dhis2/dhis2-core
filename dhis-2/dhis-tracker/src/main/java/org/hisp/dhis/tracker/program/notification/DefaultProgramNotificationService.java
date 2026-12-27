@@ -838,7 +838,9 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
     return filtered.stream()
         .map(GroupMemberInfo::userId)
         .distinct()
-        .map(id -> entityManager.getReference(User.class, id))
+        .map(id -> entityManager.find(User.class, id))
+        // A user can be deleted or disabled after the group members were fetched
+        .filter(user -> user != null && user.isEnabled())
         .collect(Collectors.toSet());
   }
 
@@ -850,7 +852,8 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
    *   <li>{@code notifyUsersInHierarchyOnly}: keep members whose org unit appears anywhere in the
    *       entity's path (the entity's org unit or any of its ancestors)
    *   <li>{@code notifyParentOrganisationUnitOnly}: keep only members whose org unit matches the
-   *       entity's parent org unit (second-to-last UID in the path)
+   *       entity's parent org unit (second-to-last UID in the path). A root org unit has no parent,
+   *       so no member matches
    *   <li>neither flag set: keep all members
    * </ul>
    */
@@ -867,8 +870,11 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
 
     if (BooleanUtils.toBoolean(template.getNotifyParentOrganisationUnitOnly())) {
       String parentUid = extractParentUidFromPath(orgUnit.getStoredPath());
+      if (parentUid == null) {
+        return Set.of();
+      }
       return members.stream()
-          .filter(m -> Objects.equals(parentUid, m.orgUnitUid()))
+          .filter(m -> parentUid.equals(m.orgUnitUid()))
           .collect(Collectors.toSet());
     }
 
