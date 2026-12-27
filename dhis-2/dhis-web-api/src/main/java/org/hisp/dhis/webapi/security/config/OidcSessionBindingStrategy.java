@@ -77,8 +77,8 @@ class OidcSessionBindingStrategy implements SessionAuthenticationStrategy {
   private static final String SID_CLAIM = "sid";
 
   /**
-   * Authorization attributes that hold the claims. The session id itself is never stored. An empty
-   * {@code sid} means that the client was authorized without a session.
+   * Authorization attributes that hold the claims. The session id itself is never stored. A {@code
+   * sid} without an {@code auth_time} means that the client was authorized without a session.
    */
   private static final String SID_ATTRIBUTE = OidcSessionBindingStrategy.class.getName() + ".sid";
 
@@ -114,7 +114,7 @@ class OidcSessionBindingStrategy implements SessionAuthenticationStrategy {
     if (codeRequest.getScopes().contains(OidcScopes.OPENID)
         && sessionRegistry.getSessionInformation(sessionId) == null) {
       Authentication user = (Authentication) codeRequest.getPrincipal();
-      sessionRegistry.registerNewSession(sessionId, user.getPrincipal());
+      sessionRegistry.registerNewSession(sessionId, user.getName());
     }
 
     try {
@@ -134,21 +134,22 @@ class OidcSessionBindingStrategy implements SessionAuthenticationStrategy {
    */
   static void setSessionClaims(JwtEncodingContext idTokenContext) {
     OAuth2Authorization authorization = idTokenContext.getAuthorization();
-    String sid = authorization == null ? null : authorization.getAttribute(SID_ATTRIBUTE);
+    if (authorization == null) {
+      return;
+    }
+    String sid = authorization.getAttribute(SID_ATTRIBUTE);
     if (sid == null) {
       return;
     }
-    if (sid.isEmpty()) {
+    Date authTime = authorization.getAttribute(AUTH_TIME_ATTRIBUTE);
+    if (authTime == null) {
       idTokenContext
           .getClaims()
           .claims(
               claims -> claims.keySet().removeAll(Set.of(SID_CLAIM, IdTokenClaimNames.AUTH_TIME)));
       return;
     }
-    idTokenContext
-        .getClaims()
-        .claim(SID_CLAIM, sid)
-        .claim(IdTokenClaimNames.AUTH_TIME, authorization.getAttribute(AUTH_TIME_ATTRIBUTE));
+    idTokenContext.getClaims().claim(SID_CLAIM, sid).claim(IdTokenClaimNames.AUTH_TIME, authTime);
   }
 
   /** The hash that {@code OidcLogoutAuthenticationProvider} compares the {@code sid} claim with. */
