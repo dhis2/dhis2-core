@@ -35,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.time.Instant;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.hisp.dhis.common.CodeGenerator;
@@ -77,7 +76,7 @@ class Dhis2OAuth2AuthorizationConcurrencyTest extends PostgresIntegrationTestBas
   void setUp() {
     registeredClient =
         RegisteredClient.withId(CodeGenerator.generateUid())
-            .clientId("concurrency-test-client-" + UUID.randomUUID())
+            .clientId("concurrency-test-client")
             .clientName("Concurrency Test Client")
             .clientSecret("concurrency-test-secret")
             .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
