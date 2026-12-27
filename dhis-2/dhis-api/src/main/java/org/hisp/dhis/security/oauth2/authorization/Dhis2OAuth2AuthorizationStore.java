@@ -56,6 +56,16 @@ public interface Dhis2OAuth2AuthorizationStore
   Dhis2OAuth2Authorization getByAuthorizationCode(@Nonnull String authorizationCode);
 
   /**
+   * Retrieves an OAuth2Authorization by its authorization code value and locks its row until the
+   * transaction ends.
+   *
+   * @param authorizationCode the authorization code to search for
+   * @return the OAuth2Authorization with the given authorization code, or null if not found
+   */
+  @CheckForNull
+  Dhis2OAuth2Authorization getByAuthorizationCodeForUpdate(@Nonnull String authorizationCode);
+
+  /**
    * Retrieves an OAuth2Authorization by its access token value.
    *
    * @param accessToken the access token to search for
