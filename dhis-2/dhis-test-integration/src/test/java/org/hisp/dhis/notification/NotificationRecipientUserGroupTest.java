@@ -56,6 +56,7 @@ import org.hisp.dhis.scheduling.JobProgress;
 import org.hisp.dhis.system.SystemUpdateNotificationService;
 import org.hisp.dhis.test.integration.PostgresIntegrationTestBase;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
+import org.hisp.dhis.tracker.imports.notification.GroupMemberInfo;
 import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.program.notification.ProgramNotificationService;
@@ -133,6 +134,28 @@ class NotificationRecipientUserGroupTest extends PostgresIntegrationTestBase {
     entityManager.clear();
 
     programNotificationService.sendEnrollmentNotifications(enrollment.getId());
+
+    assertOnlyEnabledUserNotifiedAndMembershipKept();
+  }
+
+  @Test
+  void shouldNotifyRemainingMembersWhenMemberWasDeletedAfterFetch() {
+    Enrollment enrollment =
+        transactionTemplate.execute(
+            status -> createEnrollmentWithUserGroupTemplate(ENROLLMENT, today()));
+    ProgramNotificationTemplate template =
+        enrollment.getProgram().getNotificationTemplates().iterator().next();
+    long deletedUserId = -1;
+    entityManager.clear();
+
+    programNotificationService.sendNotification(
+        template,
+        enrollment,
+        Map.of(
+            userGroup.getId(),
+            Set.of(
+                new GroupMemberInfo(deletedUserId, orgUnit.getUid()),
+                new GroupMemberInfo(enabledUser.getId(), orgUnit.getUid()))));
 
     assertOnlyEnabledUserNotifiedAndMembershipKept();
   }
