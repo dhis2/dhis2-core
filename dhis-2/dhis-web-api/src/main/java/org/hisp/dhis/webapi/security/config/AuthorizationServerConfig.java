@@ -55,6 +55,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.hisp.dhis.condition.AuthorizationServerEnabledCondition;
 import org.hisp.dhis.external.conf.ConfigurationKey;
 import org.hisp.dhis.external.conf.DhisConfigurationProvider;
+import org.hisp.dhis.security.oauth2.authorization.Dhis2OAuth2AuthorizationService;
 import org.hisp.dhis.security.oidc.KeyStoreUtil;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserService;
@@ -67,9 +68,11 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
+import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -87,6 +90,7 @@ import org.springframework.security.oauth2.server.authorization.oidc.authenticat
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
+import org.springframework.security.oauth2.server.authorization.web.OAuth2AuthorizationEndpointFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
@@ -155,6 +159,8 @@ public class AuthorizationServerConfig {
    * @param customClaimValidator the custom DHIS2 claim validator to include in JWT validation
    * @param userService checks that the subject of an Initial Access Token is an active user
    * @param crossOriginRequestFilter rejects requests from foreign origins before authentication
+   * @param sessionRegistry tracks the sessions that authorize OpenID Connect clients
+   * @param authorizationService stores which session authorized the client
    * @return a {@link SecurityFilterChain} configured for the authorization server
    * @throws Exception if an error occurs while configuring the security filter chain
    */
@@ -165,7 +171,9 @@ public class AuthorizationServerConfig {
       CustomClaimValidator<Jwt> customClaimValidator,
       DhisConfigurationProvider dhisConfig,
       UserService userService,
-      CrossOriginRequestFilter crossOriginRequestFilter) {
+      CrossOriginRequestFilter crossOriginRequestFilter,
+      SessionRegistry sessionRegistry,
+      Dhis2OAuth2AuthorizationService authorizationService) {
     OAuth2AuthorizationServerConfigurer authorizationServerConfigurer =
         new OAuth2AuthorizationServerConfigurer();
 
@@ -184,7 +192,11 @@ public class AuthorizationServerConfig {
                               oidc.clientRegistrationEndpoint(
                                   cr ->
                                       cr.authenticationProviders(
-                                          customizeDcrProviders(dhisConfig, userService)))))
+                                          customizeDcrProviders(dhisConfig, userService))))
+                      .withObjectPostProcessor(
+                          bindOidcSession(
+                              new OidcSessionBindingStrategy(
+                                  sessionRegistry, authorizationService))))
           .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
           .exceptionHandling(
               exceptions ->
@@ -198,6 +210,18 @@ public class AuthorizationServerConfig {
     } catch (Exception ex) {
       throw new IllegalStateException("Failed to configure OAuth2 authorization server", ex);
     }
+  }
+
+  /** The authorization server has no configuration method for the session strategy. */
+  private static ObjectPostProcessor<OAuth2AuthorizationEndpointFilter> bindOidcSession(
+      OidcSessionBindingStrategy strategy) {
+    return new ObjectPostProcessor<>() {
+      @Override
+      public <O extends OAuth2AuthorizationEndpointFilter> O postProcess(O filter) {
+        filter.setSessionAuthenticationStrategy(strategy);
+        return filter;
+      }
+    };
   }
 
   /**
@@ -269,7 +293,8 @@ public class AuthorizationServerConfig {
    * Customizes the JWT token by adding additional claims based on the authorized scopes.
    *
    * <p>If the "email" scope is authorized, the user's email is added as a claim. If the "username"
-   * scope is authorized, the username is added as a claim.
+   * scope is authorized, the username is added as a claim. The {@code sid} and {@code auth_time}
+   * claims of an ID token describe the session that authorized the client.
    *
    * @param userService the service to retrieve user information
    * @return an {@link OAuth2TokenCustomizer} that adds custom claims to the JWT token
@@ -281,6 +306,10 @@ public class AuthorizationServerConfig {
       if (!OAuth2TokenType.ACCESS_TOKEN.equals(tokenType)
           && !OidcParameterNames.ID_TOKEN.equals(tokenType.getValue())) {
         return;
+      }
+
+      if (OidcParameterNames.ID_TOKEN.equals(tokenType.getValue())) {
+        OidcSessionBindingStrategy.setSessionClaims(context);
       }
 
       Set<String> authorizedScopes = context.getAuthorizedScopes();
