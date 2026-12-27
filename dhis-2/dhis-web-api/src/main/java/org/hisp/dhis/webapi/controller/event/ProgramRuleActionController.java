@@ -41,7 +41,6 @@ import org.hisp.dhis.query.GetObjectListParams;
 import org.hisp.dhis.rules.models.RuleValidationResult;
 import org.hisp.dhis.tracker.imports.programrule.engine.ProgramRuleEngine;
 import org.hisp.dhis.webapi.controller.AbstractCrudController;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -69,6 +68,6 @@ public class ProgramRuleActionController
     RuleValidationResult result =
         programRuleEngine.getDataExpressionDescription(condition, programId);
 
-    return ProgramRuleExpressionWebMessage.of(result, i18nManager.getI18n(), HttpStatus.CONFLICT);
+    return ProgramRuleExpressionWebMessage.of(result, i18nManager.getI18n());
   }
 }

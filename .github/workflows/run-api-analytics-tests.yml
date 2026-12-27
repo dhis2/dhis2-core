@@ -1,7 +1,7 @@
 name: Run analytics api tests [Postgres]
 env:
-  # This is to make sure Maven don't timeout fetching dependencies. See: https://github.com/actions/virtual-environments/issues/1499
-  MAVEN_OPTS: -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.http.retryHandler.class=standard -Dmaven.wagon.http.retryHandler.count=3 -Dmaven.wagon.httpconnectionManager.ttlSeconds=125
+  # Maven 3.9 retries HTTP 429 and 503 from Maven Central with a linear backoff (10 s, 20 s, ...).
+  MAVEN_OPTS: -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000
   # PR → quiet (unless ci-verbose label), push/schedule → info, workflow_dispatch → user choice
   MAVEN_ARGS: ${{ (inputs.maven_log == 'debug' && '-X') || (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci-verbose') && '-q') || (inputs.maven_log == 'quiet' && '-q') || '' }}
   # Controls log4j2 suppression of expected test errors. ci-verbose label sets to error to show them.
@@ -55,15 +55,31 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
-          cache: maven
+      # Restore only. One job per cache role saves the cache, on push, schedule and manual runs.
+      # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            /home/runner/.m2/repository
+          key: maven-${{ steps.cache-month.outputs.month }}-image-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ steps.cache-month.outputs.month }}-image-
+            maven-${{ steps.cache-month.outputs.month }}-
 
       - name: Build container image
         run: |
           # only build image for running api tests in this workflow
           mvn clean package --threads 2C --batch-mode --no-transfer-progress \
             -DskipTests -Dmaven.test.skip=true --update-snapshots --file dhis-2/pom.xml \
-            --projects dhis-web-server --also-make --activate-profiles jibDockerBuild \
-            -Djib.to.image=$CORE_IMAGE_NAME
+            --projects dhis-web-server --also-make --activate-profiles embedded
+          mvn --batch-mode --no-transfer-progress --file docker/image/pom.xml \
+            antrun:run@prepare jib:dockerBuild -Djib.to.image=$CORE_IMAGE_NAME
 
       - name: Get Sierra Leone DB from cache
         uses: actions/cache@v6
@@ -101,7 +117,7 @@ jobs:
   send-slack-message:
     runs-on: ubuntu-latest
     if: |
-      always() &&
+      !cancelled() &&
       contains(needs.*.result, 'failure') &&
       github.ref == 'refs/heads/master'
 

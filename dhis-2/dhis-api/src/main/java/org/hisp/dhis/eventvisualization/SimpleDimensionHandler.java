@@ -29,7 +29,9 @@
  */
 package org.hisp.dhis.eventvisualization;
 
+import static org.apache.commons.collections4.CollectionUtils.isEmpty;
 import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
+import static org.hisp.dhis.common.CodeGenerator.isValidUid;
 import static org.hisp.dhis.common.DimensionalObjectUtils.asActualDimension;
 import static org.hisp.dhis.eventvisualization.Attribute.COLUMN;
 import static org.hisp.dhis.eventvisualization.Attribute.FILTER;
@@ -39,7 +41,10 @@ import static org.hisp.dhis.eventvisualization.SimpleDimension.Type.contains;
 import static org.hisp.dhis.eventvisualization.SimpleDimension.Type.from;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import org.hisp.dhis.common.BaseDimensionalItemObject;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.DimensionalItemObject;
@@ -136,23 +141,99 @@ public class SimpleDimensionHandler {
       String qualifiedDimension, Attribute parent) {
     List<DimensionalItemObject> items = new ArrayList<>();
 
-    for (SimpleDimension simpleDimension : eventAnalyticalObject.getSimpleDimensions()) {
-      boolean hasSameDimension = simpleDimension.asQualifiedDimension().equals(qualifiedDimension);
+    for (SimpleDimension simpleDimension : getSimpleDimensions(qualifiedDimension, parent)) {
       boolean isOrgUnit = from(simpleDimension.getDimension()) == OU;
 
-      if (simpleDimension.belongsTo(parent) && hasSameDimension) {
-        for (String dim : simpleDimension.getValues()) {
-          if (isOrgUnit) {
-            DimensionalItemObject itemObject = new BaseDimensionalItemObject(dim, null);
-            items.add(itemObject);
-          } else {
-            items.add(new BaseDimensionalItemObject(dim));
-          }
+      for (String dim : simpleDimension.getValues()) {
+        if (isOrgUnit) {
+          DimensionalItemObject itemObject = new BaseDimensionalItemObject(dim, null);
+          items.add(itemObject);
+        } else {
+          items.add(new BaseDimensionalItemObject(dim));
         }
       }
     }
 
     return items;
+  }
+
+  /**
+   * Returns the {@link SimpleDimension} objects that have the same qualified dimension and the same
+   * parent as the given ones.
+   *
+   * @param qualifiedDimension the qualified dimension, ie: ou, program.stage.ou.
+   * @param parent the parent {@link Attribute}.
+   * @return the matching list of {@link SimpleDimension}, or an empty list.
+   */
+  private List<SimpleDimension> getSimpleDimensions(String qualifiedDimension, Attribute parent) {
+    if (isEmpty(eventAnalyticalObject.getSimpleDimensions())) {
+      return List.of();
+    }
+
+    return eventAnalyticalObject.getSimpleDimensions().stream()
+        .filter(Objects::nonNull)
+        .filter(sd -> sd.belongsTo(parent))
+        .filter(sd -> sd.asQualifiedDimension().equals(qualifiedDimension))
+        .filter(sd -> sd.getValues() != null)
+        .toList();
+  }
+
+  /**
+   * Org units are persisted in a single, shared list in the analytical object (org units, levels,
+   * groups and user org unit flags), regardless of how many "ou" dimensions exist (ie: one per
+   * program stage). The items of each "ou" dimension are also stored as {@link SimpleDimension}.
+   * This method uses those to return only the items that belong to the given qualified dimension
+   * and parent.
+   *
+   * <p>Values are resolved against the given shared items, so persisted objects (ie: org units with
+   * their names) are kept. Keyword values that cannot be matched (ie: "LEVEL-uid", where the shared
+   * list holds "LEVEL-number") are kept as they were stored, so no item is lost regardless of how
+   * the object was saved (API, metadata import, PATCH or older versions). Org unit uids that cannot
+   * be matched (ie: deleted org units) are dropped, as they are in the shared list.
+   *
+   * <p>If no matching {@link SimpleDimension} exists (ie: objects persisted before this was
+   * introduced), the given dimensional object is returned unchanged.
+   *
+   * @param dimensionalObject the "ou" {@link DimensionalObject} holding all shared org unit items.
+   * @param qualifiedDimension the qualified dimension, ie: ou, program.stage.ou.
+   * @param parent the parent {@link Attribute}.
+   * @return the {@link DimensionalObject} containing only its own org unit items.
+   */
+  public DimensionalObject isolateOrgUnitItems(
+      DimensionalObject dimensionalObject, String qualifiedDimension, Attribute parent) {
+    List<SimpleDimension> matches = getSimpleDimensions(qualifiedDimension, parent);
+
+    if (matches.isEmpty()) {
+      return dimensionalObject;
+    }
+
+    Map<String, DimensionalItemObject> sharedItemsByUid = new HashMap<>();
+
+    for (DimensionalItemObject item : dimensionalObject.getItems()) {
+      if (item != null && item.getUid() != null) {
+        sharedItemsByUid.putIfAbsent(item.getUid(), item);
+      }
+    }
+
+    // Keeps the same order of the items as they were defined for this dimension.
+    List<DimensionalItemObject> isolatedItems = new ArrayList<>();
+
+    matches.stream()
+        .flatMap(sd -> sd.getValues().stream())
+        .filter(Objects::nonNull)
+        .distinct()
+        .forEach(
+            value -> {
+              if (sharedItemsByUid.containsKey(value)) {
+                isolatedItems.add(sharedItemsByUid.get(value));
+              } else if (!isValidUid(value)) {
+                isolatedItems.add(new BaseDimensionalItemObject(value));
+              }
+            });
+
+    // The qualified dimension must be used, so the program and program stage are kept.
+    return new BaseDimensionalObject(
+        qualifiedDimension, dimensionalObject.getDimensionType(), isolatedItems);
   }
 
   /**

@@ -80,7 +80,7 @@ public class TrackedEntityAggregate {
     List<Long> ids = trackedEntities.stream().map(TrackedEntity::getId).toList();
 
     // Fail fast if the main query already spent the export budget. Each store call below then
-    // bounds itself through DeadlineAwareJdbcTemplate.
+    // bounds itself through TrackerExportJdbcTemplate.
     DeadlineHolder.checkNotExpired();
 
     Multimap<Long, TrackedEntityAttributeValue> attributes =

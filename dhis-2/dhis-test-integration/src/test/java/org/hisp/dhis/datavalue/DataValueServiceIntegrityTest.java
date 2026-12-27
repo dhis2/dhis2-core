@@ -131,7 +131,8 @@ class DataValueServiceIntegrityTest extends PostgresIntegrationTestBase {
     categoryOptionComboAC.setCategoryOptions(Set.of(categoryOptionAC1, categoryOptionAC2));
     categoryService.addCategoryOptionCombo(categoryOptionComboAC);
 
-    DataValue dataValueA = new DataValue(deA, peA, ouA, categoryOptionComboAB, null, "1");
+    CategoryOptionCombo defaultAoc = categoryService.getDefaultCategoryOptionCombo();
+    DataValue dataValueA = new DataValue(deA, peA, ouA, categoryOptionComboAB, defaultAoc, "1");
     addDataValues(dataValueA);
   }
 

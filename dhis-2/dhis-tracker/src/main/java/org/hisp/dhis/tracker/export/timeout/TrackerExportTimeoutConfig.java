@@ -53,13 +53,14 @@ public class TrackerExportTimeoutConfig {
   public static final String TRACKER_EXPORT_JDBC_TEMPLATE = "trackerExportJdbcTemplate";
 
   /**
-   * The only {@link JdbcTemplate} in DHIS2 that enforces the tracker export deadline. Exposed as a
-   * {@link NamedParameterJdbcTemplate} because that is what the export stores use; it delegates to
-   * the {@link DeadlineAwareJdbcTemplate} it wraps.
+   * The only {@link JdbcTemplate} in DHIS2 that enforces the tracker export deadline and plans
+   * every execution with its values, see {@link TrackerExportJdbcTemplate}. Exposed as a {@link
+   * NamedParameterJdbcTemplate} because that is what the export stores use; it delegates to the
+   * {@link TrackerExportJdbcTemplate} it wraps.
    */
   @Bean(TRACKER_EXPORT_JDBC_TEMPLATE)
   public NamedParameterJdbcTemplate trackerExportJdbcTemplate(DataSource dataSource) {
-    JdbcTemplate jdbcTemplate = new DeadlineAwareJdbcTemplate(dataSource);
+    JdbcTemplate jdbcTemplate = new TrackerExportJdbcTemplate(dataSource);
     jdbcTemplate.setFetchSize(1000);
     return new NamedParameterJdbcTemplate(jdbcTemplate);
   }

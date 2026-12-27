@@ -29,9 +29,7 @@
  */
 package org.hisp.dhis.tracker.imports.preheat.supplier.strategy;
 
-import com.google.common.collect.Lists;
 import jakarta.persistence.EntityManager;
-import java.util.ArrayList;
 import java.util.List;
 import org.hisp.dhis.hibernate.HibernateGenericStore;
 import org.hisp.dhis.tracker.imports.preheat.TrackerPreheat;
@@ -60,28 +58,12 @@ public class EnrollmentStrategy extends HibernateGenericStore<Enrollment>
   @Override
   public void add(List<List<String>> splitList, TrackerPreheat preheat) {
     for (List<String> ids : splitList) {
-      List<Enrollment> enrollments = getIncludingDeleted(ids);
+      List<Enrollment> enrollments =
+          EntitiesByUid.find(getSession(), Enrollment.class, "enrollment", ids);
 
       preheat.putEnrollments(
           DetachUtils.detach(
               this.getClass().getAnnotation(StrategyFor.class).mapper(), enrollments));
     }
-  }
-
-  private List<Enrollment> getIncludingDeleted(List<String> uids) {
-    List<Enrollment> enrollments = new ArrayList<>();
-    List<List<String>> uidsPartitions = Lists.partition(uids, 20000);
-
-    for (List<String> uidsPartition : uidsPartitions) {
-      if (!uidsPartition.isEmpty()) {
-        enrollments.addAll(
-            getSession()
-                .createQuery("from Enrollment as e where e.uid in (:uids)", Enrollment.class)
-                .setParameter("uids", uidsPartition)
-                .list());
-      }
-    }
-
-    return enrollments;
   }
 }

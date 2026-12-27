@@ -621,7 +621,8 @@ public class DefaultDimensionService implements DimensionService {
               Integer orgUnitLevel =
                   organisationUnitService.getOrganisationUnitLevelByLevelOrUid(level);
 
-              if (orgUnitLevel != null) {
+              if (orgUnitLevel != null
+                  && !object.getOrganisationUnitLevels().contains(orgUnitLevel)) {
                 object.getOrganisationUnitLevels().add(orgUnitLevel);
               }
             } else if (ou.startsWith(KEY_ORGUNIT_GROUP)) {
@@ -629,13 +630,13 @@ public class DefaultDimensionService implements DimensionService {
 
               OrganisationUnitGroup group = idObjectManager.get(OrganisationUnitGroup.class, uid);
 
-              if (group != null) {
+              if (group != null && !object.getItemOrganisationUnitGroups().contains(group)) {
                 object.getItemOrganisationUnitGroups().add(group);
               }
             } else {
               OrganisationUnit unit = idObjectManager.get(OrganisationUnit.class, ou);
 
-              if (unit != null) {
+              if (unit != null && !object.getOrganisationUnits().contains(unit)) {
                 object.getOrganisationUnits().add(unit);
               }
             }

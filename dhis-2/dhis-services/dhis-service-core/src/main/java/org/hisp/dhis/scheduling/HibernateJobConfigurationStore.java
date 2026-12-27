@@ -37,6 +37,7 @@ import jakarta.persistence.EntityManager;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.stream.Stream;
@@ -53,6 +54,7 @@ import org.hisp.dhis.common.hibernate.HibernateIdentifiableObjectStore;
 import org.hisp.dhis.fileresource.FileResource;
 import org.hisp.dhis.hibernate.jsonb.type.JsonJobParametersType;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.user.CurrentUserUtil;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -394,7 +396,7 @@ public class HibernateJobConfigurationStore
   }
 
   @Override
-  public boolean tryStart(@Nonnull UID jobId) {
+  public boolean tryStart(@Nonnull UID jobId, UUID nodeId) {
     // only flip from SCHEDULED to RUNNING if no other job of same type is RUNNING
     String sql =
         """
@@ -402,6 +404,7 @@ public class HibernateJobConfigurationStore
         set
           lastupdated = now(),
           jobstatus = 'RUNNING',
+          nodeid = :node,
           lastexecuted = now(),
           lastalive = now(),
           progress = null,
@@ -420,6 +423,7 @@ public class HibernateJobConfigurationStore
             q ->
                 nativeSynchronizedQuery(q, sql)
                     .setParameter("id", jobId.getValue())
+                    .setParameter("node", nodeId)
                     .executeUpdate())
         > 0;
   }
@@ -476,6 +480,7 @@ public class HibernateJobConfigurationStore
             when enabled = false
               or (queueposition is null and schedulingtype = 'ONCE_ASAP' and cronexpression is null and delay is null) then 'DISABLED'
             else 'SCHEDULED' end,
+          nodeid = null,
           schedulingtype = case
             when cronexpression is not null then 'CRON'
             when delay is not null then 'FIXED_DELAY'
@@ -488,6 +493,54 @@ public class HibernateJobConfigurationStore
                 nativeSynchronizedQuery(q, sql)
                     .setParameter("id", jobId.getValue())
                     .setParameter("status", status.name())
+                    .executeUpdate())
+        > 0;
+  }
+
+  @Override
+  public boolean tryEnable(@Nonnull UID jobId) {
+    String sql =
+        """
+      update jobconfiguration
+      set
+        lastupdated = now(),
+        lastupdatedby = (select u.userinfoid from userinfo u where u.uid = :user),
+        enabled = true,
+        jobstatus = case
+          when jobstatus = 'DISABLED' then 'SCHEDULED'
+          else jobstatus end,
+        schedulingtype = case
+            when jobstatus = 'RUNNING' then schedulingtype
+            when cronexpression is not null then 'CRON'
+            when delay is not null then 'FIXED_DELAY'
+            else schedulingtype end
+      where uid = :id
+      and (schedulingtype != 'ONCE_ASAP' or queueposition is not null or cronexpression is not null or delay is not null)""";
+    return runWriteInStatelessSession(
+            q ->
+                nativeSynchronizedQuery(q, sql)
+                    .setParameter("id", jobId.getValue())
+                    .setParameter("user", CurrentUserUtil.getCurrentUserDetails().getUid())
+                    .executeUpdate())
+        > 0;
+  }
+
+  @Override
+  public boolean tryDisable(@Nonnull UID jobId) {
+    String sql =
+        """
+      update jobconfiguration
+      set
+        lastupdated = now(),
+        lastupdatedby = (select u.userinfoid from userinfo u where u.uid = :user),
+        enabled = false,
+        jobstatus = case when jobstatus != 'RUNNING' then 'DISABLED' else jobstatus end
+      where uid = :id""";
+    return runWriteInStatelessSession(
+            q ->
+                nativeSynchronizedQuery(q, sql)
+                    .setParameter("id", jobId.getValue())
+                    .setParameter("user", CurrentUserUtil.getCurrentUserDetails().getUid())
                     .executeUpdate())
         > 0;
   }
@@ -602,7 +655,8 @@ public class HibernateJobConfigurationStore
             when enabled = false
               or (queueposition is null and schedulingtype = 'ONCE_ASAP' and cronexpression is null and delay is null) then 'DISABLED'
             else 'SCHEDULED' end,
-          enabled = cronexpression is not null or delay is not null or queueposition is not null,
+          nodeid = null,
+          enabled = enabled and (cronexpression is not null or delay is not null or queueposition is not null),
           cancel = false,
           lastexecutedstatus = 'FAILED',
           lastfinished = now(),
@@ -626,6 +680,40 @@ public class HibernateJobConfigurationStore
   }
 
   @Override
+  public int rescheduleStaleRunning(@CheckForNull UUID nodeId, boolean clustered) {
+    String sql =
+        """
+        update jobconfiguration
+        set
+          lastupdated = now(),
+          jobstatus = case
+            when enabled = false
+              or (queueposition is null and schedulingtype = 'ONCE_ASAP' and cronexpression is null and delay is null) then 'DISABLED'
+            else 'SCHEDULED' end,
+          nodeid = null,
+          enabled = enabled and (cronexpression is not null or delay is not null or queueposition is not null),
+          cancel = false,
+          lastexecutedstatus = 'FAILED',
+          lastfinished = now(),
+          lastalive = null,
+          schedulingtype = case
+            when cronexpression is not null then 'CRON'
+            when delay is not null then 'FIXED_DELAY'
+            when queueposition is not null then 'CRON'
+            else schedulingtype end
+        where jobstatus = 'RUNNING'
+        and (not :clustered or (:node is not null and nodeid = :node))
+        and now() > lastalive + interval '1 minute'
+      """;
+    return runWriteInStatelessSession(
+        q ->
+            nativeSynchronizedQuery(q, sql)
+                .setParameter("node", nodeId)
+                .setParameter("clustered", clustered)
+                .executeUpdate());
+  }
+
+  @Override
   public boolean tryRevertNow(@Nonnull UID jobId) {
     String sql =
         """
@@ -636,7 +724,8 @@ public class HibernateJobConfigurationStore
             when enabled = false
               or (queueposition is null and schedulingtype = 'ONCE_ASAP' and cronexpression is null and delay is null) then 'DISABLED'
             else 'SCHEDULED' end,
-          enabled = cronexpression is not null or delay is not null or queueposition is not null,
+          nodeid = null,
+          enabled = enabled and (cronexpression is not null or delay is not null or queueposition is not null),
           cancel = false,
           lastexecutedstatus = 'FAILED',
           lastfinished = now(),

@@ -310,7 +310,7 @@ class EventsExportController {
       throws WebMessageException, NotFoundException {
     MappingErrors errors = new MappingErrors(idSchemeParams);
     org.hisp.dhis.webapi.controller.tracker.view.Event eventView;
-    if (trackerEventService.exists(uid)) {
+    if (trackerEventService.existsIgnoringAccess(uid)) {
       org.hisp.dhis.tracker.export.trackerevent.TrackerEventFields eventFields =
           org.hisp.dhis.tracker.export.trackerevent.TrackerEventFields.of(
               fields::includes, FieldPath.FIELD_PATH_SEPARATOR);
@@ -384,7 +384,7 @@ class EventsExportController {
             + " /tracker/event/dataValues/{dataElement}/image");
 
     FileResourceStream fileResource;
-    if (trackerEventService.exists(event)) {
+    if (trackerEventService.existsIgnoringAccess(event)) {
       fileResource = trackerEventService.getFileResource(event, dataElement);
     } else {
       fileResource = singleEventService.getFileResource(event, dataElement);
@@ -400,7 +400,7 @@ class EventsExportController {
       HttpServletRequest request)
       throws NotFoundException, ConflictException, BadRequestException, ForbiddenException {
     FileResourceStream fileResourceImage;
-    if (trackerEventService.exists(event)) {
+    if (trackerEventService.existsIgnoringAccess(event)) {
       fileResourceImage = trackerEventService.getFileResourceImage(event, dataElement, dimension);
     } else {
       fileResourceImage = singleEventService.getFileResourceImage(event, dataElement, dimension);
@@ -416,7 +416,7 @@ class EventsExportController {
       ChangeLogRequestParams requestParams,
       HttpServletRequest request)
       throws NotFoundException, BadRequestException {
-    if (trackerEventService.exists(event)) {
+    if (trackerEventService.existsIgnoringAccess(event)) {
       EventChangeLogOperationParams operationParams =
           ChangeLogRequestParamsMapper.map(
               trackerEventChangeLogService.getOrderableFields(),

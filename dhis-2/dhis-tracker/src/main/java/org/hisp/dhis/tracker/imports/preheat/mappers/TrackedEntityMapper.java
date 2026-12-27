@@ -55,6 +55,7 @@ public interface TrackedEntityMapper extends PreheatMapper<TrackedEntity> {
   @Mapping(target = "deleted")
   @Mapping(target = "createdByUserInfo")
   @Mapping(target = "lastUpdatedByUserInfo")
+  @Mapping(target = "readPermission")
   TrackedEntity map(TrackedEntity trackedEntity);
 
   @Named("organisationUnit")

@@ -72,7 +72,7 @@ public class DefaultNoteService implements NoteService {
   @Override
   public void addNoteForEvent(Note note, UID event) throws NotFoundException, BadRequestException {
     // Check event existence and access
-    if (trackerEventService.exists(event)) {
+    if (trackerEventService.existsIgnoringAccess(event)) {
       trackerEventService.getEvent(event);
       validateNote(note);
       noteStore.saveTrackerEventNote(event, note, CurrentUserUtil.getCurrentUserDetails());

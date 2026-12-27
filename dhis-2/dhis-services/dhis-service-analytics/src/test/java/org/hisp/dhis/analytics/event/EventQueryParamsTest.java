@@ -360,6 +360,102 @@ class EventQueryParamsTest extends TestBase {
   }
 
   @Test
+  void testStageOuUserOrgUnitKeyDependsOnUserOrgUnits() {
+    QueryItem asItem = createStageOuItem("USER_ORGUNIT");
+    QueryItem asFilter = createStageOuItem("USER_ORGUNIT_CHILDREN");
+
+    assertNotEquals(
+        new EventQueryParams.Builder()
+            .addItem(asItem)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItem(asItem)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+    assertNotEquals(
+        new EventQueryParams.Builder()
+            .addItemFilter(asFilter)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItemFilter(asFilter)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+  }
+
+  @Test
+  void testOrgUnitDataElementUserOrgUnitKeyDependsOnUserOrgUnits() {
+    QueryItem item =
+        new QueryItem(deD, prA, null, ValueType.ORGANISATION_UNIT, deD.getAggregationType(), null);
+    item.addFilter(new QueryFilter(QueryOperator.IN, "USER_ORGUNIT_GRANDCHILDREN"));
+
+    assertNotEquals(
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+  }
+
+  @Test
+  void testUserOrgUnitKeyIsIndependentOfOrder() {
+    QueryItem item = createStageOuItem("USER_ORGUNIT");
+
+    EventQueryParams paramsAB =
+        new EventQueryParams.Builder().addItem(item).withUserOrgUnits(List.of(ouA, ouB)).build();
+
+    assertEquals(
+        paramsAB.getKey(),
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouB, ouA))
+            .build()
+            .getKey());
+    assertEquals(paramsAB.getKey(), new EventQueryParams.Builder(paramsAB).build().getKey());
+  }
+
+  @Test
+  void testExplicitStageOuKeyIsIndependentOfUserOrgUnits() {
+    QueryItem item = createStageOuItem(ouA.getUid());
+
+    assertEquals(
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+  }
+
+  private QueryItem createStageOuItem(String filter) {
+    QueryItem item =
+        new QueryItem(
+            new BaseDimensionalItemObject(EventAnalyticsColumnName.OU_COLUMN_NAME),
+            prA,
+            null,
+            ValueType.ORGANISATION_UNIT,
+            AggregationType.NONE,
+            null);
+    item.setProgramStage(psA);
+    item.addFilter(new QueryFilter(QueryOperator.IN, filter));
+    return item;
+  }
+
+  @Test
   void testRegistrationOuSelectionsHaveDistinctKeys() {
     List<EventQueryParams> queries =
         List.of(
@@ -1224,7 +1320,7 @@ class EventQueryParamsTest extends TestBase {
   }
 
   @Test
-  void testGetStageOfStageSpecificItemsWithoutFilterWithBareEventStatusItem() {
+  void testGetStageOfUnfilteredStageItemsWithBareEventStatusItem() {
     BaseDimensionalItemObject item =
         new BaseDimensionalItemObject(EventAnalyticsColumnName.EVENT_STATUS_COLUMN_NAME);
     QueryItem qi = new QueryItem(item, prA, null, ValueType.TEXT, AggregationType.NONE, null);
@@ -1232,11 +1328,11 @@ class EventQueryParamsTest extends TestBase {
 
     EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
 
-    assertEquals(Optional.of(psA), params.getStageOfStageSpecificItemsWithoutFilter());
+    assertEquals(Optional.of(psA), params.getStageOfUnfilteredStageItems());
   }
 
   @Test
-  void testGetStageOfStageSpecificItemsWithoutFilterWithFilteredEventStatusItem() {
+  void testGetStageOfUnfilteredStageItemsWithFilteredEventStatusItem() {
     BaseDimensionalItemObject item =
         new BaseDimensionalItemObject(EventAnalyticsColumnName.EVENT_STATUS_COLUMN_NAME);
     QueryItem qi = new QueryItem(item, prA, null, ValueType.TEXT, AggregationType.NONE, null);
@@ -1245,24 +1341,42 @@ class EventQueryParamsTest extends TestBase {
 
     EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
 
-    assertEquals(Optional.empty(), params.getStageOfStageSpecificItemsWithoutFilter());
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
   }
 
   @Test
-  void testGetStageOfStageSpecificItemsWithoutFilterWithRegularDataElementWithStage() {
+  void testGetStageOfUnfilteredStageItemsWithStageDataElementWithoutFilter() {
     QueryItem qi = new QueryItem(deA);
     qi.setProgramStage(psA);
 
     EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
 
-    assertEquals(Optional.empty(), params.getStageOfStageSpecificItemsWithoutFilter());
+    assertEquals(Optional.of(psA), params.getStageOfUnfilteredStageItems());
   }
 
   @Test
-  void testGetStageOfStageSpecificItemsWithoutFilterWithNoItems() {
+  void testGetStageOfUnfilteredStageItemsWithFilteredStageDataElement() {
+    QueryItem qi = new QueryItem(deA);
+    qi.setProgramStage(psA);
+    qi.addFilter(new QueryFilter(QueryOperator.GT, "5"));
+
+    EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
+
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithDataElementWithoutStage() {
+    EventQueryParams params = new EventQueryParams.Builder().addItem(new QueryItem(deA)).build();
+
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithNoItems() {
     EventQueryParams params = new EventQueryParams.Builder().build();
 
-    assertEquals(Optional.empty(), params.getStageOfStageSpecificItemsWithoutFilter());
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
   }
 
   @Test

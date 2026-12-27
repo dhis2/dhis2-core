@@ -632,7 +632,15 @@ public abstract class BaseAnalyticalObject extends BaseNameableObject implements
     String actualDim = asActualDimension(dimension);
 
     if (optionalDimensionalObject.isPresent()) {
-      return linkAssociations(eventAnalyticalObject, optionalDimensionalObject.get(), parent);
+      DimensionalObject dimensionalObject = optionalDimensionalObject.get();
+
+      if (ORGUNIT_DIM_ID.equals(actualDim)) {
+        dimensionalObject =
+            new SimpleDimensionHandler(eventAnalyticalObject)
+                .isolateOrgUnitItems(dimensionalObject, dimension, parent);
+      }
+
+      return linkAssociations(eventAnalyticalObject, dimensionalObject, parent);
     } else if (Type.contains(actualDim)) {
       DimensionalObject dimensionalObject =
           new SimpleDimensionHandler(eventAnalyticalObject).getDimensionalObject(dimension, parent);

@@ -38,11 +38,8 @@ import java.util.Optional;
 import lombok.NoArgsConstructor;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
-import org.hisp.dhis.analytics.common.params.dimension.DimensionParamItem;
 import org.hisp.dhis.analytics.trackedentity.query.PeriodStaticDimensionCondition;
-import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.period.PeriodDimension;
-import org.hisp.dhis.period.RelativePeriodEnum;
 
 /**
  * Resolves the period a date dimension's values are bucketed into, named as the column of {@code
@@ -56,41 +53,39 @@ import org.hisp.dhis.period.RelativePeriodEnum;
 public class PeriodBucketColumn {
 
   /**
-   * Returns the bucket column the dimension's period items share, or empty when they share none:
-   * when the dimension carries no items, when its items are of different period types, or when an
-   * item is a date range or a comparison rather than a period.
+   * Returns the bucket column the period items of the given entries of one dimension share, or
+   * empty when they share none: when an entry carries no items, when the items are of different
+   * period types, or when an item is a date range or a comparison rather than a period.
    *
-   * @param dimension the dimension identifier.
+   * @param entries the entries of one dimension, one for each {@code dimension} parameter naming
+   *     it.
    * @return the bucket column name, lowercased, for example {@code yearly}.
    */
-  static Optional<String> of(DimensionIdentifier<DimensionParam> dimension) {
-    return periods(dimension).stream()
+  static Optional<String> of(List<DimensionIdentifier<DimensionParam>> entries) {
+    return periods(entries).stream()
         .findFirst()
         .map(period -> period.getPeriodType().getName().toLowerCase());
   }
 
   /**
-   * Returns the periods the dimension's items resolve to, which are the values its bucket column
-   * can take. A relative period contributes every period it spans. The list is empty when the items
-   * select no single bucket, see {@link #of}.
+   * Returns the periods the items of the given entries of one dimension resolve to, which are the
+   * values its bucket column can take. A request may repeat a dimension, and the entries are then
+   * alternatives, so the periods of all of them count. A relative period contributes every period
+   * it spans. The list is empty when the items select no single bucket, see {@link #of}.
    *
-   * @param dimension the dimension identifier.
+   * @param entries the entries of one dimension, one for each {@code dimension} parameter naming
+   *     it.
    * @return the distinct periods, in request order.
    */
-  public static List<PeriodDimension> periods(DimensionIdentifier<DimensionParam> dimension) {
+  public static List<PeriodDimension> periods(List<DimensionIdentifier<DimensionParam>> entries) {
     Map<String, PeriodDimension> periods = new LinkedHashMap<>();
 
-    for (DimensionParamItem item : dimension.getDimension().getItems()) {
-      if (item.getOperator().getQueryOperator() != QueryOperator.EQ) {
+    for (DimensionIdentifier<DimensionParam> entry : entries) {
+      List<PeriodDimension> entryPeriods = PeriodStaticDimensionCondition.periods(entry);
+      if (entryPeriods.isEmpty()) {
         return List.of();
       }
-      for (String value : item.getValues()) {
-        List<PeriodDimension> valuePeriods = periodsOf(value);
-        if (valuePeriods.isEmpty()) {
-          return List.of();
-        }
-        valuePeriods.forEach(period -> periods.putIfAbsent(period.getIsoDate(), period));
-      }
+      entryPeriods.forEach(period -> periods.putIfAbsent(period.getIsoDate(), period));
     }
 
     long periodTypes =
@@ -103,18 +98,5 @@ public class PeriodBucketColumn {
     }
 
     return List.copyOf(periods.values());
-  }
-
-  /**
-   * Returns the periods the given value stands for: the periods a relative period name spans, the
-   * ISO period itself, or none for any other value.
-   */
-  private static List<PeriodDimension> periodsOf(String value) {
-    if (RelativePeriodEnum.contains(value)) {
-      return PeriodStaticDimensionCondition.relativePeriods(value);
-    }
-
-    PeriodDimension period = PeriodDimension.of(value);
-    return period == null ? List.of() : List.of(period);
   }
 }

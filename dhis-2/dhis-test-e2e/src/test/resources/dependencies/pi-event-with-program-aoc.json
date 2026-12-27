@@ -1,0 +1,28 @@
+{
+  "type": "program_indicator",
+  "code": "PI_EVENT_W_CATEGORY",
+  "id": "nOmzZHWGizN",
+  "program": {
+    "programType": "WITHOUT_REGISTRATION",
+    "displayName": "Contraceptives Voucher Program",
+    "id": "kla3mAPgvCH",
+    "programTrackedEntityAttributes": []
+  },
+  "analyticsType": "EVENT",
+  "displayInForm": false,
+  "legendSets": [],
+  "expression": "1+1",
+  "name": "Test enrollment aoc",
+  "attributeValues": [],
+  "shortName": "te_aoc",
+  "analyticsPeriodBoundaries": [
+    {
+      "analyticsPeriodBoundaryType": "AFTER_START_OF_REPORTING_PERIOD",
+      "boundaryTarget": "EVENT_DATE"
+    },
+    {
+      "analyticsPeriodBoundaryType": "BEFORE_END_OF_REPORTING_PERIOD",
+      "boundaryTarget": "EVENT_DATE"
+    }
+  ]
+}
