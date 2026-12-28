@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.annotation.CheckForNull;
@@ -77,7 +78,16 @@ public final class TrackerPermissionTokens {
       @CheckForNull String[] readPermission,
       @Nonnull UserDetails user,
       @Nonnull DhisConfigurationProvider config) {
-    return !isReadRestricted(user, config) || hasPermission(readPermission, user);
+    return canRead(
+        readPermission, user, config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED));
+  }
+
+  /** Like {@link #canRead(String[], UserDetails, DhisConfigurationProvider)}. */
+  public static boolean canRead(
+      @CheckForNull String[] readPermission,
+      @Nonnull UserDetails user,
+      boolean granularAccessEnabled) {
+    return !granularAccessEnabled || user.isSuper() || hasPermission(readPermission, user);
   }
 
   /** Returns the permission tokens of the given user. */
@@ -142,7 +152,8 @@ public final class TrackerPermissionTokens {
 
   /**
    * Returns the permission tokens granting access to everyone if {@code isPublic}, and to the given
-   * users and user groups.
+   * users and user groups. {@code null} uids are skipped, the import rejects a payload that has
+   * them.
    */
   @Nonnull
   public static String[] toTokens(
@@ -152,10 +163,14 @@ public final class TrackerPermissionTokens {
       tokens.add(PUBLIC);
     }
     if (users != null) {
-      users.forEach(uid -> tokens.add(USER_PREFIX + uid.getValue()));
+      users.stream()
+          .filter(Objects::nonNull)
+          .forEach(uid -> tokens.add(USER_PREFIX + uid.getValue()));
     }
     if (userGroups != null) {
-      userGroups.forEach(uid -> tokens.add(USER_GROUP_PREFIX + uid.getValue()));
+      userGroups.stream()
+          .filter(Objects::nonNull)
+          .forEach(uid -> tokens.add(USER_GROUP_PREFIX + uid.getValue()));
     }
     return tokens.toArray(String[]::new);
   }

@@ -103,14 +103,9 @@ public interface TrackerAccessManager {
    * and category option combo write access for the enrollment. If granular access control is
    * enabled, read permission to the tracked entity is also required.
    *
-   * @param payloadTrackedEntity the tracked entity of the enrollment if it is not stored yet,
-   *     {@code null} otherwise. Only the granular read permission to it is checked.
    * @return No errors if the user has all required access rights to create the enrollment.
    */
-  List<ErrorMessage> canCreate(
-      @Nonnull UserDetails user,
-      @Nonnull Enrollment enrollment,
-      @CheckForNull TrackedEntity payloadTrackedEntity);
+  List<ErrorMessage> canCreate(@Nonnull UserDetails user, @Nonnull Enrollment enrollment);
 
   /**
    * Checks data write access to the program, data read access to the TET, ownership, and data write
@@ -135,7 +130,7 @@ public interface TrackerAccessManager {
       @Nonnull OrganisationUnit orgUnit,
       @Nonnull CategoryOptionCombo categoryOptionCombo);
 
-  /** Like {@link #canCreate(UserDetails, Enrollment, TrackedEntity)}. */
+  /** Like {@link #canCreate(UserDetails, Enrollment)}. */
   List<ErrorMessage> canDelete(@Nonnull UserDetails user, @Nonnull Enrollment enrollment);
 
   /**
@@ -240,16 +235,9 @@ public interface TrackerAccessManager {
    * item. If granular access control is enabled, read permission to the tracked entities of both
    * items is also required.
    *
-   * @param payloadFrom the tracked entity of the {@code from} item if it is not stored yet, {@code
-   *     null} otherwise. Only the granular read permission to it is checked.
-   * @param payloadTo like {@code payloadFrom}, but for the {@code to} item.
    * @return No errors if the user has all required access rights to create the relationship.
    */
-  List<ErrorMessage> canCreate(
-      UserDetails user,
-      @Nonnull Relationship relationship,
-      @CheckForNull TrackedEntity payloadFrom,
-      @CheckForNull TrackedEntity payloadTo);
+  List<ErrorMessage> canCreate(UserDetails user, @Nonnull Relationship relationship);
 
   /**
    * Checks data write access to the relationship type and data write access to the {@code from}

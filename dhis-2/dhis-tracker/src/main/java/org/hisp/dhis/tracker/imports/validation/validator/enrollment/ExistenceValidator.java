@@ -32,6 +32,7 @@ package org.hisp.dhis.tracker.imports.validation.validator.enrollment;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1080;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1081;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1113;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.isHidden;
 
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
@@ -51,6 +52,11 @@ class ExistenceValidator implements Validator<org.hisp.dhis.tracker.imports.doma
     TrackerImportStrategy importStrategy = bundle.getStrategy(enrollment);
 
     Enrollment existingEnrollment = bundle.getPreheat().getEnrollment(enrollment.getEnrollment());
+
+    if (isHidden(bundle, existingEnrollment) && importStrategy.isUpdateOrDelete()) {
+      reporter.addError(enrollment, E1081, enrollment.getEnrollment());
+      return;
+    }
 
     if (existingEnrollment != null && existingEnrollment.isDeleted()) {
       reporter.addError(enrollment, E1113, enrollment.getEnrollment());

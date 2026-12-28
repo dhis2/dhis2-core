@@ -31,6 +31,7 @@ package org.hisp.dhis.webapi.controller.tracker.imports;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -40,7 +41,10 @@ import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.UID;
+import org.hisp.dhis.external.conf.ConfigurationKey;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.http.HttpStatus;
+import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
 import org.hisp.dhis.tracker.imports.TrackerImportParams;
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
@@ -52,8 +56,11 @@ import org.hisp.dhis.tracker.imports.domain.TrackerObjects;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.webapi.controller.tracker.TestSetup;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /** Tests that the import stores the {@code readPermission} of tracked entities. */
@@ -70,10 +77,12 @@ class TrackedEntityReadPermissionImportControllerTest
 
   private static final String READ_PERMISSION =
       """
-      {"public": true, "users": ["xE7jOejl9FI", "xE7jOejl9FI"], "userGroups": ["Rg8wusV7QYi"]}
+      {"users": ["Z7870757a75", "Z7870757a75"], "userGroups": ["ruTop9IZjHu"]}
       """;
 
   @Autowired private TestSetup testSetup;
+
+  @Autowired private DhisConfigurationProvider config;
 
   @Autowired private ObjectMapper jsonMapper;
 
@@ -86,15 +95,12 @@ class TrackedEntityReadPermissionImportControllerTest
     testSetup.importTrackerData();
     manager.flush();
     manager.clear();
+    enableGranularAccess();
   }
 
-  @Test
-  void shouldStoreEmptyReadPermissionWhenCreatingTrackedEntityWithoutIt() {
-    String uid = CodeGenerator.generateUid();
-
-    importTrackedEntity(uid, null);
-
-    assertArrayEquals(new String[0], getReadPermission(uid));
+  @AfterEach
+  void disableGranularAccess() {
+    config.getProperties().remove(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED.getKey());
   }
 
   @Test
@@ -103,16 +109,7 @@ class TrackedEntityReadPermissionImportControllerTest
 
     importTrackedEntity(uid, READ_PERMISSION);
 
-    assertArrayEquals(new String[] {"p", "u_xE7jOejl9FI", "g_Rg8wusV7QYi"}, getReadPermission(uid));
-  }
-
-  @Test
-  void shouldKeepReadPermissionWhenUpdatingTrackedEntityWithoutIt() {
-    importTrackedEntity(TE, READ_PERMISSION);
-
-    importTrackedEntity(TE, null);
-
-    assertArrayEquals(new String[] {"p", "u_xE7jOejl9FI", "g_Rg8wusV7QYi"}, getReadPermission(TE));
+    assertArrayEquals(new String[] {"u_Z7870757a75", "g_ruTop9IZjHu"}, getReadPermission(uid));
   }
 
   @Test
@@ -133,12 +130,12 @@ class TrackedEntityReadPermissionImportControllerTest
     bundle.setStrategy(payload, TrackerImportStrategy.UPDATE);
 
     // another import changes the read permission after this one loaded it
-    setReadPermission(TE, "u_xE7jOejl9FI");
+    setReadPermission(TE, "u_Z7870757a75");
     trackerBundleService.commit(bundle);
     manager.clear();
 
     assertTrue(manager.get(TrackedEntity.class, TE).isInactive());
-    assertArrayEquals(new String[] {"u_xE7jOejl9FI"}, getReadPermission(TE));
+    assertArrayEquals(new String[] {"u_Z7870757a75"}, getReadPermission(TE));
   }
 
   @Test
@@ -148,10 +145,10 @@ class TrackedEntityReadPermissionImportControllerTest
     importTrackedEntity(
         TE,
         """
-        {"users": ["xE7jOejl9FI"]}
+        {"users": ["Z7870757a75"]}
         """);
 
-    assertArrayEquals(new String[] {"u_xE7jOejl9FI"}, getReadPermission(TE));
+    assertArrayEquals(new String[] {"u_Z7870757a75"}, getReadPermission(TE));
   }
 
   @Test
@@ -174,32 +171,102 @@ class TrackedEntityReadPermissionImportControllerTest
     String third = CodeGenerator.generateUid();
 
     importTrackedEntities(
-        trackedEntity(first, "{\"users\": [\"xE7jOejl9FI\"], \"userGroups\": [\"Rg8wusV7QYi\"]}"),
+        trackedEntity(first, "{\"users\": [\"Z7870757a75\"], \"userGroups\": [\"ruTop9IZjHu\"]}"),
         trackedEntity(second, null),
         trackedEntity(third, "{\"public\": true}"));
 
-    assertArrayEquals(new String[] {"u_xE7jOejl9FI", "g_Rg8wusV7QYi"}, getReadPermission(first));
+    assertArrayEquals(new String[] {"u_Z7870757a75", "g_ruTop9IZjHu"}, getReadPermission(first));
     assertArrayEquals(new String[0], getReadPermission(second));
     assertArrayEquals(new String[] {"p"}, getReadPermission(third));
 
     importTrackedEntities(
         trackedEntity(first, null),
-        trackedEntity(second, "{\"userGroups\": [\"Rg8wusV7QYi\"]}"),
+        trackedEntity(second, "{\"userGroups\": [\"ruTop9IZjHu\"]}"),
         trackedEntity(third, "{}"));
 
-    assertArrayEquals(new String[] {"u_xE7jOejl9FI", "g_Rg8wusV7QYi"}, getReadPermission(first));
-    assertArrayEquals(new String[] {"g_Rg8wusV7QYi"}, getReadPermission(second));
+    assertArrayEquals(new String[] {"u_Z7870757a75", "g_ruTop9IZjHu"}, getReadPermission(first));
+    assertArrayEquals(new String[] {"g_ruTop9IZjHu"}, getReadPermission(second));
     assertArrayEquals(new String[0], getReadPermission(third));
   }
 
-  @Test
-  void shouldFailWhenReadPermissionHasInvalidUid() {
+  @ParameterizedTest
+  @ValueSource(strings = {"abc", ""})
+  void shouldFailWhenReadPermissionHasInvalidUid(String uid) {
     String message =
-        postTrackedEntities(trackedEntity(TE, "{\"users\": [\"abc\"]}"))
+        postTrackedEntities(trackedEntity(TE, "{\"users\": [\"%s\"]}".formatted(uid)))
             .error(HttpStatus.BAD_REQUEST)
             .getMessage();
 
     assertTrue(message.contains("UID must be an alphanumeric string"), message);
+  }
+
+  @Test
+  void shouldFailWhenReadPermissionUserDoesNotExist() {
+    String uid = CodeGenerator.generateUid();
+
+    assertErrors(
+        List.of("E1329"),
+        postTrackedEntities(trackedEntity(uid, "{\"users\": [\"Z7870757a75\", \"unknownUid1\"]}")));
+
+    assertNull(manager.get(TrackedEntity.class, uid));
+  }
+
+  @Test
+  void shouldFailWhenReadPermissionUserGroupDoesNotExist() {
+    importTrackedEntity(TE, READ_PERMISSION);
+
+    // a user is not a user group
+    assertErrors(
+        List.of("E1330"),
+        postTrackedEntities(trackedEntity(TE, "{\"userGroups\": [\"Z7870757a75\"]}")));
+
+    assertArrayEquals(new String[] {"u_Z7870757a75", "g_ruTop9IZjHu"}, getReadPermission(TE));
+  }
+
+  @Test
+  void shouldFailWhenReadPermissionHasNullUid() {
+    assertErrors(
+        List.of("E1329", "E1330"),
+        postTrackedEntities(trackedEntity(TE, "{\"users\": [null], \"userGroups\": [null]}")));
+  }
+
+  @Test
+  void shouldIgnoreReadPermissionWithWarningWhenCreatingAndGranularAccessIsDisabled() {
+    disableGranularAccess();
+    String uid = CodeGenerator.generateUid();
+
+    assertWarnings(List.of("E1331"), trackedEntity(uid, READ_PERMISSION));
+
+    assertArrayEquals(new String[0], getReadPermission(uid));
+  }
+
+  @Test
+  void shouldKeepReadPermissionWithWarningWhenUpdatingAndGranularAccessIsDisabled() {
+    importTrackedEntity(TE, READ_PERMISSION);
+    disableGranularAccess();
+
+    assertWarnings(List.of("E1331"), trackedEntity(TE, "{}"));
+
+    assertArrayEquals(new String[] {"u_Z7870757a75", "g_ruTop9IZjHu"}, getReadPermission(TE));
+  }
+
+  @Test
+  void shouldIgnoreUnknownUidsWhenGranularAccessIsDisabled() {
+    disableGranularAccess();
+
+    assertWarnings(
+        List.of("E1331"),
+        trackedEntity(
+            TE, "{\"users\": [\"unknownUid1\", null], \"userGroups\": [\"unknownUid2\"]}"));
+
+    assertArrayEquals(new String[0], getReadPermission(TE));
+  }
+
+  @Test
+  void shouldNotWarnWhenTrackedEntityHasNoReadPermissionAndGranularAccessIsDisabled() {
+    disableGranularAccess();
+
+    assertWarnings(List.of(), trackedEntity(TE, null));
   }
 
   /** An async import stores the payload as JSON, which the import job then reads. */
@@ -209,8 +276,8 @@ class TrackedEntityReadPermissionImportControllerTest
     ReadPermission readPermission =
         ReadPermission.builder()
             .publicAccess(true)
-            .users(Set.of(UID.of("xE7jOejl9FI")))
-            .userGroups(Set.of(UID.of("Rg8wusV7QYi")))
+            .users(Set.of(UID.of("Z7870757a75")))
+            .userGroups(Set.of(UID.of("ruTop9IZjHu")))
             .build();
     org.hisp.dhis.tracker.imports.domain.TrackedEntity trackedEntity =
         org.hisp.dhis.tracker.imports.domain.TrackedEntity.builder()
@@ -241,6 +308,42 @@ class TrackedEntityReadPermissionImportControllerTest
     return POST(
         "/tracker?async=false",
         "{\"trackedEntities\": [%s]}".formatted(String.join(",", trackedEntities)));
+  }
+
+  private void enableGranularAccess() {
+    config
+        .getProperties()
+        .setProperty(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED.getKey(), "on");
+  }
+
+  /** Imports the tracked entity and asserts the import succeeds with the given warnings. */
+  private void assertWarnings(List<String> expected, String trackedEntity) {
+    List<String> warningCodes =
+        POST(
+                "/tracker?async=false&reportMode=WARNINGS",
+                "{\"trackedEntities\": [%s]}".formatted(trackedEntity))
+            .content(HttpStatus.OK)
+            .getObject("validationReport")
+            .getList("warningReports", JsonObject.class)
+            .stream()
+            .map(warning -> warning.getString("warningCode").string())
+            .toList();
+    assertEquals(expected, warningCodes);
+    manager.clear();
+  }
+
+  private void assertErrors(List<String> expected, HttpResponse response) {
+    List<String> errorCodes =
+        response
+            .content(HttpStatus.CONFLICT)
+            .getObject("validationReport")
+            .getList("errorReports", JsonObject.class)
+            .stream()
+            .map(error -> error.getString("errorCode").string())
+            .sorted()
+            .toList();
+    assertEquals(expected, errorCodes);
+    manager.clear();
   }
 
   private static String trackedEntity(String uid, String readPermission) {

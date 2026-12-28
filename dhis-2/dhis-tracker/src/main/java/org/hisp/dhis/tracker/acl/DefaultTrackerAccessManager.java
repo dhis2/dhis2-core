@@ -30,6 +30,7 @@
 package org.hisp.dhis.tracker.acl;
 
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1000;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1063;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1096;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1097;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1098;
@@ -38,7 +39,6 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1102;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1105;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1324;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1325;
-import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1327;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1328;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4019;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4020;
@@ -199,16 +199,12 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
   }
 
   @Override
-  public List<ErrorMessage> canCreate(
-      @Nonnull UserDetails user,
-      @Nonnull Enrollment enrollment,
-      @CheckForNull TrackedEntity payloadTrackedEntity) {
+  public List<ErrorMessage> canCreate(@Nonnull UserDetails user, @Nonnull Enrollment enrollment) {
     if (user.isSuper()) {
       return List.of();
     }
 
     List<ErrorMessage> errors = new ArrayList<>(validateEnrollmentAccess(user, enrollment));
-    checkTrackedEntityGranularReadPermission(errors, user, payloadTrackedEntity);
 
     OrganisationUnit enrollmentOrgUnit = enrollment.getOrganisationUnit();
     checkOrgUnitInCaptureScope(errors, user, enrollmentOrgUnit);
@@ -245,7 +241,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
       return List.of();
     }
 
-    return new ArrayList<>(canCreate(user, enrollment, null));
+    return new ArrayList<>(canCreate(user, enrollment));
   }
 
   private List<ErrorMessage> validateEnrollmentAccess(
@@ -458,18 +454,12 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
   }
 
   @Override
-  public List<ErrorMessage> canCreate(
-      UserDetails user,
-      @Nonnull Relationship relationship,
-      @CheckForNull TrackedEntity payloadFrom,
-      @CheckForNull TrackedEntity payloadTo) {
+  public List<ErrorMessage> canCreate(UserDetails user, @Nonnull Relationship relationship) {
     if (user.isSuper()) return List.of();
     List<ErrorMessage> errors = new ArrayList<>(canWrite(user, relationship));
     if (!relationship.getRelationshipType().isBidirectional()) {
       errors.addAll(canRead(user, relationship.getTo()));
     }
-    checkTrackedEntityGranularReadPermission(errors, user, payloadFrom);
-    checkTrackedEntityGranularReadPermission(errors, user, payloadTo);
     return errors;
   }
 
@@ -703,15 +693,16 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
   }
 
   /**
-   * The tracked entity is {@code null} if it is not stored yet. The {@code canCreate} methods
-   * receive it separately in that case.
+   * Reports a tracked entity the user has no read permission to as if it did not exist.
+   *
+   * <p>The tracked entity is {@code null} if it is created in the same payload. The import
+   * validation has already checked its read permission in that case.
    */
   private void checkTrackedEntityGranularReadPermission(
       List<ErrorMessage> errors, UserDetails user, @CheckForNull TrackedEntity trackedEntity) {
     if (trackedEntity != null
         && !TrackerPermissionTokens.canRead(trackedEntity.getReadPermission(), user, config)) {
-      errors.add(
-          new ErrorMessage(E1327, user.getUid(), List.of(user.getUid(), trackedEntity.getUid())));
+      errors.add(new ErrorMessage(E1063, user.getUid(), List.of(trackedEntity.getUid())));
     }
   }
 }

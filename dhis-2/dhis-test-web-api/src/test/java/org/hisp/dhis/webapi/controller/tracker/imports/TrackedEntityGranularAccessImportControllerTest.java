@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.webapi.controller.tracker.imports;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -40,6 +41,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
@@ -56,6 +58,7 @@ import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
 import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserGroup;
 import org.hisp.dhis.user.UserRole;
 import org.hisp.dhis.webapi.controller.tracker.TestSetup;
 import org.junit.jupiter.api.AfterEach;
@@ -70,6 +73,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 class TrackedEntityGranularAccessImportControllerTest
     extends PostgresControllerIntegrationTestBase {
   private static final String TE_TYPE = "ja8NY4PW7Xm";
+
+  private static final String OTHER_TE_TYPE = "Ip8NY4PW7Xm";
 
   private static final String ORG_UNIT = "h4w96yEMlzO";
 
@@ -94,12 +99,21 @@ class TrackedEntityGranularAccessImportControllerTest
   /** Bidirectional relationship type between two tracked entities of {@link #TE_TYPE}. */
   private static final String RELATIONSHIP_TYPE = "m1575931405";
 
+  /** Bidirectional relationship type from a tracked entity of {@link #TE_TYPE} to an enrollment. */
+  private static final String TE_TO_ENROLLMENT_TYPE = "xLmPUYJX8Ks";
+
+  /** Bidirectional relationship type from a tracked entity of {@link #TE_TYPE} to an event. */
+  private static final String TE_TO_EVENT_TYPE = "TV9oB9LT3sh";
+
   private static final String SUPERUSER = "tTgjgobT1oS";
 
   private static final String USER = "Z7870757a75";
 
   /** User group {@link #USER} is a member of. */
   private static final String USER_GROUP = "ruTop9IZjHu";
+
+  /** User group {@link #USER} is not a member of. */
+  private static final String OTHER_USER_GROUP = "xfHoY6IZSWI";
 
   private static final String ONLY_USER = "{\"users\": [\"%s\"]}".formatted(USER);
 
@@ -123,9 +137,7 @@ class TrackedEntityGranularAccessImportControllerTest
     ProgramStage programStage = manager.get(ProgramStage.class, PROGRAM_STAGE);
     programStage.getSharing().setPublicAccess("rwrw----");
     manager.update(programStage);
-    RelationshipType relationshipType = manager.get(RelationshipType.class, RELATIONSHIP_TYPE);
-    relationshipType.getSharing().setPublicAccess("rwrw----");
-    manager.update(relationshipType);
+    shareRelationshipType(RELATIONSHIP_TYPE);
     for (CategoryOption option :
         manager.get(CategoryOptionCombo.class, EVENT_AOC).getCategoryOptions()) {
       option.getSharing().setPublicAccess("rwrw----");
@@ -196,10 +208,164 @@ class TrackedEntityGranularAccessImportControllerTest
   }
 
   @Test
-  void shouldFailToUpdateTrackedEntityWhenUserHasNoReadPermission() {
+  void shouldReportTrackedEntityEnrollmentAndEventAsMissingWhenUserHasNoReadPermission() {
+    setReadPermission(TE, "u_" + USER);
     switchContextToUser(user);
+    String event = CodeGenerator.generateUid();
+    assertImported(events(event(event)));
+    hide(TE);
+    String newUid = CodeGenerator.generateUid();
 
-    assertErrors(Set.of("E1327"), trackedEntities(trackedEntity(TE, null)));
+    assertAll(
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1063"), "UPDATE", TE, uid -> trackedEntities(trackedEntity(uid, null))),
+        // invalid payloads must not reveal the tracked entity either
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1063"),
+                "UPDATE",
+                TE,
+                uid -> trackedEntities(trackedEntity(uid, "{\"users\": [\"unknownUid1\"]}"))),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1063"),
+                "UPDATE",
+                TE,
+                uid -> trackedEntities(trackedEntity(uid, null).replace(TE_TYPE, OTHER_TE_TYPE))),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1068"),
+                "CREATE_AND_UPDATE",
+                TE,
+                uid -> enrollments(enrollment(newUid, uid))),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1081"), "UPDATE", TE_ENROLLMENT, uid -> enrollments(enrollment(uid, TE))),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1081"),
+                "DELETE",
+                TE_ENROLLMENT,
+                uid -> uidOnly("enrollments", "enrollment", uid)),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1079", "E1313"),
+                "CREATE_AND_UPDATE",
+                TE_ENROLLMENT,
+                uid -> events(event(newUid, uid))),
+        () -> assertReportedAsMissing(Set.of("E1032"), "UPDATE", event, uid -> events(event(uid))),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1032"), "DELETE", event, uid -> uidOnly("events", "event", uid)));
+  }
+
+  @Test
+  void shouldReportRelationshipItemsAndRelationshipsAsMissingWhenUserHasNoReadPermission() {
+    shareRelationshipType(TE_TO_ENROLLMENT_TYPE);
+    shareRelationshipType(TE_TO_EVENT_TYPE);
+    setReadPermission(TE, "u_" + USER);
+    setReadPermission(OTHER_TE, "u_" + USER);
+    switchContextToUser(user);
+    String event = CodeGenerator.generateUid();
+    String toTrackedEntity = CodeGenerator.generateUid();
+    String toEnrollment = CodeGenerator.generateUid();
+    String toEvent = CodeGenerator.generateUid();
+    assertImported(events(event(event)));
+    // the user can write all of them while the tracked entity is readable
+    assertImported(relationships(relationship(toTrackedEntity, OTHER_TE, TE)));
+    assertImported(relationships(relationshipToEnrollment(toEnrollment, TE_ENROLLMENT)));
+    assertImported(relationships(relationshipToEvent(toEvent, event)));
+    hide(TE);
+    String newUid = CodeGenerator.generateUid();
+
+    assertAll(
+        () ->
+            assertReportedAsMissing(
+                Set.of("E4012"),
+                "CREATE_AND_UPDATE",
+                TE,
+                uid -> relationships(relationship(newUid, OTHER_TE, uid))),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E4012"),
+                "CREATE_AND_UPDATE",
+                TE_ENROLLMENT,
+                uid -> relationships(relationshipToEnrollment(newUid, uid))),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E4012"),
+                "CREATE_AND_UPDATE",
+                event,
+                uid -> relationships(relationshipToEvent(newUid, uid))),
+        () -> assertRelationshipDeleteReportedAsMissing(toTrackedEntity),
+        () -> assertRelationshipDeleteReportedAsMissing(toEnrollment),
+        () -> assertRelationshipDeleteReportedAsMissing(toEvent));
+  }
+
+  @Test
+  void shouldDeleteUnidirectionalRelationshipOnlyWhenToTrackedEntityIsReadable() {
+    RelationshipType relationshipType = manager.get(RelationshipType.class, RELATIONSHIP_TYPE);
+    relationshipType.setBidirectional(false);
+    manager.update(relationshipType);
+    setReadPermission(TE, "u_" + USER);
+    setReadPermission(OTHER_TE, "u_" + USER);
+    switchContextToUser(user);
+    String relationship = CodeGenerator.generateUid();
+    assertImported(relationships(relationship(relationship, TE, OTHER_TE)));
+
+    hide(OTHER_TE);
+    assertRelationshipDeleteReportedAsMissing(relationship);
+
+    switchContextToUser(userService.getUser(SUPERUSER));
+    setReadPermission(OTHER_TE, "u_" + USER);
+    switchContextToUser(user);
+    delete("relationships", "relationship", relationship).content(HttpStatus.OK);
+  }
+
+  @Test
+  void shouldReportSoftDeletedObjectsAsMissingWhenUserHasNoReadPermission() {
+    switchContextToUser(userService.getUser(SUPERUSER));
+    String trackedEntity = CodeGenerator.generateUid();
+    String enrollment = CodeGenerator.generateUid();
+    String event = CodeGenerator.generateUid();
+    String relationship = CodeGenerator.generateUid();
+    assertImported(
+        "{\"trackedEntities\": [%s], \"enrollments\": [%s], \"events\": [%s]}"
+            .formatted(
+                trackedEntity(trackedEntity, null),
+                enrollment(enrollment, trackedEntity),
+                event(event, enrollment)));
+    assertImported(relationships(relationship(relationship, trackedEntity, TE)));
+    delete("relationships", "relationship", relationship).content(HttpStatus.OK);
+    delete("events", "event", event).content(HttpStatus.OK);
+    delete("enrollments", "enrollment", enrollment).content(HttpStatus.OK);
+    delete("trackedEntities", "trackedEntity", trackedEntity).content(HttpStatus.OK);
+
+    // a user who can read them is told they are deleted
+    assertErrors(Set.of("E1114"), trackedEntities(trackedEntity(trackedEntity, null)));
+    assertErrors(Set.of("E1113"), enrollments(enrollment(enrollment, trackedEntity)));
+    assertErrors(Set.of("E1082"), events(event(event, enrollment)));
+    assertErrors(Set.of("E4017"), relationships(relationship(relationship, trackedEntity, TE)));
+
+    switchContextToUser(user);
+    assertAll(
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1063"),
+                "UPDATE",
+                trackedEntity,
+                uid -> trackedEntities(trackedEntity(uid, null))),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1081"),
+                "UPDATE",
+                enrollment,
+                uid -> enrollments(enrollment(uid, trackedEntity))),
+        () ->
+            assertReportedAsMissing(
+                Set.of("E1032"), "UPDATE", event, uid -> events(event(uid, enrollment))),
+        () -> assertRelationshipDeleteReportedAsMissing(relationship));
   }
 
   @Test
@@ -226,7 +392,7 @@ class TrackedEntityGranularAccessImportControllerTest
     grantManageAuthority();
     switchContextToUser(user);
 
-    assertErrors(Set.of("E1327"), trackedEntities(trackedEntity(TE, PUBLIC)));
+    assertErrors(Set.of("E1063"), trackedEntities(trackedEntity(TE, PUBLIC)));
   }
 
   @Test
@@ -234,15 +400,6 @@ class TrackedEntityGranularAccessImportControllerTest
     grantManageAuthority();
     setReadPermission(TE, "u_" + USER);
     switchContextToUser(user);
-
-    assertImported(trackedEntities(trackedEntity(TE, PUBLIC)));
-
-    assertReadPermission(TE, "p");
-  }
-
-  @Test
-  void shouldUpdateReadPermissionWhenUserIsSuperuser() {
-    switchContextToUser(userService.getUser(SUPERUSER));
 
     assertImported(trackedEntities(trackedEntity(TE, PUBLIC)));
 
@@ -259,36 +416,11 @@ class TrackedEntityGranularAccessImportControllerTest
   }
 
   @Test
-  void shouldFailToWriteEnrollmentWhenUserHasNoReadPermission() {
-    switchContextToUser(user);
-
-    assertErrors(Set.of("E1327"), enrollments(enrollment(CodeGenerator.generateUid(), OTHER_TE)));
-    assertErrors(Set.of("E1327"), enrollments(enrollment(TE_ENROLLMENT, TE)));
-    assertContainsError("E1327", delete("enrollments", "enrollment", TE_ENROLLMENT));
-  }
-
-  @Test
   void shouldUpdateEnrollmentWhenUserHasReadPermission() {
     setReadPermission(TE, "u_" + USER);
     switchContextToUser(user);
 
     assertImported(enrollments(enrollment(TE_ENROLLMENT, TE)));
-  }
-
-  @Test
-  void shouldFailToWriteEventWhenUserHasNoReadPermission() {
-    setReadPermission(TE, "u_" + USER);
-    switchContextToUser(user);
-    String event = CodeGenerator.generateUid();
-    assertImported(events(event(event)));
-
-    switchContextToUser(userService.getUser(SUPERUSER));
-    setReadPermission(TE);
-    switchContextToUser(user);
-
-    assertErrors(Set.of("E1327"), events(event(CodeGenerator.generateUid())));
-    assertErrors(Set.of("E1327"), events(event(event)));
-    assertContainsError("E1327", delete("events", "event", event));
   }
 
   @Test
@@ -299,7 +431,7 @@ class TrackedEntityGranularAccessImportControllerTest
 
     // the event is rejected with E5000 as its enrollment is invalid
     assertErrors(
-        Set.of("E1327", "E5000"),
+        Set.of("E1068", "E5000"),
         "{\"trackedEntities\": [%s], \"enrollments\": [%s], \"events\": [%s]}"
             .formatted(
                 trackedEntity(trackedEntity, null),
@@ -323,7 +455,7 @@ class TrackedEntityGranularAccessImportControllerTest
             .as(JsonObject.class);
     manager.clear();
 
-    assertEquals(Set.of("E1327"), errorCodes(report));
+    assertEquals(Set.of("E1068"), errorCodes(report));
     assertReadPermission(trackedEntity);
     assertNull(manager.get(Enrollment.class, enrollment));
   }
@@ -340,54 +472,18 @@ class TrackedEntityGranularAccessImportControllerTest
   }
 
   @Test
-  void shouldFailToCreateRelationshipWhenOneTrackedEntityIsNotReadable() {
-    setReadPermission(TE, "u_" + USER);
-    switchContextToUser(user);
-
-    assertErrors(
-        Set.of("E1327"), "{\"relationships\": [%s]}".formatted(relationship(TE, OTHER_TE)));
-  }
-
-  @Test
   void shouldFailToCreateRelationshipWhenTrackedEntityInSamePayloadIsNotReadable() {
     setReadPermission(TE, "u_" + USER);
     switchContextToUser(user);
     String uid = CodeGenerator.generateUid();
 
     assertErrors(
-        Set.of("E1327"),
+        Set.of("E4012"),
         "{\"trackedEntities\": [%s], \"relationships\": [%s]}"
             .formatted(trackedEntity(uid, null), relationship(TE, uid)));
     assertImported(
         "{\"trackedEntities\": [%s], \"relationships\": [%s]}"
             .formatted(trackedEntity(uid, ONLY_USER), relationship(TE, uid)));
-  }
-
-  @Test
-  void shouldFailToCreateUnidirectionalRelationshipWhenToTrackedEntityIsNotReadable() {
-    RelationshipType relationshipType = manager.get(RelationshipType.class, RELATIONSHIP_TYPE);
-    relationshipType.setBidirectional(false);
-    manager.update(relationshipType);
-    setReadPermission(TE, "u_" + USER);
-    switchContextToUser(user);
-
-    assertErrors(
-        Set.of("E1327"), "{\"relationships\": [%s]}".formatted(relationship(TE, OTHER_TE)));
-  }
-
-  @Test
-  void shouldFailToDeleteRelationshipWhenOneTrackedEntityIsNotReadable() {
-    setReadPermission(TE, "u_" + USER);
-    setReadPermission(OTHER_TE, "u_" + USER);
-    switchContextToUser(user);
-    String uid = CodeGenerator.generateUid();
-    assertImported("{\"relationships\": [%s]}".formatted(relationship(uid, TE, OTHER_TE)));
-
-    switchContextToUser(userService.getUser(SUPERUSER));
-    setReadPermission(OTHER_TE);
-    switchContextToUser(user);
-
-    assertContainsError("E1327", delete("relationships", "relationship", uid));
   }
 
   @Test
@@ -408,8 +504,7 @@ class TrackedEntityGranularAccessImportControllerTest
     assertImported(payload);
     assertImported(payload);
     assertReadPermission(trackedEntity);
-    assertImported(
-        "{\"relationships\": [%s]}".formatted(relationship(relationship, trackedEntity, TE)));
+    assertImported(relationships(relationship(relationship, trackedEntity, TE)));
 
     delete("relationships", "relationship", relationship).content(HttpStatus.OK);
     delete("events", "event", event).content(HttpStatus.OK);
@@ -426,6 +521,85 @@ class TrackedEntityGranularAccessImportControllerTest
     assertImported(enrollments(enrollment(TE_ENROLLMENT, TE)));
   }
 
+  @Test
+  void shouldImportReadPermissionWhenUserHasNoAccessToUserGroup() {
+    UserGroup userGroup = manager.get(UserGroup.class, OTHER_USER_GROUP);
+    userGroup.getSharing().setPublicAccess("--------");
+    manager.update(userGroup);
+    grantManageAuthority();
+    switchContextToUser(user);
+    assertTrue(manager.getByUid(UserGroup.class, List.of(OTHER_USER_GROUP)).isEmpty());
+    String uid = CodeGenerator.generateUid();
+
+    assertImported(
+        trackedEntities(
+            trackedEntity(uid, "{\"userGroups\": [\"%s\"]}".formatted(OTHER_USER_GROUP))));
+
+    assertReadPermission(uid, "g_" + OTHER_USER_GROUP);
+  }
+
+  @Test
+  void shouldFailWhenReadPermissionHasNullUidAndPayloadHasEnrollmentAndRelationship() {
+    grantManageAuthority();
+    switchContextToUser(user);
+    String trackedEntity = CodeGenerator.generateUid();
+
+    assertContainsError(
+        "E1329",
+        POST(
+            "/tracker?async=false",
+            "{\"trackedEntities\": [%s], \"enrollments\": [%s], \"relationships\": [%s]}"
+                .formatted(
+                    trackedEntity(trackedEntity, "{\"users\": [null]}"),
+                    enrollment(CodeGenerator.generateUid(), trackedEntity),
+                    relationship(trackedEntity, TE))));
+  }
+
+  /** Asserts that a hidden object gives the expected errors, and a missing one the same errors. */
+  private void assertReportedAsMissing(
+      Set<String> expectedCodes,
+      String importStrategy,
+      String hiddenUid,
+      UnaryOperator<String> payload) {
+    String missingUid = CodeGenerator.generateUid();
+
+    List<String> hidden = errors(importStrategy, payload.apply(hiddenUid));
+    List<String> missing = errors(importStrategy, payload.apply(missingUid));
+
+    assertEquals(
+        expectedCodes,
+        hidden.stream().map(error -> error.split(" ")[0]).collect(Collectors.toSet()));
+    assertEquals(
+        missing.stream().map(error -> error.replace(missingUid, hiddenUid)).toList(), hidden);
+  }
+
+  private void assertRelationshipDeleteReportedAsMissing(String relationship) {
+    assertReportedAsMissing(
+        Set.of("E4016"),
+        "DELETE",
+        relationship,
+        uid -> uidOnly("relationships", "relationship", uid));
+  }
+
+  /** Takes away the read permission of {@link #user}, who stays the current user. */
+  private void hide(String trackedEntity) {
+    switchContextToUser(userService.getUser(SUPERUSER));
+    setReadPermission(trackedEntity);
+    switchContextToUser(user);
+  }
+
+  private List<String> errors(String importStrategy, String payload) {
+    JsonObject report =
+        POST("/tracker?async=false&importStrategy=" + importStrategy, payload)
+            .content(HttpStatus.CONFLICT)
+            .as(JsonObject.class);
+    manager.clear();
+    return report.getObject("validationReport").getList("errorReports", JsonObject.class).stream()
+        .map(e -> e.getString("errorCode").string() + " " + e.getString("message").string())
+        .sorted()
+        .toList();
+  }
+
   private void assertImported(String payload) {
     POST("/tracker?async=false", payload).content(HttpStatus.OK);
     manager.clear();
@@ -433,9 +607,7 @@ class TrackedEntityGranularAccessImportControllerTest
 
   private HttpResponse delete(String collection, String uidField, String uid) {
     HttpResponse response =
-        POST(
-            "/tracker?async=false&importStrategy=DELETE",
-            "{\"%s\": [{\"%s\": \"%s\"}]}".formatted(collection, uidField, uid));
+        POST("/tracker?async=false&importStrategy=DELETE", uidOnly(collection, uidField, uid));
     manager.clear();
     return response;
   }
@@ -487,6 +659,20 @@ class TrackedEntityGranularAccessImportControllerTest
     manager.update(managed);
     manager.flush();
     user = managed;
+  }
+
+  private void shareRelationshipType(String uid) {
+    RelationshipType relationshipType = manager.get(RelationshipType.class, uid);
+    relationshipType.getSharing().setPublicAccess("rwrw----");
+    manager.update(relationshipType);
+  }
+
+  private static String uidOnly(String collection, String uidField, String uid) {
+    return "{\"%s\": [{\"%s\": \"%s\"}]}".formatted(collection, uidField, uid);
+  }
+
+  private static String relationships(String relationship) {
+    return "{\"relationships\": [%s]}".formatted(relationship);
   }
 
   private static String trackedEntities(String trackedEntity) {
@@ -552,14 +738,27 @@ class TrackedEntityGranularAccessImportControllerTest
   }
 
   private static String relationship(String uid, String from, String to) {
+    return relationship(uid, RELATIONSHIP_TYPE, from, "trackedEntity", to);
+  }
+
+  private static String relationshipToEnrollment(String uid, String enrollment) {
+    return relationship(uid, TE_TO_ENROLLMENT_TYPE, OTHER_TE, "enrollment", enrollment);
+  }
+
+  private static String relationshipToEvent(String uid, String event) {
+    return relationship(uid, TE_TO_EVENT_TYPE, OTHER_TE, "event", event);
+  }
+
+  private static String relationship(
+      String uid, String type, String from, String toField, String to) {
     return """
         {
           "relationship": "%s",
           "relationshipType": "%s",
           "from": {"trackedEntity": {"trackedEntity": "%s"}},
-          "to": {"trackedEntity": {"trackedEntity": "%s"}}
+          "to": {"%s": {"%s": "%s"}}
         }
         """
-        .formatted(uid, RELATIONSHIP_TYPE, from, to);
+        .formatted(uid, type, from, toField, toField, to);
   }
 }

@@ -402,7 +402,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     assertNotNull(trackedEntity);
     Enrollment enrollment = trackedEntity.getEnrollments().iterator().next();
     // Can create enrollment
-    assertNoErrors(trackerAccessManager.canCreate(userDetails, enrollment, null));
+    assertNoErrors(trackerAccessManager.canCreate(userDetails, enrollment));
     // Can update enrollment
     assertNoErrors(
         trackerAccessManager.canUpdate(
@@ -417,12 +417,12 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     // Cannot create enrollment if enrollmentOU is outside capture scope
     // even if user is owner.
     enrollment.setOrganisationUnit(orgUnitB);
-    assertHasErrorMessage(trackerAccessManager.canCreate(userDetails, enrollment, null), E1000);
+    assertHasErrorMessage(trackerAccessManager.canCreate(userDetails, enrollment), E1000);
     enrollment.setOrganisationUnit(orgUnitA);
     // Transferring ownership to orgUnitB. user is no longer owner
     trackerOwnershipManager.transferOwnership(trackedEntity, programA.getUID(), orgUnitB.getUID());
     // Cannot create enrollment if not owner
-    assertHasErrorMessage(trackerAccessManager.canCreate(userDetails, enrollment, null), E1102);
+    assertHasErrorMessage(trackerAccessManager.canCreate(userDetails, enrollment), E1102);
     // Cannot update enrollment if not owner
     assertHasErrorMessage(
         trackerAccessManager.canUpdate(
@@ -452,7 +452,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     assertNotNull(trackedEntity);
     Enrollment enrollment = trackedEntity.getEnrollments().iterator().next();
     // Cannot create enrollment if enrollmentOU falls outside capture scope
-    assertHasError(trackerAccessManager.canCreate(userDetails, enrollment, null));
+    assertHasError(trackerAccessManager.canCreate(userDetails, enrollment));
     // Can update enrollment if ownerOU falls inside search scope
     assertNoErrors(
         trackerAccessManager.canUpdate(
@@ -469,7 +469,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     trackerOwnershipManager.transferOwnership(trackedEntity, programA.getUID(), orgUnitB.getUID());
     // Cannot create enrollment if enrollmentOU falls outside capture scope,
     // even if user is owner
-    assertHasErrorMessage(trackerAccessManager.canCreate(userDetails, enrollment, null), E1000);
+    assertHasErrorMessage(trackerAccessManager.canCreate(userDetails, enrollment), E1000);
     // Can update enrollment
     assertNoErrors(
         trackerAccessManager.canUpdate(
@@ -491,7 +491,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     user.setTeiSearchOrganisationUnits(Sets.newHashSet(orgUnitA, orgUnitB));
     userDetails.getUserSearchOrgUnitIds().addAll(List.of(orgUnitA.getUid(), orgUnitB.getUid()));
     // Cannot create enrollment if enrollment OU is outside capture scope
-    assertHasErrorMessage(trackerAccessManager.canCreate(userDetails, enrollment, null), E1000);
+    assertHasErrorMessage(trackerAccessManager.canCreate(userDetails, enrollment), E1000);
     // Can update enrollment if ownerOU is in search scope
     assertNoErrors(
         trackerAccessManager.canUpdate(
@@ -507,7 +507,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     // Adding org unitA to user's capture scope
     userDetails.getUserOrgUnitIds().add(orgUnitA.getUid());
     // Can create enrollment if enrollment OU is in capture scope
-    assertNoErrors(trackerAccessManager.canCreate(userDetails, enrollment, null));
+    assertNoErrors(trackerAccessManager.canCreate(userDetails, enrollment));
     // Can delete enrollment if enrollment OU is in capture scope
     assertNoErrors(trackerAccessManager.canDelete(userDetails, enrollment));
   }
@@ -628,7 +628,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
   @Test
   void shouldFailToCreateEnrollmentWhenUserLacksCategoryOptionWriteAccess() {
     assertEnrollmentCategoryOptionAccessFails(
-        (userDetails, enrollment) -> trackerAccessManager.canCreate(userDetails, enrollment, null));
+        (userDetails, enrollment) -> trackerAccessManager.canCreate(userDetails, enrollment));
   }
 
   @Test

@@ -33,14 +33,17 @@ import static org.hisp.dhis.test.TestBase.createOrganisationUnit;
 import static org.hisp.dhis.test.utils.Assertions.assertIsEmpty;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1005;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1049;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1332;
 import static org.hisp.dhis.tracker.imports.validation.validator.AssertValidations.assertHasError;
 import static org.mockito.Mockito.when;
 
+import java.util.Set;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.tracker.TrackerIdSchemeParams;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.domain.MetadataIdentifier;
+import org.hisp.dhis.tracker.imports.domain.ReadPermission;
 import org.hisp.dhis.tracker.imports.domain.TrackedEntity;
 import org.hisp.dhis.tracker.imports.preheat.TrackerPreheat;
 import org.hisp.dhis.tracker.imports.validation.Reporter;
@@ -112,6 +115,53 @@ class MetaValidatorTest {
     validator.validate(reporter, bundle, te);
 
     assertHasError(reporter, te, E1005);
+  }
+
+  @Test
+  void shouldFailWhenReadPermissionIsPublicAndHasUser() {
+    when(preheat.isGranularAccessEnabled()).thenReturn(true);
+    UID user = UID.generate();
+    TrackedEntity te = teWithReadPermission(Set.of(user), null);
+    te.getReadPermission().setPublicAccess(true);
+    when(preheat.hasReadPermissionUser(user)).thenReturn(true);
+
+    validator.validate(reporter, bundle, te);
+
+    assertHasError(reporter, te, E1332);
+  }
+
+  @Test
+  void shouldFailWhenReadPermissionIsPublicAndHasUserGroup() {
+    when(preheat.isGranularAccessEnabled()).thenReturn(true);
+    UID userGroup = UID.generate();
+    TrackedEntity te = teWithReadPermission(null, Set.of(userGroup));
+    te.getReadPermission().setPublicAccess(true);
+    when(preheat.hasReadPermissionUserGroup(userGroup)).thenReturn(true);
+
+    validator.validate(reporter, bundle, te);
+
+    assertHasError(reporter, te, E1332);
+  }
+
+  @Test
+  void shouldPassWhenReadPermissionIsPublicAndHasNoUsersOrUserGroups() {
+    when(preheat.isGranularAccessEnabled()).thenReturn(true);
+    TrackedEntity te = teWithReadPermission(Set.of(), null);
+    te.getReadPermission().setPublicAccess(true);
+
+    validator.validate(reporter, bundle, te);
+
+    assertIsEmpty(reporter.getErrors());
+  }
+
+  private TrackedEntity teWithReadPermission(Set<UID> users, Set<UID> userGroups) {
+    when(preheat.getOrganisationUnit(MetadataIdentifier.ofUid(ORG_UNIT_UID)))
+        .thenReturn(createOrganisationUnit('A'));
+    when(preheat.getTrackedEntityType(MetadataIdentifier.ofUid(TRACKED_ENTITY_TYPE_UID)))
+        .thenReturn(new TrackedEntityType());
+    TrackedEntity te = validTe();
+    te.setReadPermission(ReadPermission.builder().users(users).userGroups(userGroups).build());
+    return te;
   }
 
   private TrackedEntity validTe() {

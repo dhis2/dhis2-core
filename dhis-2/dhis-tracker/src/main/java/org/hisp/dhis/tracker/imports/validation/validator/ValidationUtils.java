@@ -68,6 +68,7 @@ import org.hisp.dhis.program.ValidationStrategy;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.tracker.TrackerIdSchemeParams;
 import org.hisp.dhis.tracker.TrackerType;
+import org.hisp.dhis.tracker.acl.TrackerPermissionTokens;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.bundle.TrackerObjectsMapper;
 import org.hisp.dhis.tracker.imports.domain.Attribute;
@@ -75,6 +76,7 @@ import org.hisp.dhis.tracker.imports.domain.DataValue;
 import org.hisp.dhis.tracker.imports.domain.Event;
 import org.hisp.dhis.tracker.imports.domain.MetadataIdentifier;
 import org.hisp.dhis.tracker.imports.domain.Note;
+import org.hisp.dhis.tracker.imports.domain.ReadPermission;
 import org.hisp.dhis.tracker.imports.domain.TrackerDto;
 import org.hisp.dhis.tracker.imports.preheat.TrackerPreheat;
 import org.hisp.dhis.tracker.imports.programrule.ProgramRuleIssue;
@@ -84,6 +86,7 @@ import org.hisp.dhis.tracker.imports.validation.ValidationCode;
 import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.model.TrackedEntityAttributeValue;
+import org.hisp.dhis.tracker.model.TrackerEvent;
 import org.hisp.dhis.user.UserDetails;
 import org.locationtech.jts.geom.Geometry;
 
@@ -262,32 +265,68 @@ public class ValidationUtils {
             });
   }
 
-  public static boolean trackedEntityExists(TrackerBundle bundle, UID te) {
-    return bundle.getPreheat().getTrackedEntity(te) != null
-        || bundle.findTrackedEntityByUid(te).isPresent();
+  /**
+   * Returns true if granular access control keeps the user from reading the stored tracked entity.
+   * The import must report the same errors for it, and for its enrollments, events and
+   * relationships, as if they did not exist.
+   */
+  public static boolean isHidden(
+      @Nonnull TrackerBundle bundle, @CheckForNull TrackedEntity trackedEntity) {
+    return trackedEntity != null && !canRead(bundle, trackedEntity.getReadPermission());
   }
 
-  /** Returns {@code null} if the tracked entity is already stored or not in the payload. */
-  @CheckForNull
-  public static TrackedEntity findPayloadTrackedEntity(
-      @Nonnull TrackerBundle bundle, @CheckForNull UID trackedEntity) {
-    if (trackedEntity == null || bundle.getPreheat().getTrackedEntity(trackedEntity) != null) {
-      return null;
+  /** Like {@link #isHidden(TrackerBundle, TrackedEntity)} for the enrollment's tracked entity. */
+  public static boolean isHidden(
+      @Nonnull TrackerBundle bundle, @CheckForNull Enrollment enrollment) {
+    return enrollment != null && isHidden(bundle, enrollment.getTrackedEntity());
+  }
+
+  /** Like {@link #isHidden(TrackerBundle, TrackedEntity)} for the event's tracked entity. */
+  public static boolean isHidden(@Nonnull TrackerBundle bundle, @CheckForNull TrackerEvent event) {
+    return event != null && isHidden(bundle, event.getEnrollment());
+  }
+
+  private static boolean canRead(TrackerBundle bundle, @CheckForNull String[] readPermission) {
+    return TrackerPermissionTokens.canRead(
+        readPermission, bundle.getUser(), bundle.getPreheat().isGranularAccessEnabled());
+  }
+
+  /**
+   * Returns true if the tracked entity is stored or in the payload, and the user can read it. See
+   * {@link #isHidden(TrackerBundle, TrackedEntity)}.
+   */
+  public static boolean trackedEntityExists(TrackerBundle bundle, UID te) {
+    TrackedEntity trackedEntity = bundle.getPreheat().getTrackedEntity(te);
+    if (trackedEntity != null) {
+      return !isHidden(bundle, trackedEntity);
     }
     return bundle
-        .findTrackedEntityByUid(trackedEntity)
-        .map(te -> TrackerObjectsMapper.map(bundle.getPreheat(), te, bundle.getUser()))
-        .orElse(null);
+        .findTrackedEntityByUid(te)
+        .filter(payload -> canRead(bundle, readPermission(payload)))
+        .isPresent();
+  }
+
+  @CheckForNull
+  private static String[] readPermission(
+      org.hisp.dhis.tracker.imports.domain.TrackedEntity trackedEntity) {
+    ReadPermission readPermission = trackedEntity.getReadPermission();
+    return readPermission == null ? null : TrackerObjectsMapper.map(readPermission);
   }
 
   public static boolean enrollmentExist(TrackerBundle bundle, UID enrollment) {
-    return bundle.getPreheat().getEnrollment(enrollment) != null
-        || bundle.findEnrollmentByUid(enrollment).isPresent();
+    Enrollment stored = bundle.getPreheat().getEnrollment(enrollment);
+    if (stored != null) {
+      return !isHidden(bundle, stored);
+    }
+    return bundle.findEnrollmentByUid(enrollment).isPresent();
   }
 
   public static boolean eventExist(TrackerBundle bundle, UID event) {
-    return bundle.getPreheat().getTrackerEvent(event) != null
-        || bundle.getPreheat().getSingleEvent(event) != null
+    TrackerEvent stored = bundle.getPreheat().getTrackerEvent(event);
+    if (stored != null) {
+      return !isHidden(bundle, stored);
+    }
+    return bundle.getPreheat().getSingleEvent(event) != null
         || bundle.findTrackerEventByUid(event).isPresent()
         || bundle.findSingleEventByUid(event).isPresent();
   }

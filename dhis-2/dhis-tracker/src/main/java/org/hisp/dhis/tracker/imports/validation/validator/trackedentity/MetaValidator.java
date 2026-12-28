@@ -29,12 +29,20 @@
  */
 package org.hisp.dhis.tracker.imports.validation.validator.trackedentity;
 
+import static org.apache.commons.collections4.CollectionUtils.isNotEmpty;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1005;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1329;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1330;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1331;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1332;
 
+import org.hisp.dhis.common.UID;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
+import org.hisp.dhis.tracker.imports.domain.ReadPermission;
 import org.hisp.dhis.tracker.imports.domain.TrackedEntity;
+import org.hisp.dhis.tracker.imports.preheat.TrackerPreheat;
 import org.hisp.dhis.tracker.imports.validation.Reporter;
 import org.hisp.dhis.tracker.imports.validation.ValidationCode;
 import org.hisp.dhis.tracker.imports.validation.Validator;
@@ -56,6 +64,41 @@ class MetaValidator implements Validator<TrackedEntity> {
         bundle.getPreheat().getTrackedEntityType(te.getTrackedEntityType());
     if (entityType == null) {
       reporter.addError(te, E1005, te.getTrackedEntityType());
+    }
+
+    validateReadPermission(reporter, bundle.getPreheat(), te);
+  }
+
+  private static void validateReadPermission(
+      Reporter reporter, TrackerPreheat preheat, TrackedEntity te) {
+    ReadPermission readPermission = te.getReadPermission();
+    if (readPermission == null) {
+      return;
+    }
+
+    if (!preheat.isGranularAccessEnabled()) {
+      reporter.addWarning(te, E1331, te);
+      return;
+    }
+
+    if (readPermission.isPublicAccess()
+        && (isNotEmpty(readPermission.getUsers()) || isNotEmpty(readPermission.getUserGroups()))) {
+      reporter.addError(te, E1332, te);
+    }
+
+    if (readPermission.getUsers() != null) {
+      for (UID user : readPermission.getUsers()) {
+        if (!preheat.hasReadPermissionUser(user)) {
+          reporter.addError(te, E1329, user, te);
+        }
+      }
+    }
+    if (readPermission.getUserGroups() != null) {
+      for (UID userGroup : readPermission.getUserGroups()) {
+        if (!preheat.hasReadPermissionUserGroup(userGroup)) {
+          reporter.addError(te, E1330, userGroup, te);
+        }
+      }
     }
   }
 }

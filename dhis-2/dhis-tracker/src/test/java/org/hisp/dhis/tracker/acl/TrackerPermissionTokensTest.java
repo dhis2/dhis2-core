@@ -34,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.common.UID;
@@ -103,6 +105,16 @@ class TrackerPermissionTokensTest {
   @Test
   void shouldBuildNoTokensWhenReadPermissionIsEmptyOrNull() {
     assertArrayEquals(new String[0], TrackerPermissionTokens.toTokens(false, Set.of(), null));
+  }
+
+  @Test
+  void shouldSkipNullUidsWhenConvertingReadPermission() {
+    Set<UID> users = new HashSet<>(Arrays.asList(UID.of("xE7jOejl9FI"), null));
+    Set<UID> userGroups = new HashSet<>(Arrays.asList(UID.of("Rg8wusV7QYi"), null));
+
+    assertArrayEquals(
+        new String[] {"u_xE7jOejl9FI", "g_Rg8wusV7QYi"},
+        TrackerPermissionTokens.toTokens(false, users, userGroups));
   }
 
   @Test

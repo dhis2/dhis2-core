@@ -45,6 +45,7 @@ import org.hisp.dhis.tracker.imports.preheat.supplier.PreheatSupplier;
 import org.hisp.dhis.tracker.imports.preheat.supplier.ProgramOrgUnitsSupplier;
 import org.hisp.dhis.tracker.imports.preheat.supplier.ProgramOwnerSupplier;
 import org.hisp.dhis.tracker.imports.preheat.supplier.ProgramStageDataElementsSupplier;
+import org.hisp.dhis.tracker.imports.preheat.supplier.ReadPermissionSupplier;
 import org.hisp.dhis.tracker.imports.preheat.supplier.TrackedEntityEnrollmentSupplier;
 import org.hisp.dhis.tracker.imports.preheat.supplier.TrackerEventProgramStageMapSupplier;
 import org.hisp.dhis.tracker.imports.preheat.supplier.UniqueAttributesSupplier;
@@ -69,6 +70,7 @@ public class TrackerPreheatConfig {
           UniqueAttributesSupplier.class,
           CurrentUserSupplier.class,
           UserSupplier.class,
+          ReadPermissionSupplier.class,
           UsernameValueTypeSupplier.class,
           FileResourceSupplier.class,
           EventCategoryOptionComboSupplier.class,

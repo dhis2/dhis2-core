@@ -173,9 +173,14 @@ public enum ValidationCode {
   E1325("User: `{0}` has no read access to any program."),
   E1326(
       "Event `{0}` is completed and its ProgramStage blocks the entry form after completion. Reopen the Event before updating."),
-  E1327("User: `{0}` has no read permission to TrackedEntity: `{1}`."),
   E1328(
-      "User: `{0}` lacks 'F_MANAGE_TRACKER_GRANULAR_ACCESS' authority to set the readPermission of TrackedEntity: `{1}`."),
+      "User: `{0}` lacks `F_MANAGE_TRACKER_GRANULAR_ACCESS` authority to set the readPermission of TrackedEntity: `{1}`."),
+  E1329("Could not find User: `{0}`, set in the readPermission of TrackedEntity: `{1}`."),
+  E1330("Could not find UserGroup: `{0}`, set in the readPermission of TrackedEntity: `{1}`."),
+  E1331(
+      "The readPermission of TrackedEntity: `{0}` is ignored because granular access control is disabled."),
+  E1332(
+      "The readPermission of TrackedEntity: `{0}` cannot be public and also have users or user groups."),
 
   /* Relationship */
   E4000("Relationship: `{0}` cannot link to itself."),

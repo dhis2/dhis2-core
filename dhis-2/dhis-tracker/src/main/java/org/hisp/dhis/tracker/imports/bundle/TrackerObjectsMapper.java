@@ -105,7 +105,8 @@ public class TrackerObjectsMapper {
     dbTrackedEntity.setInactive(trackedEntity.isInactive());
     dbTrackedEntity.setGeometry(trackedEntity.getGeometry());
 
-    ReadPermission readPermission = trackedEntity.getReadPermission();
+    ReadPermission readPermission =
+        preheat.isGranularAccessEnabled() ? trackedEntity.getReadPermission() : null;
     dbTrackedEntity.setReadPermission(readPermission != null ? map(readPermission) : null);
 
     return dbTrackedEntity;
