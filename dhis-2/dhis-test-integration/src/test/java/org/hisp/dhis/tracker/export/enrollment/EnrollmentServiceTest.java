@@ -41,6 +41,7 @@ import static org.hisp.dhis.test.utils.Assertions.assertStartsWith;
 import static org.hisp.dhis.tracker.TrackerTestUtils.oneHourAfter;
 import static org.hisp.dhis.tracker.TrackerTestUtils.oneHourBefore;
 import static org.hisp.dhis.tracker.TrackerTestUtils.uids;
+import static org.hisp.dhis.tracker.test.TrackedEntityAttributeValueUtils.saveTrackedEntityAttributeValue;
 import static org.hisp.dhis.tracker.test.TrackerTestBase.createEnrollment;
 import static org.hisp.dhis.tracker.test.TrackerTestBase.createEvent;
 import static org.hisp.dhis.tracker.test.TrackerTestBase.createTrackedEntity;
@@ -62,6 +63,7 @@ import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.CodeGenerator;
+import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.OrganisationUnitSelectionMode;
 import org.hisp.dhis.common.UID;
@@ -90,7 +92,6 @@ import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.model.TrackedEntityAttributeValue;
 import org.hisp.dhis.tracker.model.TrackerEvent;
 import org.hisp.dhis.tracker.test.RelationshipUtils;
-import org.hisp.dhis.tracker.trackedentityattributevalue.TrackedEntityAttributeValueService;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserService;
 import org.junit.jupiter.api.BeforeEach;
@@ -107,8 +108,6 @@ class EnrollmentServiceTest extends PostgresIntegrationTestBase {
 
   @Autowired private EnrollmentService enrollmentService;
 
-  @Autowired private TrackedEntityAttributeValueService trackedEntityAttributeValueService;
-
   @Autowired protected UserService _userService;
 
   @Autowired private IdentifiableObjectManager manager;
@@ -124,8 +123,6 @@ class EnrollmentServiceTest extends PostgresIntegrationTestBase {
   private User admin;
 
   private User userWithOrgUnitZ;
-
-  private User authorizedUser;
 
   private Program programA;
 
@@ -178,13 +175,6 @@ class EnrollmentServiceTest extends PostgresIntegrationTestBase {
     user.setTeiSearchOrganisationUnits(Set.of(orgUnitA, orgUnitB, orgUnitC));
     userWithOrgUnitZ = createUserWithAuth("userWithoutOrgUnit");
     userWithOrgUnitZ.setTeiSearchOrganisationUnits(Set.of(orgUnitZ));
-    authorizedUser =
-        createAndAddUser(
-            false,
-            "test user",
-            Set.of(orgUnitA),
-            Set.of(orgUnitA),
-            "F_TRACKED_ENTITY_INSTANCE_SEARCH_IN_ALL_ORGUNITS");
 
     trackedEntityTypeA = createTrackedEntityType('A');
     trackedEntityTypeA.getSharing().setOwner(user);
@@ -226,7 +216,7 @@ class EnrollmentServiceTest extends PostgresIntegrationTestBase {
     trackedEntityAttributeValueA.setAttribute(trackedEntityAttributeA);
     trackedEntityAttributeValueA.setTrackedEntity(trackedEntityA);
     trackedEntityAttributeValueA.setValue("12");
-    trackedEntityAttributeValueService.addTrackedEntityAttributeValue(trackedEntityAttributeValueA);
+    saveTrackedEntityAttributeValue(entityManager, trackedEntityAttributeValueA);
     trackedEntityA.setTrackedEntityAttributeValues(Set.of(trackedEntityAttributeValueA));
     manager.update(trackedEntityA);
 
@@ -704,20 +694,6 @@ class EnrollmentServiceTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void shouldReturnAllAccessibleEnrollmentsInTheSystemWhenModeAllAndUserAuthorized()
-      throws ForbiddenException, BadRequestException {
-    injectSecurityContextUser(authorizedUser);
-
-    EnrollmentOperationParams operationParams =
-        EnrollmentOperationParams.builder().orgUnitMode(ALL).build();
-
-    List<Enrollment> enrollments = enrollmentService.findEnrollments(operationParams);
-    assertContainsOnly(
-        List.of(enrollmentA.getUid(), enrollmentChildA.getUid(), enrollmentGrandchildA.getUid()),
-        uids(enrollments));
-  }
-
-  @Test
   void shouldFailWhenOrgUnitModeAllAndUserNotAuthorized() {
     EnrollmentOperationParams operationParams =
         EnrollmentOperationParams.builder().orgUnitMode(ALL).build();
@@ -726,7 +702,8 @@ class EnrollmentServiceTest extends PostgresIntegrationTestBase {
         assertThrows(
             ForbiddenException.class, () -> enrollmentService.findEnrollments(operationParams));
     assertEquals(
-        "User is not authorized to query across all organisation units", exception.getMessage());
+        "Only superusers are authorized to query across all organisation units",
+        exception.getMessage());
   }
 
   @Test
@@ -745,7 +722,7 @@ class EnrollmentServiceTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void shouldReturnAllEnrollmentsWhenOrgUnitModeAllAndUserAuthorized()
+  void shouldReturnAllEnrollmentsWhenOrgUnitModeAllAndUserIsSuper()
       throws ForbiddenException, BadRequestException {
     injectSecurityContextUser(admin);
 
@@ -824,7 +801,7 @@ class EnrollmentServiceTest extends PostgresIntegrationTestBase {
     manager.flush();
     manager.clear();
 
-    injectSecurityContextUser(authorizedUser);
+    injectSecurityContextUser(user);
     List<Enrollment> enrollments =
         enrollmentService.findEnrollments(UID.of(enrollmentA, enrollmentB));
     assertIsEmpty(enrollments);
@@ -939,11 +916,14 @@ class EnrollmentServiceTest extends PostgresIntegrationTestBase {
     categoryOption.getSharing().setPublicAccess(sharingAccess);
     manager.save(categoryOption, false);
 
+    // an attribute option combo is an option combo of an ATTRIBUTE category combo
     Category category = createCategory('A');
+    category.setDataDimensionType(DataDimensionType.ATTRIBUTE);
     category.setCategoryOptions(List.of(categoryOption));
     manager.save(category, false);
 
     CategoryCombo categoryCombo = createCategoryCombo('A');
+    categoryCombo.setDataDimensionType(DataDimensionType.ATTRIBUTE);
     categoryCombo.setCategories(List.of(category));
     manager.save(categoryCombo, false);
 

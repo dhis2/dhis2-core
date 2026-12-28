@@ -40,6 +40,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.hisp.dhis.appmanager.App;
 import org.hisp.dhis.common.BaseIdentifiableObject;
+import org.hisp.dhis.common.IdentifiableObject;
+import org.hisp.dhis.common.OpenApi;
 import org.hisp.dhis.document.Document;
 import org.hisp.dhis.eventvisualization.EventVisualization;
 import org.hisp.dhis.eventvisualization.SimpleEventVisualizationView;
@@ -224,7 +226,8 @@ public class DashboardSearchResult {
   }
 
   @JsonProperty(value = "reports")
-  @JsonSerialize(contentAs = BaseIdentifiableObject.class)
+  @JsonSerialize(contentAs = IdentifiableObject.class)
+  @OpenApi.Property(BaseIdentifiableObject[].class)
   @JacksonXmlElementWrapper(localName = "reports", namespace = DXF_2_0)
   @JacksonXmlProperty(localName = "report", namespace = DXF_2_0)
   public List<Report> getReports() {
@@ -236,7 +239,8 @@ public class DashboardSearchResult {
   }
 
   @JsonProperty(value = "resources")
-  @JsonSerialize(contentAs = BaseIdentifiableObject.class)
+  @JsonSerialize(contentAs = IdentifiableObject.class)
+  @OpenApi.Property(BaseIdentifiableObject[].class)
   @JacksonXmlElementWrapper(localName = "resources", namespace = DXF_2_0)
   @JacksonXmlProperty(localName = "resource", namespace = DXF_2_0)
   public List<Document> getResources() {

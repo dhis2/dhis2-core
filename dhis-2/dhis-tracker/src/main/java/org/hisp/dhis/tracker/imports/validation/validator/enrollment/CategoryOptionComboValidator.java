@@ -30,8 +30,10 @@
 package org.hisp.dhis.tracker.imports.validation.validator.enrollment;
 
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1115;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.validateOrgUnitIsInCategoryOptions;
 
 import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.domain.Enrollment;
@@ -59,8 +61,9 @@ class CategoryOptionComboValidator implements Validator<Enrollment> {
     CategoryOptionCombo aoc = resolveAttributeOptionCombo(bundle.getPreheat(), enrollment, program);
     if (!validateAttributeOptionComboFound(reporter, enrollment, program, aoc)) return;
 
-    validateAttributeOptionComboIsInProgramCategoryCombo(
-        reporter, bundle.getPreheat(), enrollment, program);
+    if (!validateAttributeOptionComboIsInProgramCategoryCombo(reporter, enrollment, program, aoc))
+      return;
+    validateAttributeOptionComboOrgUnit(reporter, bundle, enrollment, aoc);
   }
 
   private boolean validateAttributeOptionComboExists(
@@ -116,12 +119,11 @@ class CategoryOptionComboValidator implements Validator<Enrollment> {
   }
 
   private boolean validateAttributeOptionComboIsInProgramCategoryCombo(
-      Reporter reporter, TrackerPreheat preheat, Enrollment enrollment, Program program) {
+      Reporter reporter, Enrollment enrollment, Program program, CategoryOptionCombo aoc) {
     if (hasNoAttributeOptionComboSet(enrollment)) {
       return true;
     }
 
-    CategoryOptionCombo aoc = preheat.getCategoryOptionCombo(enrollment.getAttributeOptionCombo());
     if (!program.getEnrollmentCategoryCombo().equals(aoc.getCategoryCombo())) {
       reporter.addError(
           enrollment,
@@ -132,6 +134,31 @@ class CategoryOptionComboValidator implements Validator<Enrollment> {
     }
 
     return true;
+  }
+
+  private void validateAttributeOptionComboOrgUnit(
+      Reporter reporter, TrackerBundle bundle, Enrollment enrollment, CategoryOptionCombo aoc) {
+    TrackerPreheat preheat = bundle.getPreheat();
+    OrganisationUnit orgUnit = preheat.getOrganisationUnit(enrollment.getOrgUnit());
+
+    if (bundle.getStrategy(enrollment).isUpdate()
+        && !isOrgUnitOrAttributeOptionComboChanged(preheat, enrollment, orgUnit, aoc)) {
+      return;
+    }
+
+    validateOrgUnitIsInCategoryOptions(reporter, enrollment, orgUnit, aoc);
+  }
+
+  private boolean isOrgUnitOrAttributeOptionComboChanged(
+      TrackerPreheat preheat,
+      Enrollment enrollment,
+      OrganisationUnit orgUnit,
+      CategoryOptionCombo aoc) {
+    org.hisp.dhis.tracker.model.Enrollment stored =
+        preheat.getEnrollment(enrollment.getEnrollment());
+
+    return !orgUnit.getUid().equals(stored.getOrganisationUnit().getUid())
+        || !aoc.getUid().equals(stored.getAttributeOptionCombo().getUid());
   }
 
   private CategoryOptionCombo resolveAttributeOptionCombo(

@@ -815,9 +815,9 @@ public class AnalyticsPiDisaggregationTest extends AnalyticsApiTest {
     response.validate().statusCode(200).body("dataValues", hasSize(equalTo(4)));
 
     // Assert data values.
-    validateDataValue(response, EXPORT_DE_ID, "2021", NGELEHUN_CHC_UID, "cocFema0055", "1.0");
-    validateDataValue(response, EXPORT_DE_ID, "2021", NGELEHUN_CHC_UID, "cocFemaOthe", "22.0");
-    validateDataValue(response, EXPORT_DE_ID, "2021", NGELEHUN_CHC_UID, "cocMale0055", "3.0");
-    validateDataValue(response, EXPORT_DE_ID, "2021", NGELEHUN_CHC_UID, "cocMaleOthe", "22.0");
+    validateDataValue(response, EXPORT_DE_ID, "2021", NGELEHUN_CHC_UID, "cocFema0055", "1");
+    validateDataValue(response, EXPORT_DE_ID, "2021", NGELEHUN_CHC_UID, "cocFemaOthe", "22");
+    validateDataValue(response, EXPORT_DE_ID, "2021", NGELEHUN_CHC_UID, "cocMale0055", "3");
+    validateDataValue(response, EXPORT_DE_ID, "2021", NGELEHUN_CHC_UID, "cocMaleOthe", "22");
   }
 }

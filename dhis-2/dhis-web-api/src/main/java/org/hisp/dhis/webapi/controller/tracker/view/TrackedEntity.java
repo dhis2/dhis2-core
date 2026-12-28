@@ -86,4 +86,6 @@ public class TrackedEntity {
   @JsonProperty @Builder.Default private List<Enrollment> enrollments = new ArrayList<>();
 
   @JsonProperty @Builder.Default private List<ProgramOwner> programOwners = new ArrayList<>();
+
+  @JsonProperty private ReadPermission readPermission;
 }

@@ -31,7 +31,6 @@ package org.hisp.dhis.audit;
 
 import static org.awaitility.Awaitility.await;
 import static org.hisp.dhis.tracker.test.TrackerTestBase.createTrackedEntity;
-import static org.hisp.dhis.tracker.test.TrackerTestBase.createTrackedEntityAttributeValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -45,6 +44,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.CodeGenerator;
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.UID;
@@ -56,7 +56,6 @@ import org.hisp.dhis.common.auth.HttpBasicAuthScheme;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementService;
 import org.hisp.dhis.dataset.DataSet;
-import org.hisp.dhis.datavalue.DataDumpService;
 import org.hisp.dhis.datavalue.DataEntryGroup;
 import org.hisp.dhis.datavalue.DataEntryService;
 import org.hisp.dhis.datavalue.DataEntryValue;
@@ -78,8 +77,6 @@ import org.hisp.dhis.test.integration.PostgresIntegrationTestBase;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.tracker.model.TrackedEntity;
-import org.hisp.dhis.tracker.model.TrackedEntityAttributeValue;
-import org.hisp.dhis.tracker.trackedentityattributevalue.TrackedEntityAttributeValueService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -115,9 +112,6 @@ class AuditIntegrationTest extends PostgresIntegrationTestBase {
 
   @Autowired private DataElementService dataElementService;
 
-  @Autowired private TrackedEntityAttributeValueService attributeValueService;
-
-  @Autowired private DataDumpService dataDumpService;
   @Autowired private DataEntryService dataEntryService;
 
   @Autowired private PeriodService periodService;
@@ -129,6 +123,8 @@ class AuditIntegrationTest extends PostgresIntegrationTestBase {
   @Autowired private TransactionTemplate transactionTemplate;
 
   @Autowired private DbmsManager dbmsManager;
+
+  @Autowired private CategoryService categoryService;
 
   private static Stream<AuthScheme> provideAuthSchemes() {
     return Stream.of(
@@ -199,35 +195,6 @@ class AuditIntegrationTest extends PostgresIntegrationTestBase {
   }
 
   @Test
-  void testSaveTrackedAttributeValue() {
-    OrganisationUnit ou = createOrganisationUnit('A');
-    TrackedEntityAttribute attribute = createTrackedEntityAttribute('A');
-    manager.save(ou);
-    manager.save(attribute);
-
-    TrackedEntityType trackedEntityType = createTrackedEntityType('O');
-    manager.save(trackedEntityType);
-
-    TrackedEntity trackedEntity = createTrackedEntity('A', ou, attribute, trackedEntityType);
-    manager.save(trackedEntity);
-    TrackedEntityAttributeValue dataValue =
-        createTrackedEntityAttributeValue('A', trackedEntity, attribute);
-    attributeValueService.addTrackedEntityAttributeValue(dataValue);
-    AuditAttributes attributes = new AuditAttributes();
-    attributes.put("attribute", attribute.getUid());
-    attributes.put("trackedEntity", trackedEntity.getUid());
-    AuditQuery query = AuditQuery.builder().auditAttributes(attributes).build();
-    await().atMost(TIMEOUT, TimeUnit.SECONDS).until(() -> auditService.countAudits(query) >= 1);
-    List<Audit> audits = auditService.getAudits(query);
-    assertEquals(1, audits.size());
-    Audit audit = audits.get(0);
-    assertEquals(TrackedEntityAttributeValue.class.getName(), audit.getKlass());
-    assertEquals(attribute.getUid(), audit.getAttributes().get("attribute"));
-    assertEquals(trackedEntity.getUid(), audit.getAttributes().get("trackedEntity"));
-    assertNotNull(audit.getData());
-  }
-
-  @Test
   void testSaveAggregateDataValue() throws ConflictException {
     // ---------------------------------------------------------------------
     // Add supporting data
@@ -294,10 +261,20 @@ class AuditIntegrationTest extends PostgresIntegrationTestBase {
     assertNotNull(audit.getData());
   }
 
-  public static DataEntryValue createDataValue(
+  private DataEntryValue createDataValue(
       DataElement dataElement, Period period, OrganisationUnit source, String value) {
+    UID defaultCoc = UID.of(categoryService.getDefaultCategoryOptionCombo());
     return new DataEntryValue(
-        0, UID.of(dataElement), UID.of(source), null, null, period, value, null, null, null);
+        0,
+        UID.of(dataElement),
+        UID.of(source),
+        defaultCoc,
+        defaultCoc,
+        period,
+        value,
+        null,
+        null,
+        null);
   }
 
   @Test

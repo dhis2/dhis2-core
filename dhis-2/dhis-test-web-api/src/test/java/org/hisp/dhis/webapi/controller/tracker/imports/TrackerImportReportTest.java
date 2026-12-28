@@ -34,6 +34,7 @@ import static org.hisp.dhis.tracker.TrackerType.EVENT;
 import static org.hisp.dhis.tracker.TrackerType.RELATIONSHIP;
 import static org.hisp.dhis.tracker.TrackerType.TRACKED_ENTITY;
 import static org.hisp.dhis.webapi.controller.tracker.JsonAssertions.assertReportEntities;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -48,6 +49,7 @@ import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.tracker.imports.report.ImportReport;
 import org.hisp.dhis.webapi.controller.tracker.JsonImportReport;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.annotation.Transactional;
@@ -117,5 +119,39 @@ class TrackerImportReportTest extends PostgresControllerIntegrationTestBase {
     assertReportEntities(List.of("IybbQIQt6en", "daMwzsKN3en"), ENROLLMENT, importReport);
     assertReportEntities(List.of("IybbQIQt6ev", "daMwzsKN3ev"), EVENT, importReport);
     assertReportEntities(List.of("IybbQIQtrel", "daMwzsKNrel"), RELATIONSHIP, importReport);
+  }
+
+  @Test
+  void shouldCreateNestedEntitiesSentWithoutUids() {
+    // the server generates the UIDs, so the preheat doesn't look them up
+    JsonImportReport importReport =
+        POST(
+                "/tracker?async=false&reportMode=FULL",
+                """
+                {
+                  "trackedEntities": [{
+                    "trackedEntityType": "%s",
+                    "orgUnit": "%s",
+                    "enrollments": [{
+                      "program": "%s",
+                      "orgUnit": "%s",
+                      "enrolledAt": "2026-01-01T00:00:00.000",
+                      "occurredAt": "2026-01-01T00:00:00.000",
+                      "events": [{
+                        "programStage": "%s",
+                        "orgUnit": "%s",
+                        "occurredAt": "2026-01-01T00:00:00.000"
+                      }]
+                    }]
+                  }]
+                }
+                """
+                    .formatted(
+                        TE_TYPE_UID, ORG_UNIT_UID, PROGRAM_UID, ORG_UNIT_UID, PS_UID, ORG_UNIT_UID))
+            .content(HttpStatus.OK)
+            .as(JsonImportReport.class);
+
+    assertEquals("OK", importReport.getStatus());
+    assertEquals(3, importReport.getStats().getCreated());
   }
 }

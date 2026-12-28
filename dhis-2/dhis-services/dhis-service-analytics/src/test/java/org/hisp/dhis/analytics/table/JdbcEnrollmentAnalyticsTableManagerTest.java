@@ -180,12 +180,20 @@ class JdbcEnrollmentAnalyticsTableManagerTest {
   void verifyAttributeOptionCombosWhenPopulatingEnrollmentAnalyticsTable() {
     ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
 
-    Category category = createCategory('A', createCategoryOption('A'));
-    CategoryCombo categoryCombo = createCategoryCombo('A');
-    categoryCombo.setCategories(List.of(category));
+    // The enrollment table holds columns for the categories of the (event) category combo, named
+    // by the category uid, and for the categories of the enrollment category combo, to which the
+    // attribute option combo of an enrollment belongs, named by the "en_" prefixed category uid
+    Category eventCategory = createCategory('A', createCategoryOption('A'));
+    CategoryCombo eventCategoryCombo = createCategoryCombo('A');
+    eventCategoryCombo.setCategories(List.of(eventCategory));
+
+    Category category = createCategory('B', createCategoryOption('B'));
+    CategoryCombo enrollmentCategoryCombo = createCategoryCombo('B');
+    enrollmentCategoryCombo.setCategories(List.of(category));
 
     Program p1 = createProgram('A');
-    p1.setCategoryCombo(categoryCombo);
+    p1.setCategoryCombo(eventCategoryCombo);
+    p1.setEnrollmentCategoryCombo(enrollmentCategoryCombo);
 
     when(configurationService.getConfiguration()).thenReturn(configuration);
     when(configuration.getDataOutputPeriodTypes())
@@ -205,6 +213,10 @@ class JdbcEnrollmentAnalyticsTableManagerTest {
     String aocQuery = format("acs.%s", quote(category.getUid()));
 
     assertTrue(sql.getValue().contains(aocQuery));
+    assertTrue(sql.getValue().contains(format("acs.%s", quote(eventCategory.getUid()))));
+    assertTrue(sql.getValue().contains(quote(eventCategory.getUid())));
+    assertTrue(sql.getValue().contains(quote("en_" + category.getUid())));
+    assertFalse(sql.getValue().contains(quote("en_" + eventCategory.getUid())));
     assertTrue(sql.getValue().contains("acs.categoryoptioncombouid"));
     assertThat(
         sql.getValue(),

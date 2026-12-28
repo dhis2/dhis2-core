@@ -36,9 +36,12 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.hisp.dhis.common.DimensionType.ORGANISATION_UNIT;
 import static org.hisp.dhis.common.DimensionType.PERIOD;
 import static org.hisp.dhis.eventvisualization.Attribute.COLUMN;
+import static org.hisp.dhis.eventvisualization.Attribute.FILTER;
+import static org.hisp.dhis.eventvisualization.Attribute.ROW;
 import static org.hisp.dhis.eventvisualization.SimpleDimension.Type.EVENT_DATE;
 import static org.hisp.dhis.eventvisualization.SimpleDimension.Type.INCIDENT_DATE;
 import static org.hisp.dhis.eventvisualization.SimpleDimension.Type.OU;
@@ -48,8 +51,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import org.hisp.dhis.common.BaseDimensionalItemObject;
 import org.hisp.dhis.common.BaseDimensionalObject;
+import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.DimensionalObject;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -153,5 +159,95 @@ class SimpleDimensionHandlerTest {
     simpleDimension.setValues(asList("value1", "value2"));
 
     return simpleDimension;
+  }
+
+  @Test
+  void testIsolateOrgUnitItemsPerProgramStage() {
+    // Given
+    OrganisationUnit ouA = new OrganisationUnit("A");
+    ouA.setUid("ouAaaaaaaaa");
+    OrganisationUnit ouB = new OrganisationUnit("B");
+    ouB.setUid("ouBbbbbbbbb");
+
+    // "LEVEL-lvlUid" is how a level can be stored (ie: metadata import, PATCH, older versions).
+    EventVisualization eventVisualization = new EventVisualization();
+    eventVisualization.setSimpleDimensions(
+        new ArrayList<>(
+            List.of(
+                new SimpleDimension(
+                    COLUMN, "ou", "prgA", "stageA", List.of(ouA.getUid(), "LEVEL-lvlUid")),
+                new SimpleDimension(COLUMN, "ou", "prgA", "stageB", List.of(ouB.getUid())),
+                new SimpleDimension(ROW, "ou", "prgA", "stageA", List.of(ouB.getUid())))));
+
+    // Shared list, as built from the persisted org units and levels.
+    DimensionalObject shared =
+        new BaseDimensionalObject(
+            "prgA.stageA.ou",
+            ORGANISATION_UNIT,
+            List.of(ouA, ouB, new BaseDimensionalItemObject("LEVEL-2")));
+
+    SimpleDimensionHandler handler = new SimpleDimensionHandler(eventVisualization);
+
+    // When
+    DimensionalObject stageAColumn = handler.isolateOrgUnitItems(shared, "prgA.stageA.ou", COLUMN);
+    DimensionalObject stageBColumn = handler.isolateOrgUnitItems(shared, "prgA.stageB.ou", COLUMN);
+    DimensionalObject stageARow = handler.isolateOrgUnitItems(shared, "prgA.stageA.ou", ROW);
+
+    // Then
+    assertThat(stageAColumn.getProgram().getUid(), is(equalTo("prgA")));
+    assertThat(stageAColumn.getProgramStage().getUid(), is(equalTo("stageA")));
+    assertThat(
+        stageAColumn.getItems().stream().map(DimensionalItemObject::getUid).toList(),
+        is(equalTo(List.of(ouA.getUid(), "LEVEL-lvlUid"))));
+    assertThat(stageAColumn.getItems().get(0), is(sameInstance(ouA)));
+
+    assertThat(stageBColumn.getProgramStage().getUid(), is(equalTo("stageB")));
+    assertThat(stageBColumn.getItems(), is(equalTo(List.of(ouB))));
+
+    assertThat(stageARow.getItems(), is(equalTo(List.of(ouB))));
+  }
+
+  @Test
+  void testIsolateOrgUnitItemsDropsUnknownOrgUnitUid() {
+    // Given
+    EventVisualization eventVisualization = new EventVisualization();
+    eventVisualization.setSimpleDimensions(
+        new ArrayList<>(
+            List.of(
+                new SimpleDimension(
+                    FILTER, "ou", "prgA", "stageA", List.of("deletedOuUi", "USER_ORGUNIT")))));
+
+    DimensionalObject shared =
+        new BaseDimensionalObject(
+            "prgA.stageA.ou",
+            ORGANISATION_UNIT,
+            List.of(
+                new BaseDimensionalItemObject("USER_ORGUNIT", "USER_ORGUNIT", "User org unit")));
+
+    // When
+    DimensionalObject isolated =
+        new SimpleDimensionHandler(eventVisualization)
+            .isolateOrgUnitItems(shared, "prgA.stageA.ou", FILTER);
+
+    // Then
+    assertThat(isolated.getItems(), hasSize(1));
+    assertThat(isolated.getItems().get(0).getUid(), is(equalTo("USER_ORGUNIT")));
+    assertThat(isolated.getItems().get(0).getName(), is(equalTo("User org unit")));
+  }
+
+  @Test
+  void testIsolateOrgUnitItemsWithoutMatchingSimpleDimension() {
+    // Given
+    EventVisualization eventVisualization = new EventVisualization();
+    DimensionalObject shared =
+        new BaseDimensionalObject(
+            "ou", ORGANISATION_UNIT, List.of(new BaseDimensionalItemObject("LEVEL-2")));
+
+    // When
+    DimensionalObject result =
+        new SimpleDimensionHandler(eventVisualization).isolateOrgUnitItems(shared, "ou", COLUMN);
+
+    // Then
+    assertThat(result, is(sameInstance(shared)));
   }
 }

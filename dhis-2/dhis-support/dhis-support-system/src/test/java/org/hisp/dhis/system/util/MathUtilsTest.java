@@ -116,6 +116,43 @@ class MathUtilsTest {
   }
 
   @Test
+  void testIsNumericEdgeCases() {
+    assertTrue(MathUtils.isNumeric("-0"));
+    assertTrue(MathUtils.isNumeric("-0.0"));
+    assertTrue(MathUtils.isNumeric("0.0001"));
+    assertTrue(MathUtils.isNumeric("9".repeat(249)));
+    assertTrue(MathUtils.isNumeric("1".repeat(120) + "." + "9".repeat(128)));
+    assertFalse(MathUtils.isNumeric("9".repeat(250)));
+    assertFalse(MathUtils.isNumeric("1".repeat(120) + "." + "9".repeat(129)));
+    assertFalse(MathUtils.isNumeric("NaN"));
+    assertFalse(MathUtils.isNumeric("Infinity"));
+    assertFalse(MathUtils.isNumeric("-Infinity"));
+    assertFalse(MathUtils.isNumeric("1234,5"));
+    assertFalse(MathUtils.isNumeric("1,234.5"));
+    assertFalse(MathUtils.isNumeric("+1"));
+    assertFalse(MathUtils.isNumeric("1e5"));
+    assertFalse(MathUtils.isNumeric("0x1p3"));
+    assertFalse(MathUtils.isNumeric("1d"));
+    assertFalse(MathUtils.isNumeric("-"));
+    assertFalse(MathUtils.isNumeric("--1"));
+    assertFalse(MathUtils.isNumeric("1\n"));
+  }
+
+  @Test
+  void testIsNumericLenientEdgeCases() {
+    assertTrue(MathUtils.isNumericLenient("-0"));
+    assertTrue(MathUtils.isNumericLenient("007"));
+    assertTrue(MathUtils.isNumericLenient("-007.50"));
+    assertTrue(MathUtils.isNumericLenient("9".repeat(400)));
+    assertFalse(MathUtils.isNumericLenient("NaN"));
+    assertFalse(MathUtils.isNumericLenient("Infinity"));
+    assertFalse(MathUtils.isNumericLenient("1234,5"));
+    assertFalse(MathUtils.isNumericLenient("+1"));
+    assertFalse(MathUtils.isNumericLenient("1e5"));
+    assertFalse(MathUtils.isNumericLenient("-"));
+  }
+
+  @Test
   void testIsNumericLenient() {
     assertTrue(MathUtils.isNumericLenient("0123"));
     assertTrue(MathUtils.isNumericLenient("123"));

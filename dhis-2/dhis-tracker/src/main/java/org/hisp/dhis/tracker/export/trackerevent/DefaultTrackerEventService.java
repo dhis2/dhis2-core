@@ -52,6 +52,7 @@ import org.hisp.dhis.feedback.BadRequestException;
 import org.hisp.dhis.feedback.ForbiddenException;
 import org.hisp.dhis.feedback.NotFoundException;
 import org.hisp.dhis.fileresource.FileResource;
+import org.hisp.dhis.fileresource.FileResourceDomain;
 import org.hisp.dhis.fileresource.FileResourceService;
 import org.hisp.dhis.fileresource.ImageFileDimension;
 import org.hisp.dhis.security.acl.AclService;
@@ -61,10 +62,12 @@ import org.hisp.dhis.tracker.TrackerIdScheme;
 import org.hisp.dhis.tracker.TrackerIdSchemeParam;
 import org.hisp.dhis.tracker.TrackerIdSchemeParams;
 import org.hisp.dhis.tracker.TrackerType;
+import org.hisp.dhis.tracker.export.CategoryOptionComboService;
 import org.hisp.dhis.tracker.export.FileResourceStream;
 import org.hisp.dhis.tracker.export.relationship.RelationshipService;
 import org.hisp.dhis.tracker.imports.domain.Event;
 import org.hisp.dhis.tracker.model.TrackerEvent;
+import org.hisp.dhis.tracker.model.TrackerEventStore;
 import org.hisp.dhis.user.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,6 +78,8 @@ import org.springframework.transaction.annotation.Transactional;
 class DefaultTrackerEventService implements TrackerEventService {
 
   private final JdbcTrackerEventStore eventStore;
+
+  private final TrackerEventStore trackerEventStore;
 
   private final IdentifiableObjectManager manager;
 
@@ -87,6 +92,8 @@ class DefaultTrackerEventService implements TrackerEventService {
   private final RelationshipService relationshipService;
 
   private final AclService aclService;
+
+  private final CategoryOptionComboService categoryOptionComboService;
 
   @Override
   public FileResourceStream getFileResource(@Nonnull UID event, @Nonnull UID dataElement)
@@ -151,12 +158,21 @@ class DefaultTrackerEventService implements TrackerEventService {
           "DataValue for data element " + dataElementUid.getValue() + " could not be found.");
     }
 
-    return fileResourceService.getExistingFileResource(fileResourceUid);
+    // Like the aggregate data value API, only data value files are served as data values.
+    String uid = fileResourceUid;
+    return fileResourceService
+        .getFileResource(uid, FileResourceDomain.DATA_VALUE)
+        .orElseThrow(() -> new NotFoundException(FileResource.class, uid));
   }
 
   @Override
   public boolean exists(@Nonnull UID event) {
     return findEvent(event).isPresent();
+  }
+
+  @Override
+  public boolean existsIgnoringAccess(@Nonnull UID event) {
+    return trackerEventStore.exists(event);
   }
 
   @Nonnull
@@ -211,6 +227,8 @@ class DefaultTrackerEventService implements TrackerEventService {
     TrackerEventQueryParams queryParams =
         paramsMapper.map(operationParams, getCurrentUserDetails());
     List<TrackerEvent> events = eventStore.getEvents(queryParams);
+    categoryOptionComboService.loadAttributeOptionCombos(
+        events, TrackerEvent::getAttributeOptionCombo, TrackerEvent::setAttributeOptionCombo);
     filterReadableDataValues(events, queryParams.getIdSchemeParams());
     if (operationParams.getFields().isIncludesRelationships()) {
       for (TrackerEvent event : events) {
@@ -233,6 +251,10 @@ class DefaultTrackerEventService implements TrackerEventService {
     TrackerEventQueryParams queryParams =
         paramsMapper.map(operationParams, getCurrentUserDetails());
     Page<TrackerEvent> events = eventStore.getEvents(queryParams, pageParams);
+    categoryOptionComboService.loadAttributeOptionCombos(
+        events.getItems(),
+        TrackerEvent::getAttributeOptionCombo,
+        TrackerEvent::setAttributeOptionCombo);
     filterReadableDataValues(events.getItems(), queryParams.getIdSchemeParams());
     if (operationParams.getFields().isIncludesRelationships()) {
       for (TrackerEvent event : events.getItems()) {

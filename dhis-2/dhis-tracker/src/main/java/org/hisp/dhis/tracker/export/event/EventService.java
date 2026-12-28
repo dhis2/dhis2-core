@@ -29,16 +29,13 @@
  */
 package org.hisp.dhis.tracker.export.event;
 
-import java.util.Optional;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.common.UID;
 
 public interface EventService {
   /**
-   * Finds the event that matches the given {@code UID} based on the privileges of the currently
-   * authenticated user. Returns an {@link Optional} indicating whether the event was found.
-   *
-   * @return an {@link Optional} containing the event if found, or an empty {@link Optional} if not
+   * Returns whether an event with the given {@code UID} exists and the currently authenticated user
+   * can read it.
    */
   boolean exists(@Nonnull UID uid);
 }

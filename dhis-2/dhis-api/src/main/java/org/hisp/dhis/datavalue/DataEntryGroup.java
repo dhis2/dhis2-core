@@ -31,6 +31,7 @@ package org.hisp.dhis.datavalue;
 
 import static java.util.Objects.requireNonNull;
 import static org.hisp.dhis.commons.util.TextUtils.replace;
+import static org.hisp.dhis.util.Preconditions.requireNonEmpty;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -77,11 +78,13 @@ public record DataEntryGroup(
 
     public record Element(
         @Nonnull UID dataElement,
-        @CheckForNull UID categoryOptionCombo,
-        @CheckForNull UID attributeOptionCombo) {
+        @Nonnull UID categoryOptionCombo,
+        @Nonnull UID attributeOptionCombo) {
 
       public Element {
         requireNonNull(dataElement);
+        requireNonNull(categoryOptionCombo);
+        requireNonNull(attributeOptionCombo);
       }
     }
   }
@@ -179,8 +182,8 @@ public record DataEntryGroup(
         @Nonnull List<Element> elements) {
 
       public Scope {
-        requireNonNull(orgUnits);
-        requireNonNull(periods);
+        requireNonEmpty(orgUnits);
+        requireNonEmpty(periods);
         requireNonNull(elements);
       }
 
@@ -190,7 +193,7 @@ public record DataEntryGroup(
           @CheckForNull String attributeOptionCombo) {
 
         public Element {
-          requireNonNull(dataElement);
+          requireNonEmpty(dataElement);
         }
       }
     }

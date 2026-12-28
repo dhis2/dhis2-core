@@ -80,6 +80,7 @@ import org.hisp.dhis.analytics.common.params.dimension.DimensionParamType;
 import org.hisp.dhis.analytics.common.params.dimension.StringUid;
 import org.hisp.dhis.analytics.event.EventDataQueryService;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.SqlQueryBuilders;
+import org.hisp.dhis.analytics.util.QueryItemFilterParser;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.DisplayProperty;
 import org.hisp.dhis.common.IdScheme;
@@ -607,17 +608,20 @@ public class CommonRequestParamsParser implements Parser<CommonRequestParams, Co
    * skip the first element (the uid) and then return a list of all the remaining pairs of operator
    * and value. (example ["OP:VAL1", "OP2:VAL2", ..., "OPn:VALn"])
    *
+   * <p>Values may contain {@code :} (for instance {@code uid:ILIKE:http://domain.com}): see {@link
+   * QueryItemFilterParser}.
+   *
    * @param dimensionOrFilter the dimension string.
    * @return the {@link List} of parsed dimension items.
    */
-  private List<String> parseDimensionItems(String dimensionOrFilter) {
+  static List<String> parseDimensionItems(String dimensionOrFilter) {
     final byte dimensionUid = 1;
     if (Objects.isNull(dimensionOrFilter) || !dimensionOrFilter.contains(":")) {
       return Collections.emptyList();
     }
 
     return toPairs(
-            stream(dimensionOrFilter.split(":"))
+            stream(QueryItemFilterParser.split(dimensionOrFilter))
                 .skip(dimensionUid)
                 .map(String::trim)
                 .filter(StringUtils::isNotBlank))
@@ -647,7 +651,7 @@ public class CommonRequestParamsParser implements Parser<CommonRequestParams, Co
    * @return the {@link Stream} of pairs.
    * @param <T> the type of the elements in the stream.
    */
-  private <T> Stream<Pair<T, T>> toPairs(final Stream<T> stream) {
+  private static <T> Stream<Pair<T, T>> toPairs(final Stream<T> stream) {
     final AtomicInteger counter = new AtomicInteger(0);
     return stream
         .collect(

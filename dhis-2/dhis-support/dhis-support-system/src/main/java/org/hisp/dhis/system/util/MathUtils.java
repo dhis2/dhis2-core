@@ -30,11 +30,9 @@
 package org.hisp.dhis.system.util;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Pattern;
 import org.apache.commons.math3.util.Precision;
-import org.apache.commons.validator.routines.DoubleValidator;
 import org.apache.commons.validator.routines.IntegerValidator;
 
 /**
@@ -42,10 +40,6 @@ import org.apache.commons.validator.routines.IntegerValidator;
  */
 public class MathUtils {
   public static final Double ZERO = 0d;
-
-  private static final Locale LOCALE = new Locale("en");
-
-  private static DoubleValidator DOUBLE_VALIDATOR = new DoubleValidator();
 
   private static IntegerValidator INT_VALIDATOR = new IntegerValidator();
 
@@ -246,9 +240,8 @@ public class MathUtils {
    */
   public static boolean isNumeric(String value) {
     return value != null
-        && DOUBLE_VALIDATOR.isValid(value, LOCALE)
-        && NUMERIC_PATTERN.matcher(value).matches()
-        && value.length() < NUMBER_MAX_LENGTH;
+        && value.length() < NUMBER_MAX_LENGTH
+        && NUMERIC_PATTERN.matcher(value).matches();
   }
 
   /**
@@ -259,9 +252,7 @@ public class MathUtils {
    * @return true if the provided string argument is to be considered numeric.
    */
   public static boolean isNumericLenient(String value) {
-    return value != null
-        && DOUBLE_VALIDATOR.isValid(value, LOCALE)
-        && NUMERIC_LENIENT_PATTERN.matcher(value).matches();
+    return value != null && NUMERIC_LENIENT_PATTERN.matcher(value).matches();
   }
 
   /**

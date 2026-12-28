@@ -38,15 +38,18 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1102;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1105;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1324;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1325;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1327;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4019;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4020;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
@@ -74,6 +77,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
   private final AclService aclService;
   private final TrackerOwnershipManager ownershipAccessManager;
   private final TrackerProgramService trackerProgramService;
+  private final DhisConfigurationProvider config;
 
   @Override
   public List<ErrorMessage> canRead(
@@ -93,6 +97,7 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
       errors.add(new ErrorMessage(E1325, user.getUid(), List.of(user.getUid())));
     }
     checkTrackedEntityProgramAccess(errors, user, tetPrograms, trackedEntity);
+    checkTrackedEntityGranularReadPermission(errors, user, trackedEntity);
 
     return errors;
   }
@@ -173,7 +178,9 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     List<ErrorMessage> errors = new ArrayList<>();
     checkDataReadAccessToProgram(errors, user, program);
     checkDataReadAccessToProgramTrackedEntityType(errors, user, program);
+    checkTrackedEntityGranularReadPermission(errors, user, enrollment.getTrackedEntity());
     checkOwnershipAccess(errors, user, enrollment.getTrackedEntity(), program);
+    checkDataReadAccessToCategoryOptionCombo(errors, user, enrollment.getAttributeOptionCombo());
 
     return errors;
   }
@@ -253,8 +260,12 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     checkDataReadAccessToProgram(errors, user, program);
     checkDataReadAccessToProgramStage(errors, user, programStage);
     checkDataReadAccessToProgramTrackedEntityType(errors, user, program);
+    checkTrackedEntityGranularReadPermission(
+        errors, user, event.getEnrollment().getTrackedEntity());
     checkOwnershipAccess(errors, user, event.getEnrollment().getTrackedEntity(), program);
     checkDataReadAccessToCategoryOptionCombo(errors, user, event.getAttributeOptionCombo());
+    checkDataReadAccessToCategoryOptionCombo(
+        errors, user, event.getEnrollment().getAttributeOptionCombo());
 
     return errors;
   }
@@ -323,6 +334,8 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     checkDataReadAccessToProgramTrackedEntityType(errors, user, program);
     if (event.getEnrollment() != null) {
       checkOwnershipAccess(errors, user, event.getEnrollment().getTrackedEntity(), program);
+      checkDataReadAccessToCategoryOptionCombo(
+          errors, user, event.getEnrollment().getAttributeOptionCombo());
     }
     checkDataWriteAccessToCategoryOptionCombo(errors, user, event.getAttributeOptionCombo());
 
@@ -559,18 +572,30 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
     }
   }
 
+  /**
+   * The user may read data of an AOC when {@link AclService#canDataRead} allows it for the combo as
+   * a whole: the default AOC is always readable, any other only when the user may read data of
+   * every one of its options. Checking each option on its own would differ from that rule.
+   *
+   * <p>The AOC lookup that tracker exports filter on accepts data read sharing only, while {@link
+   * AclService#canDataRead} also accepts data write. For an AOC whose options grant only data
+   * write, this check passes and the exports leave the data out (DHIS2-22480).
+   *
+   * <p>The error names the options the user may not read data of, or, when each option on its own
+   * may be read, every option of the AOC.
+   */
   private void checkDataReadAccessToCategoryOptionCombo(
       List<ErrorMessage> errors, UserDetails user, CategoryOptionCombo categoryOptionCombo) {
-    if (categoryOptionCombo == null) {
+    if (categoryOptionCombo == null || aclService.canDataRead(user, categoryOptionCombo)) {
       return;
     }
 
-    for (CategoryOption categoryOption : categoryOptionCombo.getCategoryOptions()) {
-      if (!aclService.canDataRead(user, categoryOption)) {
-        errors.add(
-            new ErrorMessage(
-                E1098, user.getUid(), List.of(user.getUid(), categoryOption.getUid())));
-      }
+    Set<CategoryOption> options = categoryOptionCombo.getCategoryOptions();
+    List<CategoryOption> unreadable =
+        options.stream().filter(option -> !aclService.canDataRead(user, option)).toList();
+    for (CategoryOption categoryOption : unreadable.isEmpty() ? options : unreadable) {
+      errors.add(
+          new ErrorMessage(E1098, user.getUid(), List.of(user.getUid(), categoryOption.getUid())));
     }
   }
 
@@ -639,6 +664,14 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
         .noneMatch(p -> ownershipAccessManager.hasAccess(user, trackedEntity, p))) {
       errors.add(
           new ErrorMessage(E1324, user.getUid(), List.of(user.getUid(), trackedEntity.getUid())));
+    }
+  }
+
+  private void checkTrackedEntityGranularReadPermission(
+      List<ErrorMessage> errors, UserDetails user, TrackedEntity trackedEntity) {
+    if (!TrackerPermissionTokens.canRead(trackedEntity.getReadPermission(), user, config)) {
+      errors.add(
+          new ErrorMessage(E1327, user.getUid(), List.of(user.getUid(), trackedEntity.getUid())));
     }
   }
 }

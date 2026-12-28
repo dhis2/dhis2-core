@@ -37,9 +37,12 @@ import static org.hisp.dhis.common.DimensionType.PERIOD;
 import static org.hisp.dhis.test.TestBase.createDataElement;
 import static org.hisp.dhis.test.TestBase.createLegend;
 import static org.hisp.dhis.test.TestBase.createLegendSet;
+import static org.hisp.dhis.test.TestBase.createOption;
+import static org.hisp.dhis.test.TestBase.createOptionSet;
 import static org.hisp.dhis.test.TestBase.createOrganisationUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -79,28 +82,29 @@ import org.hisp.dhis.common.DisplayProperty;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.GridHeader;
 import org.hisp.dhis.common.IdScheme;
+import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.common.ValueType;
-import org.hisp.dhis.common.ValueTypedDimensionalItemObject;
 import org.hisp.dhis.dataelement.DataElement;
-import org.hisp.dhis.dataelement.DataElementService;
+import org.hisp.dhis.db.sql.PostgreSqlBuilder;
 import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.legend.Legend;
 import org.hisp.dhis.legend.LegendSet;
+import org.hisp.dhis.option.Option;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.period.PeriodDimension;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.system.grid.ListGrid;
-import org.hisp.dhis.trackedentity.TrackedEntityAttributeService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 class EventAggregateServiceTest {
 
   private final EventAggregateService service =
-      new EventAggregateService(null, null, null, null, null, null, null, null, null, null, null);
+      new EventAggregateService(null, null, null, null, null, null, null, null, null);
 
   @Test
   void shouldUseEnrollmentDateHeaderForStaticPeriodDateField() throws Exception {
@@ -181,8 +185,7 @@ class EventAggregateServiceTest {
   }
 
   @Test
-  void shouldFallBackToAllLegendsWhenDimensionsMetadataOmitsLegendSetDataElement()
-      throws Exception {
+  void shouldFallBackToAllLegendsWhenDimensionsMetadataOmitsLegendSetDataElement() {
     Legend legendA = createLegend('A', 0.0, 2.0);
     Legend legendB = createLegend('B', 2.0, 4.0);
     LegendSet legendSet = createLegendSet('A', legendA, legendB);
@@ -196,21 +199,37 @@ class EventAggregateServiceTest {
 
     List<EventAnalyticsDimensionalItem> dimensionalItems = new ArrayList<>();
 
-    invokeAddEventReportDimensionalItems(dataElement, dimensionalItems, grid, dataElement.getUid());
+    TableLayoutDimensions.addEventReportDimensionalItems(
+        dataElement, dimensionalItems, grid, dataElement.getUid(), dataElement.getUid());
 
     assertFalse(dimensionalItems.isEmpty());
   }
 
   @Test
-  void shouldNotNpeWhenItemsMetadataOmitsRowDimension() throws Exception {
-    String missingDimensionUid = "deUidAAAAA";
-
+  void shouldNotNpeWhenItemsMetadataOmitsRowDimension() {
+    Option option = createOption('A');
+    DataElement dataElement = createDataElement('A');
+    dataElement.setOptionSet(createOptionSet('A', option));
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addItem(
+                new QueryItem(
+                    dataElement,
+                    null,
+                    dataElement.getValueType(),
+                    null,
+                    dataElement.getOptionSet()))
+            .withPeriods(List.of(PeriodDimension.of("2022")), "yearly")
+            .build();
     Grid grid = new ListGrid();
-    grid.getMetaData().put(AnalyticsMetaDataKey.ITEMS.getKey(), new HashMap<String, Object>());
+    grid.addHeader(new GridHeader(dataElement.getUid()))
+        .addHeader(new GridHeader("pe"))
+        .addHeader(new GridHeader("value"));
+    grid.addRow().addValue(option.getCode()).addValue("2022").addValue(1d);
 
-    EventQueryParams params = new EventQueryParams.Builder().build();
+    Grid result = exportGrid(params, grid, List.of("pe"), List.of(dataElement.getUid()));
 
-    invokeGenerateOutputGrid(grid, params, List.of(), List.of(), List.of(missingDimensionUid));
+    assertEquals(dataElement.getUid(), result.getHeaders().get(0).getName());
   }
 
   @Test
@@ -243,6 +262,154 @@ class EventAggregateServiceTest {
     assertEquals("pe", headers.get(0).getName());
     assertEquals(ColumnHeader.REGISTRATION_OU.getItem(), headers.get(1).getName());
     assertEquals(VALUE_ID, headers.get(2).getName());
+  }
+
+  @Test
+  void shouldKeepPeHeaderLabelWhenPeriodDimensionIsCombinedWithDateFieldFilter() {
+    EventAnalyticsManager manager = mock(EventAnalyticsManager.class);
+    when(manager.getAggregatedEventData(any(), any(), anyInt()))
+        .thenAnswer(invocation -> invocation.getArgument(1, Grid.class));
+    EventAggregateService aggregateService = createAggregateService(manager);
+
+    PeriodDimension lastUpdatedPeriod = PeriodDimension.of("2017").setDateField("LAST_UPDATED");
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addDimension(
+                new BaseDimensionalObject(
+                    PERIOD_DIM_ID, PERIOD, "Period", List.of(PeriodDimension.of("2022"))))
+            .addFilter(new BaseDimensionalObject(PERIOD_DIM_ID, PERIOD, List.of(lastUpdatedPeriod)))
+            .build();
+
+    Grid grid = aggregateService.getAggregatedData(params);
+
+    GridHeader peHeader =
+        grid.getHeaders().stream()
+            .filter(header -> PERIOD_DIM_ID.equals(header.getName()))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("Period", peHeader.getColumn());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"2020, 2022, yearly", "202201, 202203, monthly"})
+  void shouldKeepNonadjacentPeriodsWhenCombinedWithDateFieldFilter(
+      String firstPeriod, String lastPeriod, String periodType) {
+    EventAnalyticsManager manager = mock(EventAnalyticsManager.class);
+    when(manager.getAggregatedEventData(any(), any(), anyInt()))
+        .thenAnswer(invocation -> invocation.getArgument(1, Grid.class));
+    EventAggregateService aggregateService = createAggregateService(manager);
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addDimension(
+                new BaseDimensionalObject(
+                    PERIOD_DIM_ID,
+                    PERIOD,
+                    "Period",
+                    List.of(PeriodDimension.of(firstPeriod), PeriodDimension.of(lastPeriod))))
+            .addFilter(
+                new BaseDimensionalObject(
+                    PERIOD_DIM_ID,
+                    PERIOD,
+                    List.of(PeriodDimension.of("2023").setDateField("LAST_UPDATED"))))
+            .build();
+
+    aggregateService.getAggregatedData(params);
+
+    ArgumentCaptor<EventQueryParams> query = ArgumentCaptor.forClass(EventQueryParams.class);
+    verify(manager).getAggregatedEventData(query.capture(), any(), anyInt());
+    String timeCondition =
+        new EventTimeFieldSqlRenderer(new PostgreSqlBuilder())
+            .renderPeriodTimeFieldSql(query.getValue());
+
+    assertTrue(
+        timeCondition.contains(
+            "ax.\"%s\" in ('%s', '%s')".formatted(periodType, firstPeriod, lastPeriod)),
+        () -> "Period selection must exclude the gaps: " + timeCondition);
+    assertTrue(
+        timeCondition.contains(
+            "ax.\"lastupdated\" >= '2023-01-01' and ax.\"lastupdated\" < '2024-01-01'"),
+        () -> "Date filter must still constrain the selection: " + timeCondition);
+  }
+
+  @Test
+  void shouldBuildMetadataFromUidsBeforeApplyingOutputIdScheme() {
+    OrganisationUnit bo = createOrganisationUnit('A');
+    bo.setUid("O6uvpzGd5pu");
+    bo.setName("Bo");
+    EventAnalyticsManager manager = mock(EventAnalyticsManager.class);
+    when(manager.getAggregatedEventData(any(), any(), anyInt()))
+        .thenAnswer(
+            invocation -> {
+              Grid grid = invocation.getArgument(1);
+              grid.addRow();
+              for (GridHeader header : grid.getHeaders()) {
+                grid.addValue(
+                    switch (header.getName()) {
+                      case ORGUNIT_DIM_ID -> bo.getUid();
+                      case PERIOD_DIM_ID -> "2022";
+                      default -> 1d;
+                    });
+              }
+              return grid;
+            });
+    MetadataItemsHandler metadata = mock(MetadataItemsHandler.class);
+    List<Object> orgUnitsSeenByMetadata = new ArrayList<>();
+    doAnswer(
+            invocation -> {
+              Grid grid = invocation.getArgument(0);
+              orgUnitsSeenByMetadata.addAll(grid.getColumn(grid.getIndexOfHeader(ORGUNIT_DIM_ID)));
+              return null;
+            })
+        .when(metadata)
+        .addMetadata(any(), any(), anyList());
+    SchemeIdHandler schemeIdHandler =
+        new SchemeIdHandler(
+            new SchemeIdResponseMapper(mock(I18nManager.class)),
+            mock(OrganisationUnitService.class),
+            mock(OrganisationUnitResolver.class));
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withPeriods(List.of(PeriodDimension.of("2022")), "yearly")
+            .withOrganisationUnits(List.of(bo))
+            .withOutputIdScheme(IdScheme.NAME)
+            .build();
+
+    Grid grid =
+        createAggregateService(manager, metadata, schemeIdHandler).getAggregatedData(params);
+
+    assertEquals(List.of(bo.getUid()), orgUnitsSeenByMetadata);
+    assertEquals(List.of("Bo"), grid.getColumn(grid.getIndexOfHeader(ORGUNIT_DIM_ID)));
+  }
+
+  private EventAggregateService createAggregateService(EventAnalyticsManager manager) {
+    return createAggregateService(
+        manager, mock(MetadataItemsHandler.class), mock(SchemeIdHandler.class));
+  }
+
+  private EventAggregateService createAggregateService(
+      EventAnalyticsManager manager,
+      MetadataItemsHandler metadataHandler,
+      SchemeIdHandler schemeIdHandler) {
+    AnalyticsCacheSettings cacheSettings = mock(AnalyticsCacheSettings.class);
+    when(cacheSettings.isCachingEnabled()).thenReturn(false);
+    AnalyticsCache cache = new AnalyticsCache(mock(CacheProvider.class), cacheSettings);
+    EventQueryPlanner planner = mock(EventQueryPlanner.class);
+    AnalyticsSecurityManager security = mock(AnalyticsSecurityManager.class);
+    when(security.withUserConstraints(any(EventQueryParams.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+    when(planner.planAggregateQuery(any()))
+        .thenAnswer(invocation -> List.of(invocation.getArgument(0, EventQueryParams.class)));
+
+    return new EventAggregateService(
+        manager,
+        null,
+        null,
+        planner,
+        cache,
+        security,
+        mock(EventQueryValidator.class),
+        metadataHandler,
+        schemeIdHandler);
   }
 
   @Test
@@ -300,8 +467,6 @@ class EventAggregateServiceTest {
 
     EventAggregateService cachedService =
         new EventAggregateService(
-            null,
-            null,
             manager,
             null,
             null,
@@ -491,7 +656,9 @@ class EventAggregateServiceTest {
 
   private SchemeIdHandler schemeHandler() {
     return new SchemeIdHandler(
-        new SchemeIdResponseMapper(mock(I18nManager.class)), mock(OrganisationUnitService.class));
+        new SchemeIdResponseMapper(mock(I18nManager.class)),
+        mock(OrganisationUnitService.class),
+        mock(OrganisationUnitResolver.class));
   }
 
   private Grid exportGrid(
@@ -499,17 +666,7 @@ class EventAggregateServiceTest {
     EventAggregateService exportService =
         spy(
             new EventAggregateService(
-                mock(DataElementService.class),
-                mock(TrackedEntityAttributeService.class),
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                schemeHandler()));
+                null, null, null, null, null, null, null, null, schemeHandler()));
     grid.getMetaData().put(AnalyticsMetaDataKey.ITEMS.getKey(), Map.of());
     doReturn(grid).when(exportService).getAggregatedData(params);
 
@@ -532,43 +689,6 @@ class EventAggregateServiceTest {
     Method method = EventAggregateService.class.getDeclaredMethod(methodName, arg0Type, arg1Type);
     method.setAccessible(true);
     method.invoke(service, arg0, arg1);
-  }
-
-  private void invokeAddEventReportDimensionalItems(
-      ValueTypedDimensionalItemObject item,
-      List<EventAnalyticsDimensionalItem> dimensionalItems,
-      Grid grid,
-      String dimension)
-      throws Exception {
-    Method method =
-        EventAggregateService.class.getDeclaredMethod(
-            "addEventReportDimensionalItems",
-            ValueTypedDimensionalItemObject.class,
-            List.class,
-            Grid.class,
-            String.class);
-    method.setAccessible(true);
-    method.invoke(service, item, dimensionalItems, grid, dimension);
-  }
-
-  private Grid invokeGenerateOutputGrid(
-      Grid grid,
-      EventQueryParams params,
-      List<Map<String, EventAnalyticsDimensionalItem>> rowPermutations,
-      List<Map<String, EventAnalyticsDimensionalItem>> columnPermutations,
-      List<String> rowDimensions)
-      throws Exception {
-    Method method =
-        EventAggregateService.class.getDeclaredMethod(
-            "generateOutputGrid",
-            Grid.class,
-            EventQueryParams.class,
-            List.class,
-            List.class,
-            List.class);
-    method.setAccessible(true);
-    return (Grid)
-        method.invoke(service, grid, params, rowPermutations, columnPermutations, rowDimensions);
   }
 
   private EventQueryParams singleDateFieldParams(String dateField, Program program) {

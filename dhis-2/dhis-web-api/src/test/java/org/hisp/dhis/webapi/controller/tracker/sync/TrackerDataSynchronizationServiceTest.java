@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.webapi.controller.tracker.sync;
 
+import static org.hisp.dhis.test.TestBase.injectSecurityContextNoSettings;
 import static org.hisp.dhis.webapi.controller.tracker.sync.TrackerSynchronizationContext.forEntities;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -69,11 +70,14 @@ import org.hisp.dhis.tracker.imports.report.PersistenceReport;
 import org.hisp.dhis.tracker.imports.report.Stats;
 import org.hisp.dhis.tracker.imports.report.Status;
 import org.hisp.dhis.tracker.imports.report.TrackerTypeReport;
+import org.hisp.dhis.user.CurrentUserUtil;
+import org.hisp.dhis.user.SystemUser;
 import org.hisp.dhis.webapi.controller.tracker.view.Attribute;
 import org.hisp.dhis.webapi.controller.tracker.view.DataValue;
 import org.hisp.dhis.webapi.controller.tracker.view.Enrollment;
 import org.hisp.dhis.webapi.controller.tracker.view.Event;
 import org.hisp.dhis.webapi.controller.tracker.view.Relationship;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -99,6 +103,7 @@ class TrackerDataSynchronizationServiceTest {
 
   @BeforeEach
   void setUp() {
+    injectSecurityContextNoSettings(new SystemUser());
     service =
         new TrackerDataSynchronizationService(
             trackedEntityService,
@@ -107,6 +112,11 @@ class TrackerDataSynchronizationServiceTest {
             systemSettingsService,
             restTemplate,
             renderService);
+  }
+
+  @AfterEach
+  void tearDown() {
+    CurrentUserUtil.clearSecurityContext();
   }
 
   @Test

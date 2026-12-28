@@ -106,6 +106,7 @@ public class Query<T extends IdentifiableObject> {
     copy.setSkipSharing(query.isSkipSharing());
     copy.setCurrentUserDetails(query.getCurrentUserDetails());
     copy.setLocale(query.getLocale());
+    copy.setCacheable(query.isCacheable());
     copy.predicateSuppliers.addAll(query.getPredicateSuppliers());
     return copy;
   }
@@ -118,6 +119,7 @@ public class Query<T extends IdentifiableObject> {
     copy.setSkipSharing(query.isSkipSharing());
     copy.setCurrentUserDetails(query.getCurrentUserDetails());
     copy.setLocale(query.getLocale());
+    copy.setCacheable(query.isCacheable());
     // specific attributes
     copy.addOrders(query.getOrders());
     copy.setFirstResult(query.getFirstResult());

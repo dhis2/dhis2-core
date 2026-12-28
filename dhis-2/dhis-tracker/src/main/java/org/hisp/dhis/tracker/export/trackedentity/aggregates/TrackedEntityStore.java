@@ -29,6 +29,10 @@
  */
 package org.hisp.dhis.tracker.export.trackedentity.aggregates;
 
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.READABLE_AOCS;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.readableCondition;
+import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
+
 import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.Multimap;
 import java.sql.ResultSet;
@@ -40,11 +44,15 @@ import org.hisp.dhis.attribute.AttributeValues;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.Program;
+import org.hisp.dhis.security.acl.AccessControlStore;
+import org.hisp.dhis.security.acl.DataReadableAocs;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.tracker.export.timeout.TrackerExportTimeoutConfig;
+import org.hisp.dhis.tracker.export.trackedentity.TrackedEntityQueryParams;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.model.TrackedEntityAttributeValue;
 import org.hisp.dhis.tracker.model.TrackedEntityProgramOwner;
+import org.hisp.dhis.user.UserDetails;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -88,17 +96,39 @@ class TrackedEntityStore {
           select pa.trackedentityattributeid from program_attributes pa where pa.programid = :programId
         )""";
 
-  // language=SQL
   private static final String GET_PROGRAM_OWNERS =
       """
       select teop.trackedentityid as te_id, p.uid as prguid, o.uid as ouuid
       from trackedentityprogramowner teop
       join program p on teop.programid = p.programid
       join organisationunit o on teop.organisationunitid = o.organisationunitid
-      where teop.trackedentityid in (:ids)""";
+      where teop.trackedentityid in (:ids)
+      and p.programid in (:programIds)
+      """;
+
+  /** True if the tracked entity has no enrollment in the program of the owner. */
+  private static final String NO_ENROLLMENT =
+      """
+      not exists (select 1 from enrollment e
+                  where e.trackedentityid = teop.trackedentityid
+                    and e.programid = teop.programid)""";
+
+  /**
+   * True if the tracked entity has an enrollment in the program of the owner whose attribute option
+   * combo the user can read.
+   */
+  private static final String READABLE_ENROLLMENT =
+      """
+      exists (select 1 from enrollment e
+              where e.trackedentityid = teop.trackedentityid
+                and e.programid = teop.programid
+                and %s)"""
+          .formatted(readableCondition("e.attributeoptioncomboid"));
 
   @Qualifier(TrackerExportTimeoutConfig.TRACKER_EXPORT_JDBC_TEMPLATE)
   private final NamedParameterJdbcTemplate jdbcTemplate;
+
+  private final AccessControlStore accessControlStore;
 
   Multimap<Long, TrackedEntityAttributeValue> getAttributes(
       List<Long> ids, @CheckForNull Long programId) {
@@ -118,11 +148,43 @@ class TrackedEntityStore {
     return attributes;
   }
 
-  Multimap<Long, TrackedEntityProgramOwner> getProgramOwners(List<Long> ids) {
+  /**
+   * Returns the owners of programs the user has data read access to. Owners of programs in which
+   * the tracked entity only has enrollments the user cannot read due to the attribute option combo
+   * are left out, as they would reveal that the tracked entity is enrolled in the program.
+   */
+  Multimap<Long, TrackedEntityProgramOwner> getProgramOwners(
+      TrackedEntityQueryParams queryParams, List<Long> ids) {
     Multimap<Long, TrackedEntityProgramOwner> programOwners = ArrayListMultimap.create();
+    List<Long> programIds =
+        queryParams.hasEnrolledInTrackerProgram()
+            ? List.of(queryParams.getEnrolledInTrackerProgram().getId())
+            : queryParams.getAccessibleTrackerPrograms().stream().map(Program::getId).toList();
+    if (programIds.isEmpty()) {
+      return programOwners;
+    }
+
+    MapSqlParameterSource params =
+        new MapSqlParameterSource().addValue("ids", ids).addValue("programIds", programIds);
+    StringBuilder sql = new StringBuilder(GET_PROGRAM_OWNERS);
+    UserDetails user = getCurrentUserDetails();
+    // on the export template, so the lookup is bounded by the export deadline
+    DataReadableAocs readable =
+        accessControlStore.getDataReadableAttributeOptionCombos(jdbcTemplate, user, null);
+    if (readable.isNone()) {
+      sql.append(" and ").append(NO_ENROLLMENT);
+    } else if (!readable.isUnrestricted()) {
+      sql.append(" and (")
+          .append(NO_ENROLLMENT)
+          .append(" or ")
+          .append(READABLE_ENROLLMENT)
+          .append(")");
+      params.addValue(READABLE_AOCS, readable.ids());
+    }
+
     jdbcTemplate.query(
-        GET_PROGRAM_OWNERS,
-        new MapSqlParameterSource("ids", ids),
+        sql.toString(),
+        params,
         (RowCallbackHandler) rs -> programOwners.put(rs.getLong("te_id"), mapProgramOwner(rs)));
     return programOwners;
   }

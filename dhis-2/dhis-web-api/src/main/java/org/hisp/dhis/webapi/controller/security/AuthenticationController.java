@@ -43,6 +43,7 @@ import org.hisp.dhis.security.spring2fa.TwoFactorWebAuthenticationDetails;
 import org.hisp.dhis.security.twofa.TwoFactorType;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserAccountService;
 import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.user.UserService;
 import org.hisp.dhis.webapi.controller.security.LoginResponse.STATUS;
@@ -105,6 +106,7 @@ public class AuthenticationController {
   @Autowired private RequestCache requestCache;
   @Autowired private SessionRegistry sessionRegistry;
   @Autowired private UserService userService;
+  @Autowired private UserAccountService userAccountService;
 
   @Autowired protected ApplicationEventPublisher eventPublisher;
 
@@ -143,10 +145,14 @@ public class AuthenticationController {
       HttpServletResponse response,
       @RequestBody LoginRequest loginRequest) {
 
-    try {
-      validateRequest(loginRequest);
+    // Resolve once, before the token is built, so every later step (user lookup, LDAP bind,
+    // failed-login count) sees the same username. An exact match wins over the stripped username.
+    String username = userService.resolveTypedUsername(loginRequest.getUsername());
 
-      Authentication authenticationResult = doAuthentication(request, loginRequest);
+    try {
+      validateRequest(username);
+
+      Authentication authenticationResult = doAuthentication(request, username, loginRequest);
       this.sessionStrategy.onAuthentication(authenticationResult, request, response);
       saveContext(request, response, authenticationResult);
 
@@ -174,7 +180,7 @@ public class AuthenticationController {
     } catch (TwoFactorAuthenticationEnrolmentException e) {
       return LoginResponse.builder().loginStatus(STATUS.REQUIRES_TWO_FACTOR_ENROLMENT).build();
     } catch (CredentialsExpiredException e) {
-      return LoginResponse.builder().loginStatus(STATUS.PASSWORD_EXPIRED).build();
+      return LoginResponse.builder().loginStatus(passwordExpiredStatus(username)).build();
     } catch (LockedException e) {
       return LoginResponse.builder().loginStatus(STATUS.ACCOUNT_LOCKED).build();
     } catch (DisabledException e) {
@@ -184,8 +190,20 @@ public class AuthenticationController {
     }
   }
 
-  private void validateRequest(LoginRequest loginRequest) {
-    User user = userService.getUserByUsername(loginRequest.getUsername());
+  /**
+   * Email-capable accounts with working recovery are steered to token reset; others keep the
+   * old-password self-service status.
+   */
+  private STATUS passwordExpiredStatus(String username) {
+    User user = userService.getUserByUsername(username);
+    if (userAccountService.canUseEmailPasswordRecovery(user)) {
+      return STATUS.PASSWORD_EXPIRED_EMAIL_RECOVERY;
+    }
+    return STATUS.PASSWORD_EXPIRED;
+  }
+
+  private void validateRequest(String username) {
+    User user = userService.getUserByUsername(username);
     if (user == null) {
       throw new BadCredentialsException("Bad credentials");
     }
@@ -196,15 +214,15 @@ public class AuthenticationController {
     }
   }
 
-  private Authentication doAuthentication(HttpServletRequest request, LoginRequest loginRequest) {
-    Authentication authenticationToken = createAuthenticationToken(request, loginRequest);
+  private Authentication doAuthentication(
+      HttpServletRequest request, String username, LoginRequest loginRequest) {
+    Authentication authenticationToken = createAuthenticationToken(request, username, loginRequest);
     return authenticationManager.authenticate(authenticationToken);
   }
 
   private static Authentication createAuthenticationToken(
-      HttpServletRequest servletRequest, LoginRequest loginRequest) {
+      HttpServletRequest servletRequest, String username, LoginRequest loginRequest) {
 
-    String username = loginRequest.getUsername();
     String password = loginRequest.getPassword();
     String twoFactorCode = loginRequest.getTwoFactorCode();
 

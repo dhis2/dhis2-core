@@ -93,4 +93,69 @@ public class EventAggregateTest extends AnalyticsApiTest {
     validateHeader(response, 4, "pe", "Period", "TEXT", "java.lang.String", false, true);
     validateHeader(response, 5, "value", "Value", "NUMBER", "java.lang.Double", false, false);
   }
+
+  @Test
+  void tableLayoutRejectsColumnNotInQuery() {
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("dimension=Zj7UnCAulEk.ou:LEVEL-2,pe:2022")
+            .add("rows=Zj7UnCAulEk.ou")
+            .add("columns=Zj7UnCAulEk.EVENT_DATE")
+            .add("totalPages=false");
+
+    // When
+    ApiResponse response = analyticsEventActions.aggregate().get("eBAyeGv0exc", JSON, JSON, params);
+
+    // Then
+    response
+        .validate()
+        .statusCode(409)
+        .body("errorCode", equalTo("E7126"))
+        .body(
+            "message",
+            equalTo("Column must be present as dimension in query: `Zj7UnCAulEk.EVENT_DATE`"));
+  }
+
+  @Test
+  void tableLayoutRejectsDataElementColumnNotInQuery() {
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("dimension=ou:O6uvpzGd5pu,pe:2022")
+            .add("rows=ou")
+            .add("columns=oZg33kd9taw")
+            .add("totalPages=false");
+
+    // When
+    ApiResponse response = analyticsEventActions.aggregate().get("eBAyeGv0exc", JSON, JSON, params);
+
+    // Then
+    response
+        .validate()
+        .statusCode(409)
+        .body("errorCode", equalTo("E7126"))
+        .body("message", equalTo("Column must be present as dimension in query: `oZg33kd9taw`"));
+  }
+
+  @Test
+  void tableLayoutRejectsRowNotInQuery() {
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("dimension=Zj7UnCAulEk.EVENT_DATE:2022,ou:LEVEL-2")
+            .add("rows=Zj7UnCAulEk.ou")
+            .add("columns=Zj7UnCAulEk.EVENT_DATE")
+            .add("totalPages=false");
+
+    // When
+    ApiResponse response = analyticsEventActions.aggregate().get("eBAyeGv0exc", JSON, JSON, params);
+
+    // Then
+    response
+        .validate()
+        .statusCode(409)
+        .body("errorCode", equalTo("E7127"))
+        .body("message", equalTo("Row must be present as dimension in query: `Zj7UnCAulEk.ou`"));
+  }
 }

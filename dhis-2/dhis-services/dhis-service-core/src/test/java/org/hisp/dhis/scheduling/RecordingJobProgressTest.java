@@ -41,12 +41,24 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.hisp.dhis.common.CodeGenerator;
+import org.hisp.dhis.feedback.BadRequestException;
+import org.hisp.dhis.feedback.ConflictException;
+import org.hisp.dhis.feedback.ForbiddenException;
+import org.hisp.dhis.feedback.NotFoundException;
 import org.hisp.dhis.user.SystemUser;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -184,6 +196,73 @@ class RecordingJobProgressTest {
         CancellationException.class,
         () -> progress.startingStage("another"),
         "execution should not be possible to continue with next stage");
+  }
+
+  @Test
+  void testIsExpectedFailure_UserInputRejections() {
+    assertTrue(RecordingJobProgress.isExpectedFailure(new ConflictException("untimely")));
+    assertTrue(RecordingJobProgress.isExpectedFailure(new BadRequestException("bad input")));
+    assertTrue(RecordingJobProgress.isExpectedFailure(new ForbiddenException("no access")));
+    assertTrue(RecordingJobProgress.isExpectedFailure(new NotFoundException("missing")));
+  }
+
+  @Test
+  void testIsExpectedFailure_UnexpectedErrors() {
+    assertFalse(RecordingJobProgress.isExpectedFailure(null));
+    assertFalse(RecordingJobProgress.isExpectedFailure(new IllegalStateException("bug")));
+    assertFalse(
+        RecordingJobProgress.isExpectedFailure(
+            new RuntimeException(new ConflictException("wrapped"))));
+  }
+
+  @Test
+  void testExpectedFailure_StillFailsStageAndRethrows() {
+    progress.startingStage("validate", FAIL);
+    ConflictException ex =
+        assertThrows(
+            ConflictException.class,
+            () ->
+                progress.<Object, ConflictException>runStageAndRethrow(
+                    ConflictException.class,
+                    () -> {
+                      throw new ConflictException("untimely");
+                    }));
+    assertEquals("untimely", ex.getMessage());
+    assertTrue(progress.isCancelled(), "a rejected input still fails and aborts the process");
+  }
+
+  @Test
+  void testExpectedFailure_LogsOneWarnAndNoError() {
+    List<Level> levels = new ArrayList<>();
+    AbstractAppender appender =
+        new AbstractAppender("capture", null, null, true, Property.EMPTY_ARRAY) {
+          @Override
+          public void append(LogEvent event) {
+            levels.add(event.getLevel());
+          }
+        };
+    appender.start();
+    Logger logger = (Logger) LogManager.getLogger(RecordingJobProgress.class);
+    Level previous = logger.getLevel();
+    logger.addAppender(appender);
+    logger.setLevel(Level.DEBUG);
+    try {
+      progress.startingStage("validate", FAIL);
+      assertThrows(
+          ConflictException.class,
+          () ->
+              progress.<Object, ConflictException>runStageAndRethrow(
+                  ConflictException.class,
+                  () -> {
+                    throw new ConflictException("untimely");
+                  }));
+    } finally {
+      logger.removeAppender(appender);
+      logger.setLevel(previous);
+      appender.stop();
+    }
+    assertEquals(1, levels.stream().filter(Level.WARN::equals).count(), "WARN lines: " + levels);
+    assertFalse(levels.contains(Level.ERROR), "no ERROR line expected: " + levels);
   }
 
   private BiFunction<Integer, Integer, String> assertSummary(int successes, int failures) {

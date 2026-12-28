@@ -44,6 +44,8 @@ import org.apache.commons.beanutils.PropertyUtils;
 import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.cache.CacheProvider;
 import org.hisp.dhis.cache.NoOpCache;
+import org.hisp.dhis.i18n.I18nFormat;
+import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.node.Node;
 import org.hisp.dhis.node.types.CollectionNode;
 import org.hisp.dhis.schema.Property;
@@ -73,12 +75,15 @@ class DefaultFieldFilterServiceTest {
 
   @Mock private UserService userService;
 
+  @Mock private I18nManager i18nManager;
+
   private DefaultFieldFilterService service;
 
   @BeforeEach
   void setUp() throws Exception {
     CacheProvider cacheProvider = mock(CacheProvider.class);
     when(cacheProvider.createPropertyTransformerCache()).thenReturn(new NoOpCache<>());
+    when(i18nManager.getI18nFormat()).thenReturn(new I18nFormat());
     service =
         new DefaultFieldFilterService(
             fieldParser,
@@ -87,6 +92,7 @@ class DefaultFieldFilterServiceTest {
             cacheProvider,
             userGroupService,
             userService,
+            i18nManager,
             new HashSet<>());
   }
 
@@ -96,9 +102,7 @@ class DefaultFieldFilterServiceTest {
     final Map<String, Property> propertyMap = new HashMap<>();
     addProperty(propertyMap, attribute, "dataElementAttribute");
     addProperty(propertyMap, attribute, "user");
-    addProperty(propertyMap, attribute, "publicAccess");
-    addProperty(propertyMap, attribute, "userGroupAccesses");
-    addProperty(propertyMap, attribute, "userAccesses");
+    addProperty(propertyMap, attribute, "sharing");
 
     final Schema rootSchema = new Schema(Attribute.class, "attribute", "attributes");
     rootSchema.setPropertyMap(propertyMap);
@@ -115,9 +119,7 @@ class DefaultFieldFilterServiceTest {
     Set<String> names = extractNodeNames(node.getChildren().get(0).getChildren());
     Assertions.assertTrue(names.contains("dataElementAttribute"));
     Assertions.assertFalse(names.contains("user"));
-    Assertions.assertFalse(names.contains("publicAccess"));
-    Assertions.assertFalse(names.contains("userGroupAccesses"));
-    Assertions.assertFalse(names.contains("userAccesses"));
+    Assertions.assertFalse(names.contains("sharing"));
   }
 
   @Test
@@ -129,9 +131,7 @@ class DefaultFieldFilterServiceTest {
     p.setOwner(true);
     p.setPersisted(true);
     addProperty(propertyMap, attribute, "user");
-    addProperty(propertyMap, attribute, "publicAccess");
-    addProperty(propertyMap, attribute, "userGroupAccesses");
-    addProperty(propertyMap, attribute, "userAccesses");
+    addProperty(propertyMap, attribute, "sharing");
 
     final Schema rootSchema = new Schema(Attribute.class, "attribute", "attributes");
     rootSchema.setPropertyMap(propertyMap);
@@ -150,9 +150,7 @@ class DefaultFieldFilterServiceTest {
     Assertions.assertFalse(names.contains("dataElementAttribute"));
     Assertions.assertTrue(names.contains("dataSetAttribute"));
     Assertions.assertFalse(names.contains("user"));
-    Assertions.assertFalse(names.contains("publicAccess"));
-    Assertions.assertFalse(names.contains("userGroupAccesses"));
-    Assertions.assertFalse(names.contains("userAccesses"));
+    Assertions.assertFalse(names.contains("sharing"));
   }
 
   private static Set<String> extractNodeNames(Collection<Node> nodes) {

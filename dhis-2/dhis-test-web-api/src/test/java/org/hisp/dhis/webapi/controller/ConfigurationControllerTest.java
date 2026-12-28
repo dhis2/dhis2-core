@@ -230,4 +230,22 @@ class ConfigurationControllerTest extends PostgresControllerIntegrationTestBase 
     assertEquals("Monthly", response.get(0).asObject().getString("name").string());
     assertEquals("Yearly", response.get(1).asObject().getString("name").string());
   }
+
+  @Test
+  @DisplayName("Objects serialized as IdentifiableObject should include displayName")
+  void testInfrastructuralIndicatorsIncludeDisplayName() {
+    String indicatorGroupId =
+        assertStatus(
+            HttpStatus.CREATED,
+            POST("/indicatorGroups/", "{'name': 'Infrastructure Group', 'shortName': 'IG'}"));
+    assertStatus(
+        HttpStatus.NO_CONTENT,
+        POST("/configuration/infrastructuralIndicators", "\"" + indicatorGroupId + "\""));
+
+    JsonObject configuration = GET("/configuration").content(HttpStatus.OK).as(JsonObject.class);
+
+    assertEquals(
+        "Infrastructure Group",
+        configuration.getObject("infrastructuralIndicators").getString("displayName").string());
+  }
 }

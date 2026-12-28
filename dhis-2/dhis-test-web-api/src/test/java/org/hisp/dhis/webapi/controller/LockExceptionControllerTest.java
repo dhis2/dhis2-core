@@ -32,8 +32,13 @@ package org.hisp.dhis.webapi.controller;
 import static java.lang.String.format;
 import static org.hisp.dhis.http.HttpAssertions.assertStatus;
 import static org.hisp.dhis.test.webapi.Assertions.assertWebMessage;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import org.hisp.dhis.http.HttpStatus;
+import org.hisp.dhis.jsontree.JsonArray;
+import org.hisp.dhis.jsontree.JsonObject;
 import org.hisp.dhis.test.webapi.PostgresControllerIntegrationTestBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,6 +81,25 @@ class LockExceptionControllerTest extends PostgresControllerIntegrationTestBase 
         "LockException created successfully.",
         POST("/lockExceptions/?ou={ou}&pe=2021-01&ds={ds}", ouId, dsId)
             .content(HttpStatus.CREATED));
+  }
+
+  @Test
+  void testGetLockExceptions() {
+    assertStatus(
+        HttpStatus.CREATED, POST("/lockExceptions/?ou={ou}&pe=2021-01&ds={ds}", ouId, dsId));
+
+    JsonObject page =
+        GET("/lockExceptions?page=1&pageSize=5&fields=name,period[id,displayName],organisationUnit[id,displayName],dataSet[id,displayName]")
+            .content();
+    JsonArray lockExceptions = page.get("lockExceptions");
+    assertFalse(lockExceptions.isEmpty());
+    for (JsonObject e : lockExceptions) {
+      String id = e.get("period").get("id").string();
+      String displayName = e.get("period").get("displayName").string();
+      assertNotNull(id);
+      assertNotNull(displayName);
+      assertNotEquals(id, displayName);
+    }
   }
 
   @Test

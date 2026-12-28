@@ -483,4 +483,23 @@ class CommonRequestParamsParserTest {
     assertTrue(exception.getMessage().contains("ouname"));
     assertTrue(exception.getMessage().contains("A03MvHHogjR"));
   }
+
+  @Test
+  void testParseDimensionItemsKeepsColonsInValues() {
+    assertEquals(
+        List.of("ILIKE:http://domain.com"),
+        CommonRequestParamsParser.parseDimensionItems("oZg33kd9taw:ILIKE:http://domain.com"));
+    assertEquals(
+        List.of("GE:10:30", "!ILIKE:https://a.com:8080/x"),
+        CommonRequestParamsParser.parseDimensionItems(
+            "p.s.de:GE:10:30:!ILIKE:https://a.com:8080/x"));
+  }
+
+  @Test
+  void testParseDimensionItemsWithoutColonsInValuesIsUnchanged() {
+    assertEquals(
+        List.of("GT:1", "LT:10"), CommonRequestParamsParser.parseDimensionItems("de:GT:1:LT:10"));
+    assertEquals(List.of("A;B"), CommonRequestParamsParser.parseDimensionItems("ou:A;B"));
+    assertEquals(List.of(), CommonRequestParamsParser.parseDimensionItems("de"));
+  }
 }

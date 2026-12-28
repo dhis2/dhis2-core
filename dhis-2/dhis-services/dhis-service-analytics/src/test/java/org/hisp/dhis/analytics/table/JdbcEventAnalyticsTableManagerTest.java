@@ -159,6 +159,8 @@ class JdbcEventAnalyticsTableManagerTest {
 
   private Date today;
 
+  private static final String NO_STAGE = "1 = 0";
+
   private static final Date START_TIME = new DateTime(2019, 8, 1, 0, 0).toDate();
 
   private static final String TABLE_PREFIX = "analytics_event_";
@@ -282,7 +284,8 @@ class JdbcEventAnalyticsTableManagerTest {
     List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(program, true, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                program, NO_STAGE, true, availableDataYears),
             Integer.class))
         .thenReturn(List.of(2018, 2019));
 
@@ -327,7 +330,8 @@ class JdbcEventAnalyticsTableManagerTest {
     List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(program, true, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                program, NO_STAGE, true, availableDataYears),
             Integer.class))
         .thenReturn(List.of(2018, 2019));
     when(configurationService.getConfiguration()).thenReturn(configuration);
@@ -371,7 +375,8 @@ class JdbcEventAnalyticsTableManagerTest {
     List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(program, true, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                program, NO_STAGE, true, availableDataYears),
             Integer.class))
         .thenReturn(List.of());
     whenConfigurationPeriodSettings();
@@ -462,7 +467,8 @@ class JdbcEventAnalyticsTableManagerTest {
     List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(program, true, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                program, "ev.programstageid in (0)", true, availableDataYears),
             Integer.class))
         .thenReturn(List.of(2018, 2019));
     whenConfigurationPeriodSettings();
@@ -570,7 +576,8 @@ class JdbcEventAnalyticsTableManagerTest {
     List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(program, true, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                program, "ev.programstageid in (0)", true, availableDataYears),
             Integer.class))
         .thenReturn(List.of(2018, 2019));
 
@@ -632,7 +639,8 @@ class JdbcEventAnalyticsTableManagerTest {
     List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(program, true, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                program, "ev.programstageid in (0)", true, availableDataYears),
             Integer.class))
         .thenReturn(List.of(2018, 2019));
 
@@ -678,7 +686,8 @@ class JdbcEventAnalyticsTableManagerTest {
     List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(programA, true, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                programA, "ev.programstageid in (0)", true, availableDataYears),
             Integer.class))
         .thenReturn(List.of(2018, 2019));
 
@@ -734,7 +743,8 @@ class JdbcEventAnalyticsTableManagerTest {
             .build();
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(programA, true, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                programA, NO_STAGE, true, availableDataYears),
             Integer.class))
         .thenReturn(List.of(2018, 2019));
 
@@ -793,7 +803,8 @@ class JdbcEventAnalyticsTableManagerTest {
             .build();
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(programA, true, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                programA, NO_STAGE, true, availableDataYears),
             Integer.class))
         .thenReturn(List.of(2018, 2019));
 
@@ -838,7 +849,8 @@ class JdbcEventAnalyticsTableManagerTest {
                 + DATE_CLAUSE
                 + ") as supportedyear "
                 + "from \"trackerevent\" ev inner join \"enrollment\" en on ev.enrollmentid = en.enrollmentid "
-                + "where ev.lastupdated <= '2019-08-01T00:00:00' and en.programid = 0 and ("
+                + "where ev.lastupdated <= '2019-08-01T00:00:00' and en.programid = 0 "
+                + "and ev.programstageid in (123456) and ("
                 + DATE_CLAUSE
                 + ") is not null "
                 + "and ("
@@ -949,7 +961,8 @@ class JdbcEventAnalyticsTableManagerTest {
     List<Integer> availableDataYears = periodDataProvider.getAvailableYears(DATABASE);
 
     when(jdbcTemplate.queryForList(
-            getYearQueryForCurrentYearProgramWithRegistration(programA, false, availableDataYears),
+            getYearQueryForCurrentYearProgramWithRegistration(
+                programA, "ev.programstageid in (123456)", false, availableDataYears),
             Integer.class))
         .thenReturn(List.of(2018, 2019));
 
@@ -1047,6 +1060,7 @@ class JdbcEventAnalyticsTableManagerTest {
                 + "from \"trackerevent\" ev "
                 + "inner join \"enrollment\" en on ev.enrollmentid = en.enrollmentid "
                 + "where ev.lastupdated <= '2019-08-01T00:00:00' and en.programid = 0 "
+                + "and 1 = 0 "
                 + "and ("
                 + DATE_CLAUSE
                 + ") is not null "
@@ -1130,6 +1144,7 @@ class JdbcEventAnalyticsTableManagerTest {
     String mainTableName = TABLE_PREFIX + program.getUid().toLowerCase();
     assertThat(sql.getValue(), containsString(quote(mainTableName)));
     assertThat(sql.getValue(), not(containsString(quote(mainTableName + STAGING_TABLE_SUFFIX))));
+    assertThat(sql.getValue(), containsString("and 1 = 0"));
   }
 
   @Test
@@ -1238,7 +1253,10 @@ class JdbcEventAnalyticsTableManagerTest {
   }
 
   private String getYearQueryForCurrentYearProgramWithRegistration(
-      Program program, boolean withExecutionDate, List<Integer> availableDataYears) {
+      Program program,
+      String programStageFilter,
+      boolean withExecutionDate,
+      List<Integer> availableDataYears) {
     int startYear = availableDataYears.get(0);
     int latestYear = availableDataYears.get(availableDataYears.size() - 1);
 
@@ -1252,6 +1270,8 @@ class JdbcEventAnalyticsTableManagerTest {
             + "where ev.lastupdated <= '2019-08-01T00:00:00'"
             + " and en.programid = "
             + program.getId()
+            + " and "
+            + programStageFilter
             + " and ("
             + DATE_CLAUSE
             + ") is not null and ("

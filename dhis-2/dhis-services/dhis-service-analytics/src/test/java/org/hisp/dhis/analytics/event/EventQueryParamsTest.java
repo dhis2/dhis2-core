@@ -29,6 +29,9 @@
  */
 package org.hisp.dhis.analytics.event;
 
+import static org.hisp.dhis.analytics.TimeField.CREATED;
+import static org.hisp.dhis.analytics.TimeField.ENROLLMENT_DATE;
+import static org.hisp.dhis.analytics.TimeField.EVENT_DATE;
 import static org.hisp.dhis.analytics.TimeField.SCHEDULED_DATE;
 import static org.hisp.dhis.common.DimensionType.PERIOD;
 import static org.hisp.dhis.common.ValueType.BOOLEAN;
@@ -42,9 +45,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.OrgUnitField;
+import org.hisp.dhis.analytics.TimeField;
 import org.hisp.dhis.analytics.table.EventAnalyticsColumnName;
 import org.hisp.dhis.category.CategoryCombo;
 import org.hisp.dhis.common.BaseDimensionalItemObject;
@@ -58,6 +63,7 @@ import org.hisp.dhis.common.RepeatableStageParams;
 import org.hisp.dhis.common.RequestTypeAware;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
+import org.hisp.dhis.eventvisualization.Value;
 import org.hisp.dhis.legend.Legend;
 import org.hisp.dhis.legend.LegendSet;
 import org.hisp.dhis.option.Option;
@@ -216,11 +222,52 @@ class EventQueryParamsTest extends TestBase {
   }
 
   @Test
+  void testHasFirstOrLastStagePeriod() {
+    EventQueryParams withoutStagePeriod = new EventQueryParams.Builder().build();
+    EventQueryParams withStagePeriod =
+        new EventQueryParams.Builder()
+            .withFirstOrLastStagePeriod(
+                new QueryItem(createDataElement('A')), PeriodDimension.of("202602"))
+            .build();
+
+    assertFalse(withoutStagePeriod.hasFirstOrLastStagePeriod());
+    assertTrue(withStagePeriod.hasFirstOrLastStagePeriod());
+  }
+
+  @Test
+  void testFirstOrLastStagePeriodExposesDateColumnStageAndPeriod() {
+    QueryItem dateItem = new QueryItem(new BaseDimensionalItemObject("occurreddate"));
+    dateItem.setProgramStage(psA);
+    PeriodDimension period = PeriodDimension.of("202602");
+
+    EventQueryParams.FirstOrLastStagePeriod stagePeriod =
+        new EventQueryParams.FirstOrLastStagePeriod(dateItem, period);
+
+    assertEquals("occurreddate", stagePeriod.dateColumn());
+    assertEquals(psA, stagePeriod.programStage());
+    assertEquals(period.getEndDate(), stagePeriod.endDate());
+    assertEquals("202602", stagePeriod.isoPeriod());
+  }
+
+  @Test
+  void testGetLatestEndDateIncludingStageDatesReadsStageDateItemFilters() {
+    QueryItem dateItem = new QueryItem(new BaseDimensionalItemObject("occurreddate"));
+    dateItem.setProgramStage(psA);
+    dateItem.addFilter(new QueryFilter(QueryOperator.GE, "2026-02-01"));
+    dateItem.addFilter(new QueryFilter(QueryOperator.LE, "2026-02-28"));
+    EventQueryParams params = new EventQueryParams.Builder().addItem(dateItem).build();
+
+    assertEquals(getDate(2026, 2, 28), params.getLatestEndDateIncludingStageDates());
+    assertNull(params.getStartDate());
+    assertNull(params.getEndDate());
+  }
+
+  @Test
   void testHasDimensionValue() {
     EventQueryParams paramsA =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deA)
+            .withValue(new Value(deA))
             .build();
 
     assertTrue(paramsA.hasValueDimension());
@@ -231,13 +278,13 @@ class EventQueryParamsTest extends TestBase {
     EventQueryParams paramsA =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deA)
+            .withValue(new Value(deA))
             .build();
 
     EventQueryParams paramsB =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deC)
+            .withValue(new Value(deC))
             .build();
 
     assertTrue(paramsA.hasNumericValueDimension());
@@ -254,13 +301,13 @@ class EventQueryParamsTest extends TestBase {
     EventQueryParams paramsA =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(boolElement)
+            .withValue(new Value(boolElement))
             .build();
 
     EventQueryParams paramsB =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(notBoolElement)
+            .withValue(new Value(notBoolElement))
             .build();
 
     assertTrue(paramsA.hasBooleanValueDimension());
@@ -272,13 +319,13 @@ class EventQueryParamsTest extends TestBase {
     EventQueryParams paramsA =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deE)
+            .withValue(new Value(deE))
             .build();
 
     EventQueryParams paramsB =
         new EventQueryParams.Builder()
             .withOrganisationUnits(List.of(ouA, ouB))
-            .withValue(deA)
+            .withValue(new Value(deA))
             .build();
 
     assertTrue(paramsA.hasTextValueDimension());
@@ -310,6 +357,102 @@ class EventQueryParamsTest extends TestBase {
     assertNotNull(paramsB.getKey());
     assertEquals(40, paramsB.getKey().length());
     assertNotEquals(paramsA.getKey(), paramsB.getKey());
+  }
+
+  @Test
+  void testStageOuUserOrgUnitKeyDependsOnUserOrgUnits() {
+    QueryItem asItem = createStageOuItem("USER_ORGUNIT");
+    QueryItem asFilter = createStageOuItem("USER_ORGUNIT_CHILDREN");
+
+    assertNotEquals(
+        new EventQueryParams.Builder()
+            .addItem(asItem)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItem(asItem)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+    assertNotEquals(
+        new EventQueryParams.Builder()
+            .addItemFilter(asFilter)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItemFilter(asFilter)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+  }
+
+  @Test
+  void testOrgUnitDataElementUserOrgUnitKeyDependsOnUserOrgUnits() {
+    QueryItem item =
+        new QueryItem(deD, prA, null, ValueType.ORGANISATION_UNIT, deD.getAggregationType(), null);
+    item.addFilter(new QueryFilter(QueryOperator.IN, "USER_ORGUNIT_GRANDCHILDREN"));
+
+    assertNotEquals(
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+  }
+
+  @Test
+  void testUserOrgUnitKeyIsIndependentOfOrder() {
+    QueryItem item = createStageOuItem("USER_ORGUNIT");
+
+    EventQueryParams paramsAB =
+        new EventQueryParams.Builder().addItem(item).withUserOrgUnits(List.of(ouA, ouB)).build();
+
+    assertEquals(
+        paramsAB.getKey(),
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouB, ouA))
+            .build()
+            .getKey());
+    assertEquals(paramsAB.getKey(), new EventQueryParams.Builder(paramsAB).build().getKey());
+  }
+
+  @Test
+  void testExplicitStageOuKeyIsIndependentOfUserOrgUnits() {
+    QueryItem item = createStageOuItem(ouA.getUid());
+
+    assertEquals(
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouA))
+            .build()
+            .getKey(),
+        new EventQueryParams.Builder()
+            .addItem(item)
+            .withUserOrgUnits(List.of(ouB))
+            .build()
+            .getKey());
+  }
+
+  private QueryItem createStageOuItem(String filter) {
+    QueryItem item =
+        new QueryItem(
+            new BaseDimensionalItemObject(EventAnalyticsColumnName.OU_COLUMN_NAME),
+            prA,
+            null,
+            ValueType.ORGANISATION_UNIT,
+            AggregationType.NONE,
+            null);
+    item.setProgramStage(psA);
+    item.addFilter(new QueryFilter(QueryOperator.IN, filter));
+    return item;
   }
 
   @Test
@@ -532,6 +675,180 @@ class EventQueryParamsTest extends TestBase {
     assertEquals(0, params.getTimeDateRanges().size());
     assertFalse(params.getTimeDateRanges().containsKey(SCHEDULED_DATE));
     assertNull(params.getTimeDateRanges().get(SCHEDULED_DATE));
+  }
+
+  @Test
+  void testReplacePeriodsWithDatesKeepsDateFieldFilterSeparateFromDimension() {
+    // Given
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addDimension(periods(yearWithDateField("2017", CREATED)))
+            .addFilter(periods(yearWithDateField("2023", ENROLLMENT_DATE)))
+            .build();
+
+    // When
+    params.replacePeriodsWithDates();
+
+    // Then
+    assertEquals(Set.of(CREATED), params.getTimeDateRanges().keySet());
+    assertEquals(Set.of(ENROLLMENT_DATE), params.getFilterTimeDateRanges().keySet());
+    assertEquals(
+        2023,
+        toLocalDate(params.getFilterTimeDateRanges().get(ENROLLMENT_DATE).get(0).getStartDate())
+            .getYear());
+    assertTrue(params.getFilterDateRanges().isEmpty());
+    assertTrue(params.hasFilterDateRanges());
+    assertNull(params.getDimension("pe"));
+    assertNull(params.getFilter("pe"));
+  }
+
+  @Test
+  void testReplacePeriodsWithDatesKeepsBareFilterSeparateFromDimension() {
+    // Given
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addDimension(
+                periods(
+                    yearWithDateField("2022", ENROLLMENT_DATE),
+                    yearWithDateField("2023", ENROLLMENT_DATE)))
+            .addFilter(periods(PeriodDimension.of("2016")))
+            .build();
+
+    // When
+    params.replacePeriodsWithDates();
+
+    // Then
+    assertNull(params.getStartDate());
+    assertNull(params.getEndDate());
+    assertEquals(2, params.getTimeDateRanges().get(ENROLLMENT_DATE).size());
+    assertTrue(params.getFilterTimeDateRanges().isEmpty());
+    assertEquals(1, params.getFilterDateRanges().size());
+    assertEquals(2016, toLocalDate(params.getFilterDateRanges().get(0).getStartDate()).getYear());
+  }
+
+  @Test
+  void testReplacePeriodsWithDatesUsesFilterAsTimeDateRangesWithoutDimension() {
+    // Given
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addFilter(periods(yearWithDateField("2023", ENROLLMENT_DATE)))
+            .build();
+
+    // When
+    params.replacePeriodsWithDates();
+
+    // Then
+    assertEquals(Set.of(ENROLLMENT_DATE), params.getTimeDateRanges().keySet());
+    assertFalse(params.hasFilterDateRanges());
+  }
+
+  @Test
+  void testFilterDateRangesAreCopiedByBuilder() {
+    // Given
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addDimension(periods(yearWithDateField("2017", CREATED)))
+            .addFilter(periods(yearWithDateField("2023", ENROLLMENT_DATE)))
+            .addFilter(periods(PeriodDimension.of("2016")))
+            .build();
+    params.replacePeriodsWithDates();
+
+    // When
+    EventQueryParams copy = new EventQueryParams.Builder(params).build();
+
+    // Then
+    assertEquals(params.getFilterTimeDateRanges(), copy.getFilterTimeDateRanges());
+    assertEquals(params.getFilterDateRanges(), copy.getFilterDateRanges());
+  }
+
+  @Test
+  void testWithoutTimeDateRangesRemovesFilterTimeDateRanges() {
+    // Given
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addDimension(periods(yearWithDateField("2017", CREATED)))
+            .addFilter(periods(yearWithDateField("2023", EVENT_DATE)))
+            .build();
+    params.replacePeriodsWithDates();
+
+    // When
+    EventQueryParams stripped =
+        new EventQueryParams.Builder(params).withoutTimeDateRanges(Set.of(EVENT_DATE)).build();
+
+    // Then
+    assertTrue(stripped.getFilterTimeDateRanges().isEmpty());
+    assertEquals(Set.of(EVENT_DATE), params.getFilterTimeDateRanges().keySet());
+  }
+
+  @Test
+  void testWithoutTimeDateRangesLeavesSourceTimeDateRangesUntouched() {
+    // Given
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addDimension(periods(yearWithDateField("2023", EVENT_DATE)))
+            .build();
+    params.replacePeriodsWithDates();
+
+    // When
+    EventQueryParams stripped =
+        new EventQueryParams.Builder(params).withoutTimeDateRanges(Set.of(EVENT_DATE)).build();
+
+    // Then
+    assertTrue(stripped.getTimeDateRanges().isEmpty());
+    assertEquals(Set.of(EVENT_DATE), params.getTimeDateRanges().keySet());
+  }
+
+  @Test
+  void testReplacePeriodsWithDatesOnCopyLeavesSourceDateRangesUntouched() {
+    // Given
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addDimension(periods(yearWithDateField("2017", CREATED)))
+            .addFilter(periods(yearWithDateField("2023", ENROLLMENT_DATE)))
+            .build();
+    params.replacePeriodsWithDates();
+
+    // When
+    new EventQueryParams.Builder(params)
+        .addDimension(periods(yearWithDateField("2018", CREATED)))
+        .addFilter(periods(yearWithDateField("2024", ENROLLMENT_DATE)))
+        .withStartEndDatesForPeriods()
+        .build();
+
+    // Then
+    assertEquals(1, params.getTimeDateRanges().get(CREATED).size());
+    assertEquals(1, params.getFilterTimeDateRanges().get(ENROLLMENT_DATE).size());
+  }
+
+  @Test
+  void testKeyDiffersWhenOnlyFilterDateRangeDiffers() {
+    // Given
+    EventQueryParams filter2023 =
+        new EventQueryParams.Builder()
+            .addDimension(periods(yearWithDateField("2017", CREATED)))
+            .addFilter(periods(yearWithDateField("2023", ENROLLMENT_DATE)))
+            .build();
+    filter2023.replacePeriodsWithDates();
+
+    EventQueryParams filter2024 =
+        new EventQueryParams.Builder()
+            .addDimension(periods(yearWithDateField("2017", CREATED)))
+            .addFilter(periods(yearWithDateField("2024", ENROLLMENT_DATE)))
+            .build();
+    filter2024.replacePeriodsWithDates();
+
+    // When / Then
+    assertNotEquals(filter2023.getKey(), filter2024.getKey());
+  }
+
+  private static BaseDimensionalObject periods(PeriodDimension... periods) {
+    return new BaseDimensionalObject("pe", PERIOD, List.of(periods));
+  }
+
+  private static PeriodDimension yearWithDateField(String year, TimeField timeField) {
+    PeriodDimension period = PeriodDimension.of(year);
+    period.setDateField(timeField.name());
+    return period;
   }
 
   @Test
@@ -1000,6 +1317,66 @@ class EventQueryParamsTest extends TestBase {
 
     // Then: should return false as data element is not a stage-specific dimension
     assertFalse(params.hasStageSpecificItem());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithBareEventStatusItem() {
+    BaseDimensionalItemObject item =
+        new BaseDimensionalItemObject(EventAnalyticsColumnName.EVENT_STATUS_COLUMN_NAME);
+    QueryItem qi = new QueryItem(item, prA, null, ValueType.TEXT, AggregationType.NONE, null);
+    qi.setProgramStage(psA);
+
+    EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
+
+    assertEquals(Optional.of(psA), params.getStageOfUnfilteredStageItems());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithFilteredEventStatusItem() {
+    BaseDimensionalItemObject item =
+        new BaseDimensionalItemObject(EventAnalyticsColumnName.EVENT_STATUS_COLUMN_NAME);
+    QueryItem qi = new QueryItem(item, prA, null, ValueType.TEXT, AggregationType.NONE, null);
+    qi.setProgramStage(psA);
+    qi.addFilter(new QueryFilter(QueryOperator.IN, "ACTIVE;COMPLETED"));
+
+    EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
+
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithStageDataElementWithoutFilter() {
+    QueryItem qi = new QueryItem(deA);
+    qi.setProgramStage(psA);
+
+    EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
+
+    assertEquals(Optional.of(psA), params.getStageOfUnfilteredStageItems());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithFilteredStageDataElement() {
+    QueryItem qi = new QueryItem(deA);
+    qi.setProgramStage(psA);
+    qi.addFilter(new QueryFilter(QueryOperator.GT, "5"));
+
+    EventQueryParams params = new EventQueryParams.Builder().addItem(qi).build();
+
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithDataElementWithoutStage() {
+    EventQueryParams params = new EventQueryParams.Builder().addItem(new QueryItem(deA)).build();
+
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
+  }
+
+  @Test
+  void testGetStageOfUnfilteredStageItemsWithNoItems() {
+    EventQueryParams params = new EventQueryParams.Builder().build();
+
+    assertEquals(Optional.empty(), params.getStageOfUnfilteredStageItems());
   }
 
   @Test

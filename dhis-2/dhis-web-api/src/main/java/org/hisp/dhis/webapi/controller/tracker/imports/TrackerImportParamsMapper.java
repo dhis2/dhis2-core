@@ -53,6 +53,7 @@ public class TrackerImportParamsMapper {
         .enrollments(ENROLLMENT_MAPPER.fromCollection(body.getEnrollments(), idSchemeParams))
         .events(EVENT_MAPPER.fromCollection(body.getEvents(), idSchemeParams))
         .relationships(RELATIONSHIP_MAPPER.fromCollection(body.getRelationships(), idSchemeParams))
+        .generatedUids(body.getGeneratedUids())
         .build();
   }
 

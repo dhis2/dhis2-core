@@ -30,6 +30,10 @@
 package org.hisp.dhis.tracker.export.enrollment;
 
 import static org.hisp.dhis.common.IdentifiableObjectUtils.getIdentifiers;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.getTokens;
+import static org.hisp.dhis.tracker.acl.TrackerPermissionTokens.isReadRestricted;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.READABLE_AOCS;
+import static org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid.readableCondition;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOrgUnitModeClause;
 import static org.hisp.dhis.tracker.export.OrgUnitQueryBuilder.buildOwnershipClause;
 import static org.hisp.dhis.user.CurrentUserUtil.getCurrentUserDetails;
@@ -58,19 +62,21 @@ import org.hisp.dhis.common.AccessLevel;
 import org.hisp.dhis.common.UID;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.commons.util.SqlHelper;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.hibernate.jsonb.type.JsonBinaryType;
 import org.hisp.dhis.note.Note;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.EnrollmentStatus;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramType;
-import org.hisp.dhis.query.JpaQueryUtils;
-import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.security.acl.AccessControlStore;
+import org.hisp.dhis.security.acl.DataReadableAocs;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.tracker.Page;
 import org.hisp.dhis.tracker.PageParams;
 import org.hisp.dhis.tracker.export.Geometries;
+import org.hisp.dhis.tracker.export.JdbcAttributeOptionComboUid;
 import org.hisp.dhis.tracker.export.JdbcNotes;
 import org.hisp.dhis.tracker.export.Order;
 import org.hisp.dhis.tracker.export.OrderJdbcClause;
@@ -79,7 +85,6 @@ import org.hisp.dhis.tracker.export.timeout.TrackerExportTimeoutConfig;
 import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.model.TrackedEntityAttributeValue;
-import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.user.sharing.Sharing;
 import org.hisp.dhis.util.DateUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -107,6 +112,10 @@ class JdbcEnrollmentStore {
   @Qualifier(TrackerExportTimeoutConfig.TRACKER_EXPORT_JDBC_TEMPLATE)
   private final NamedParameterJdbcTemplate jdbcTemplate;
 
+  private final AccessControlStore accessControlStore;
+
+  private final DhisConfigurationProvider config;
+
   public List<Enrollment> getEnrollments(EnrollmentQueryParams enrollmentParams) {
     // A te which is not enrolled can only be accessed by a user that is able to enroll it into a
     // tracker program. Return an empty result if there are no tracker programs or the user does
@@ -117,6 +126,9 @@ class JdbcEnrollmentStore {
     }
 
     MapSqlParameterSource sqlParams = new MapSqlParameterSource();
+    if (!addDataReadableAocs(sqlParams)) {
+      return List.of();
+    }
     String sql = getQuery(enrollmentParams, sqlParams);
     return jdbcTemplate.query(
         sql,
@@ -158,7 +170,6 @@ class JdbcEnrollmentStore {
     addJoinOnProgramOwner(sql);
     addJoinOnOwnerOrgUnit(sql);
     addJoinOnEnrollmentOrgUnit(sql);
-    addJoinOnCategoryOptionCombo(sql);
     addLeftJoinOnNotes(sql, enrollmentParams);
     addLeftJoinOnAttributes(sql, enrollmentParams);
     addWhereConditions(sql, sqlParams, enrollmentParams);
@@ -183,7 +194,6 @@ class JdbcEnrollmentStore {
           """
             te.uid as tracked_entity_uid, te.code as tracked_entity_code,
             en_ou.uid as en_org_unit_uid,
-            coc.uid as coc_uid
           """);
     } else {
       sql.append(
@@ -194,9 +204,11 @@ class JdbcEnrollmentStore {
             te.uid as tracked_entity_uid, te.code as tracked_entity_code,
             en_ou.uid as en_org_unit_uid,
             tet.uid as tet_uid, tet.allowauditlog as tet_allowauditlog, tet.enablechangelog as tet_enablechangelog, tet.sharing as tet_sharing,
-            coc.uid as coc_uid
           """);
     }
+
+    sql.append(JdbcAttributeOptionComboUid.uidSubquery("e.attributeoptioncomboid"))
+        .append(" as coc_uid ");
 
     if (params.isIncludeNotes()) {
       sql.append(
@@ -267,34 +279,22 @@ class JdbcEnrollmentStore {
       """);
   }
 
-  private void addJoinOnCategoryOptionCombo(StringBuilder sql) {
-    sql.append(
-        """
-        inner join (
-          select coc.categoryoptioncomboid as id, coc.uid
-          from categoryoptioncombo coc
-        """);
-
-    if (isNotSuperUser(getCurrentUserDetails())) {
-      sql.append(
-          """
-            inner join categoryoptioncombos_categoryoptions cocco \
-          on coc.categoryoptioncomboid = cocco.categoryoptioncomboid \
-          inner join categoryoption co on cocco.categoryoptionid = co.categoryoptionid \
-          group by coc.categoryoptioncomboid \
-          having bool_and(case when \
-          """);
-      sql.append(
-          JpaQueryUtils.generateSQlQueryForSharingCheck(
-              "co.sharing", getCurrentUserDetails(), AclService.LIKE_READ_DATA));
-      sql.append(" then true else false end) = true ");
+  /**
+   * Adds the attribute option combos the user may read data of as a parameter, unless the user is
+   * not restricted.
+   *
+   * @return false when the user may read no attribute option combo, so no enrollment at all
+   */
+  private boolean addDataReadableAocs(MapSqlParameterSource sqlParams) {
+    // on the export template, so the lookup is bounded by the export deadline
+    DataReadableAocs readable =
+        accessControlStore.getDataReadableAttributeOptionCombos(
+            jdbcTemplate, getCurrentUserDetails(), null);
+    if (readable.isUnrestricted()) {
+      return true;
     }
-
-    sql.append(") as coc on coc.id = e.attributeoptioncomboid ");
-  }
-
-  private static boolean isNotSuperUser(UserDetails user) {
-    return !user.isSuper();
+    sqlParams.addValue(READABLE_AOCS, readable.ids());
+    return !readable.isNone();
   }
 
   private void addLeftJoinOnNotes(StringBuilder sql, EnrollmentQueryParams params) {
@@ -440,6 +440,12 @@ class JdbcEnrollmentStore {
       sqlParams.addValue(
           "trackedEntityUids", params.getTrackedEntities().stream().map(UID::getValue).toList());
     }
+
+    if (isReadRestricted(getCurrentUserDetails(), config)) {
+      sql.append(hlp.whereAnd())
+          .append("te.readpermission && array[:readPermissionTokens]::text[] ");
+      sqlParams.addValue("readPermissionTokens", getTokens(getCurrentUserDetails()));
+    }
   }
 
   private void addAttributeOptionComboConditions(
@@ -455,6 +461,9 @@ class JdbcEnrollmentStore {
           .append(" e.attributeoptioncomboid = ")
           .append(":attributeoptioncomboid")
           .append(" ");
+    }
+    if (sqlParams.hasValue(READABLE_AOCS)) {
+      sql.append(hlp.whereAnd()).append(readableCondition("e.attributeoptioncomboid"));
     }
   }
 
@@ -473,6 +482,9 @@ class JdbcEnrollmentStore {
     }
 
     MapSqlParameterSource sqlParams = new MapSqlParameterSource();
+    if (!addDataReadableAocs(sqlParams)) {
+      return Page.empty();
+    }
     String sql = getQuery(enrollmentParams, sqlParams);
     sql +=
         String.format(" LIMIT %d OFFSET %d", pageParams.getPageSize() + 1, pageParams.getOffset());
@@ -490,6 +502,9 @@ class JdbcEnrollmentStore {
 
   private long countEnrollments(EnrollmentQueryParams params) {
     MapSqlParameterSource sqlParams = new MapSqlParameterSource();
+    if (!addDataReadableAocs(sqlParams)) {
+      return 0L;
+    }
     String sql = getCountQuery(params, sqlParams);
     Long count = jdbcTemplate.queryForObject(sql, sqlParams, Long.class);
     return count != null ? count : 0L;
@@ -508,7 +523,6 @@ class JdbcEnrollmentStore {
    *       use a subquery instead of a join when the table is absent.
    *   <li>{@code trackedentityprogramowner} + {@code organisationunit} - ownership and org unit
    *       filtering
-   *   <li>{@code categoryoptioncombo} - attribute option combo access control
    * </ul>
    *
    * <p>Skips joins only needed for SELECT columns: {@code trackedentitytype}, enrollment {@code
@@ -531,7 +545,6 @@ class JdbcEnrollmentStore {
     }
     addJoinOnProgramOwner(sql);
     addJoinOnOwnerOrgUnit(sql);
-    addJoinOnCategoryOptionCombo(sql);
     addCountWhereConditions(sql, sqlParams, enrollmentParams, needsTrackedEntityJoin);
 
     return sql.toString();
@@ -590,6 +603,13 @@ class JdbcEnrollmentStore {
               "e.trackedentityid in (select trackedentityid from trackedentity where uid in (:trackedEntityUids))");
       sqlParams.addValue(
           "trackedEntityUids", params.getTrackedEntities().stream().map(UID::getValue).toList());
+    }
+
+    if (isReadRestricted(getCurrentUserDetails(), config)) {
+      sql.append(hlp.whereAnd())
+          .append(
+              "e.trackedentityid in (select trackedentityid from trackedentity where readpermission && array[:readPermissionTokens]::text[]) ");
+      sqlParams.addValue("readPermissionTokens", getTokens(getCurrentUserDetails()));
     }
   }
 

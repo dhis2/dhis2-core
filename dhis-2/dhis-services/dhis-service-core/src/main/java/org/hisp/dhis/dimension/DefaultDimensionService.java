@@ -302,24 +302,46 @@ public class DefaultDimensionService implements DimensionService {
   @Transactional(readOnly = true)
   public void mergeEventAnalyticalObject(EventAnalyticalObject object) {
     if (object != null) {
-      if (object.getValue() != null) {
+      if (object.getValue() != null && isNotBlank(object.getValue().getUid())) {
         String uid = object.getValue().getUid();
 
         DataElement dataElement = idObjectManager.get(DataElement.class, uid);
-
         if (dataElement != null) {
           object.setDataElementValueDimension(dataElement);
+          object.setProgramStageValueDimension(
+              getValueProgramStage(object.getValue().getProgramStageUid()));
         }
 
         TrackedEntityAttribute attribute = idObjectManager.get(TrackedEntityAttribute.class, uid);
-
         if (attribute != null) {
           object.setAttributeValueDimension(attribute);
+          object.setProgramStageValueDimension(
+              getValueProgramStage(object.getValue().getProgramStageUid()));
+        }
+
+        String programStageUid = object.getValue().getProgramStageUid();
+        if (programStageUid != null) {
+          ProgramStage programStage = idObjectManager.load(ProgramStage.class, programStageUid);
+          object.setProgramStageValueDimension(programStage);
         }
       }
 
       populateEventRepetitions(object);
     }
+  }
+
+  /**
+   * Resolves the persisted {@link ProgramStage} referenced by the given value dimension, if any.
+   *
+   * @param programStageUid the {@link ProgramStage} uid.
+   * @return the {@link ProgramStage} or null.
+   */
+  private ProgramStage getValueProgramStage(String programStageUid) {
+    if (isNotBlank(programStageUid)) {
+      return idObjectManager.get(ProgramStage.class, programStageUid);
+    }
+
+    return null;
   }
 
   @Override
@@ -599,7 +621,8 @@ public class DefaultDimensionService implements DimensionService {
               Integer orgUnitLevel =
                   organisationUnitService.getOrganisationUnitLevelByLevelOrUid(level);
 
-              if (orgUnitLevel != null) {
+              if (orgUnitLevel != null
+                  && !object.getOrganisationUnitLevels().contains(orgUnitLevel)) {
                 object.getOrganisationUnitLevels().add(orgUnitLevel);
               }
             } else if (ou.startsWith(KEY_ORGUNIT_GROUP)) {
@@ -607,13 +630,13 @@ public class DefaultDimensionService implements DimensionService {
 
               OrganisationUnitGroup group = idObjectManager.get(OrganisationUnitGroup.class, uid);
 
-              if (group != null) {
+              if (group != null && !object.getItemOrganisationUnitGroups().contains(group)) {
                 object.getItemOrganisationUnitGroups().add(group);
               }
             } else {
               OrganisationUnit unit = idObjectManager.get(OrganisationUnit.class, ou);
 
-              if (unit != null) {
+              if (unit != null && !object.getOrganisationUnits().contains(unit)) {
                 object.getOrganisationUnits().add(unit);
               }
             }

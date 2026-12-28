@@ -83,6 +83,7 @@ import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
 import org.hisp.dhis.user.UserGroup;
 import org.hisp.dhis.user.UserGroupService;
+import org.hisp.dhis.webapi.security.CrossOriginGetGuard;
 import org.hisp.dhis.webapi.utils.ContextUtils;
 import org.hisp.dhis.webapi.utils.FileResourceUtils;
 import org.hisp.dhis.webapi.webdomain.MessageConversation;
@@ -173,6 +174,7 @@ public class MessageConversationController
     boolean markRead = "true".equals(request.getParameter("markRead"));
 
     if (markRead) {
+      CrossOriginGetGuard.check(request);
       messageConversation.markRead(UID.of(currentUser.getUid()));
       manager.update(messageConversation);
     }
@@ -276,6 +278,7 @@ public class MessageConversationController
         MessageService.META_USER_AGENT + request.getHeader(ContextUtils.HEADER_USER_AGENT);
 
     Set<FileResource> attachments = new HashSet<>();
+    UserDetails currentUser = getCurrentUserDetails();
 
     for (FileResource fr : messageConversation.getAttachments()) {
       FileResource fileResource = fileResourceService.getFileResource(fr.getUid());
@@ -284,8 +287,8 @@ public class MessageConversationController
         throw new ConflictException("Attachment '" + fr.getUid() + "' not found.");
       }
 
-      if (!fileResource.getDomain().equals(FileResourceDomain.MESSAGE_ATTACHMENT)
-          || fileResource.isAssigned()) {
+      if (!fileResourceService.canAssign(
+          currentUser, fileResource, FileResourceDomain.MESSAGE_ATTACHMENT)) {
         throw new ConflictException(
             "Attachment '" + fr.getUid() + "' is already used or not a valid attachment.");
       }
@@ -356,8 +359,8 @@ public class MessageConversationController
         return conflict("Attachment '" + fileResourceUid + "' not found.");
       }
 
-      if (!fileResource.getDomain().equals(FileResourceDomain.MESSAGE_ATTACHMENT)
-          || fileResource.isAssigned()) {
+      if (!fileResourceService.canAssign(
+          currentUser, fileResource, FileResourceDomain.MESSAGE_ATTACHMENT)) {
         return conflict(
             "Attachment '" + fileResourceUid + "' is already used or not a valid attachment.");
       }

@@ -35,7 +35,7 @@ import javax.annotation.CheckForNull;
  * Holds the {@link Deadline} of the tracker export request being served on this thread.
  *
  * <p>A {@link ThreadLocal} because the enforcement point, {@code
- * DeadlineAwareJdbcTemplate#applyStatementSettings}, has no parameter to read a deadline from.
+ * TrackerExportJdbcTemplate#applyStatementSettings}, has no parameter to read a deadline from.
  *
  * <p>Tomcat reuses worker threads, so {@link #clear()} must run for every request that called
  * {@link #set}, whatever the outcome.
