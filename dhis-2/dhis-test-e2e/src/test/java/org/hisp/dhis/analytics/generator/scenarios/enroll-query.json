@@ -419,6 +419,48 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "stageTextFilterEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:IEQ:AT%20RISK&headers=ouname,enrollmentdate,A03MvHHogjR.H6uSAMO5WLD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterStartsWith",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:SW:At&headers=ouname,enrollmentdate,A03MvHHogjR.H6uSAMO5WLD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterEndsWithAndNotEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:EW:risk:!IEQ:OTHER%20RISK&headers=ouname,enrollmentdate,A03MvHHogjR.H6uSAMO5WLD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageNumericFilterEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2022,A03MvHHogjR.UXz7xuGCEhU:IEQ:3000&headers=ouname,enrollmentdate,A03MvHHogjR.UXz7xuGCEhU&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextItemFilterEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023&filter=A03MvHHogjR.H6uSAMO5WLD:IEQ:AT%20RISK&headers=ouname,enrollmentdate&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextItemFilterLike",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023&filter=A03MvHHogjR.H6uSAMO5WLD:LIKE:risk&headers=ouname,enrollmentdate&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }
