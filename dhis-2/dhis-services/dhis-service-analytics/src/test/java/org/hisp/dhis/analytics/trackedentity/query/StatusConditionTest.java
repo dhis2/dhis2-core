@@ -147,6 +147,37 @@ class StatusConditionTest {
     assertEquals(values, queryContext.getParametersPlaceHolder().get("1"));
   }
 
+  @Test
+  void testValuesOfEveryItemAreCollected() {
+    QueryContext queryContext = QueryContext.of(null, new SqlParameterManager());
+
+    String rendered =
+        StatusCondition.of(eventStatus(List.of("IN:ACTIVE;COMPLETED", "EQ:SCHEDULE")), queryContext)
+            .render();
+
+    assertEquals("\"programUid[0].programStageUid[0]\".status in (:1)", rendered);
+    assertEquals(
+        List.of("ACTIVE", "COMPLETED", "SCHEDULE"),
+        queryContext.getParametersPlaceHolder().get("1"));
+  }
+
+  @Test
+  void testColumnIsReadFromTheGivenResolver() {
+    String rendered =
+        StatusCondition.of(
+                eventStatus(List.of("ACTIVE")),
+                QueryContext.of(null, new SqlParameterManager()),
+                columnName -> "resolved_" + columnName)
+            .render();
+
+    assertEquals("resolved_status in (:1)", rendered);
+  }
+
+  private DimensionIdentifier<DimensionParam> eventStatus(List<String> values) {
+    return getProgramAttributeDimensionIdentifier(
+        "programUid", "programStageUid", DimensionParam.StaticDimension.EVENT_STATUS, values);
+  }
+
   private DimensionIdentifier<DimensionParam> getProgramAttributeDimensionIdentifier(
       String programUid,
       String programStageUid,

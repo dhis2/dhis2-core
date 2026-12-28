@@ -40,6 +40,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -221,6 +222,90 @@ class EventOrgUnitConditionTest {
     String render = eventOrgUnitCondition.render();
 
     assertEquals("false", render);
+  }
+
+  @Test
+  void testChildrenModeWithoutChildrenProducesFalseCondition() {
+    QueryContext queryContext = queryContext(OrganisationUnitSelectionMode.CHILDREN);
+
+    assertEquals(
+        "false",
+        EventOrgUnitCondition.of(
+                stubDimensionIdentifier(List.of("ou1"), "programUid", "programStageUid"),
+                queryContext)
+            .render());
+    assertTrue(queryContext.getParametersPlaceHolder().isEmpty());
+  }
+
+  @Test
+  void testDescendantsModeWithoutOrgUnitsProducesFalseCondition() {
+    assertEquals(
+        "false",
+        EventOrgUnitCondition.of(
+                stubDimensionIdentifier(List.of(), "programUid", "programStageUid"),
+                queryContext(OrganisationUnitSelectionMode.DESCENDANTS))
+            .render());
+  }
+
+  @Test
+  void testUnsupportedModeFallsBackToDescendantsOfEachOrgUnit() {
+    QueryContext queryContext = queryContext(OrganisationUnitSelectionMode.ALL);
+
+    String render =
+        EventOrgUnitCondition.of(
+                stubDimensionIdentifier(
+                    List.of("ou1", "ou2"),
+                    "programUid",
+                    "programStageUid",
+                    this::orgUnitAtItsLevel),
+                queryContext)
+            .render();
+
+    assertEquals(
+        "(\"programUid.programStageUid\".\"uidlevel1\" = :1 or \"programUid.programStageUid\".\"uidlevel2\" = :2)",
+        render);
+    assertEquals(Map.of("1", "ou1", "2", "ou2"), queryContext.getParametersPlaceHolder());
+  }
+
+  @Test
+  void testColumnIsReadFromTheGivenResolver() {
+    DimensionIdentifier<DimensionParam> dimensionIdentifier =
+        stubDimensionIdentifier(
+            List.of("ou2"), "programUid", "programStageUid", this::orgUnitAtItsLevel);
+
+    assertEquals(
+        "resolved_ou = :1",
+        EventOrgUnitCondition.of(
+                dimensionIdentifier,
+                queryContext(OrganisationUnitSelectionMode.SELECTED),
+                columnName -> "resolved_" + columnName)
+            .render());
+    assertEquals(
+        "resolved_uidlevel2 = :1",
+        EventOrgUnitCondition.of(
+                dimensionIdentifier,
+                queryContext(OrganisationUnitSelectionMode.DESCENDANTS),
+                columnName -> "resolved_" + columnName)
+            .render());
+  }
+
+  private static QueryContext queryContext(OrganisationUnitSelectionMode ouMode) {
+    CommonRequestParams requestParams = new CommonRequestParams();
+    requestParams.setOuMode(ouMode);
+
+    return QueryContext.of(
+        ContextParams.<TrackedEntityRequestParams, TrackedEntityQueryParams>builder()
+            .commonRaw(requestParams)
+            .build(),
+        new SqlParameterManager());
+  }
+
+  /** Creates an org. unit whose level is the last digit of its uid. */
+  private OrganisationUnit orgUnitAtItsLevel(String uid) {
+    OrganisationUnit organisationUnit = mock(OrganisationUnit.class);
+    when(organisationUnit.getUid()).thenReturn(uid);
+    when(organisationUnit.getLevel()).thenReturn(Integer.parseInt(uid.substring(2)));
+    return organisationUnit;
   }
 
   private DimensionIdentifier<DimensionParam> stubDimensionIdentifier(

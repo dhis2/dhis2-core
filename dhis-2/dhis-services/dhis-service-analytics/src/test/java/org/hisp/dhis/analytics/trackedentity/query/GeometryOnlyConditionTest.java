@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2004, University of Oslo
+ * Copyright (c) 2004-2023, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -29,25 +29,14 @@
  */
 package org.hisp.dhis.analytics.trackedentity.query;
 
-import static org.hisp.dhis.commons.util.TextUtils.doubleQuote;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import javax.annotation.Nonnull;
-import lombok.RequiredArgsConstructor;
-import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
-import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
-import org.hisp.dhis.analytics.common.query.BaseRenderable;
+import org.junit.jupiter.api.Test;
 
-@RequiredArgsConstructor(staticName = "of")
-public class StageExistsRenderable extends BaseRenderable {
-
-  private final DimensionIdentifier<DimensionParam> dimId;
-
-  @Override
-  @Nonnull
-  public String render() {
-    return doubleQuote(dimId.getProgram().toString())
-        + "::varchar is not null and "
-        + doubleQuote(dimId.getPrefix())
-        + "::varchar is not null";
+/** Unit tests for {@link GeometryOnlyCondition}. */
+class GeometryOnlyConditionTest {
+  @Test
+  void render() {
+    assertEquals("t_1.\"geometry\" is not null", GeometryOnlyCondition.INSTANCE.render());
   }
 }

@@ -42,6 +42,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -337,6 +338,82 @@ class OrganisationUnitConditionTest {
 
     assertEquals("\"Z8z5uu61HAb\".\"ou\" in (:1)", statement);
     assertEquals(ous, queryContext.getParametersPlaceHolder().get("1"));
+  }
+
+  @Test
+  void testChildrenModeWithoutChildrenProducesFalseCondition() {
+    QueryContext queryContext = queryContext(OrganisationUnitSelectionMode.CHILDREN);
+
+    assertEquals(
+        "false",
+        OrganisationUnitCondition.of(
+                stubDimensionIdentifier(List.of("ou1"), null, null), queryContext)
+            .render());
+    assertTrue(queryContext.getParametersPlaceHolder().isEmpty());
+  }
+
+  @Test
+  void testDescendantsModeWithoutOrgUnitsProducesFalseCondition() {
+    assertEquals(
+        "false",
+        OrganisationUnitCondition.of(
+                stubDimensionIdentifier(List.of(), null, null),
+                queryContext(OrganisationUnitSelectionMode.DESCENDANTS))
+            .render());
+  }
+
+  @Test
+  void testUnsupportedModeFallsBackToDescendantsOfEachOrgUnit() {
+    QueryContext queryContext = queryContext(OrganisationUnitSelectionMode.ALL);
+
+    String render =
+        OrganisationUnitCondition.of(
+                stubDimensionIdentifier(List.of("ou1", "ou2"), null, null, this::orgUnitAtItsLevel),
+                queryContext)
+            .render();
+
+    assertEquals("(t_1.\"uidlevel1\" = :1 or t_1.\"uidlevel2\" = :2)", render);
+    assertEquals(Map.of("1", "ou1", "2", "ou2"), queryContext.getParametersPlaceHolder());
+  }
+
+  @Test
+  void testColumnIsReadFromTheGivenResolver() {
+    DimensionIdentifier<DimensionParam> dimensionIdentifier =
+        stubDimensionIdentifier(List.of("ou2"), null, null, this::orgUnitAtItsLevel);
+
+    assertEquals(
+        "resolved_ou = :1",
+        OrganisationUnitCondition.of(
+                dimensionIdentifier,
+                queryContext(OrganisationUnitSelectionMode.SELECTED),
+                columnName -> "resolved_" + columnName)
+            .render());
+    assertEquals(
+        "resolved_uidlevel2 = :1",
+        OrganisationUnitCondition.of(
+                dimensionIdentifier,
+                queryContext(OrganisationUnitSelectionMode.DESCENDANTS),
+                columnName -> "resolved_" + columnName)
+            .render());
+  }
+
+  private static QueryContext queryContext(OrganisationUnitSelectionMode ouMode) {
+    CommonRequestParams requestParams = new CommonRequestParams();
+    requestParams.setOuMode(ouMode);
+
+    return QueryContext.of(
+        ContextParams.<TrackedEntityRequestParams, TrackedEntityQueryParams>builder()
+            .commonRaw(requestParams)
+            .build(),
+        new SqlParameterManager());
+  }
+
+  /** Creates an org. unit whose level is the last digit of its uid. */
+  private OrganisationUnit orgUnitAtItsLevel(String uid) {
+    OrganisationUnit organisationUnit = mock(OrganisationUnit.class);
+    when(organisationUnit.getUid()).thenReturn(uid);
+    when(organisationUnit.getLevel()).thenReturn(Integer.parseInt(uid.substring(2)));
+    return organisationUnit;
   }
 
   private TrackedEntityType stubTrackedEntityType(String uid) {

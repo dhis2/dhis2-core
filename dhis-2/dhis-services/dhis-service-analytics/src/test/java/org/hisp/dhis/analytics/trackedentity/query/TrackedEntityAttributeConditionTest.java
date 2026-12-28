@@ -34,6 +34,7 @@ import static org.hisp.dhis.common.IdScheme.UID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
+import java.util.Map;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParamType;
@@ -79,6 +80,30 @@ class TrackedEntityAttributeConditionTest {
         "t_1.\"trackedentity\" = :1",
         TrackedEntityAttributeCondition.of(dimension, context).render());
     assertEquals("r21967Te001", context.getParametersPlaceHolder().get("1"));
+  }
+
+  @Test
+  void testSeveralItemsMustAllMatch() {
+    QueryContext queryContext = QueryContext.of(null, new SqlParameterManager());
+
+    String rendered =
+        TrackedEntityAttributeCondition.of(
+                getProgramAttributeDimensionIdentifier("attr", List.of("IN:v1;v2", "NE:NV")),
+                queryContext)
+            .render();
+
+    assertEquals("t_1.\"attr\" in (:1) and t_1.\"attr\" is not null", rendered);
+    assertEquals(Map.of("1", List.of("v1", "v2")), queryContext.getParametersPlaceHolder());
+  }
+
+  @Test
+  void testWithoutItemsThereIsNoCondition() {
+    assertEquals(
+        "",
+        TrackedEntityAttributeCondition.of(
+                getProgramAttributeDimensionIdentifier("attr", List.of()),
+                QueryContext.of(null, new SqlParameterManager()))
+            .render());
   }
 
   private DimensionIdentifier<DimensionParam> getProgramAttributeDimensionIdentifier(
