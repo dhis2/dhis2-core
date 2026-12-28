@@ -315,7 +315,64 @@ class EventAggregateServiceTest {
         () -> "Date filter must still constrain the selection: " + timeCondition);
   }
 
+  @Test
+  void shouldBuildMetadataFromUidsBeforeApplyingOutputIdScheme() {
+    OrganisationUnit bo = createOrganisationUnit('A');
+    bo.setUid("O6uvpzGd5pu");
+    bo.setName("Bo");
+    EventAnalyticsManager manager = mock(EventAnalyticsManager.class);
+    when(manager.getAggregatedEventData(any(), any(), anyInt()))
+        .thenAnswer(
+            invocation -> {
+              Grid grid = invocation.getArgument(1);
+              grid.addRow();
+              for (GridHeader header : grid.getHeaders()) {
+                grid.addValue(
+                    switch (header.getName()) {
+                      case ORGUNIT_DIM_ID -> bo.getUid();
+                      case PERIOD_DIM_ID -> "2022";
+                      default -> 1d;
+                    });
+              }
+              return grid;
+            });
+    MetadataItemsHandler metadata = mock(MetadataItemsHandler.class);
+    List<Object> orgUnitsSeenByMetadata = new ArrayList<>();
+    doAnswer(
+            invocation -> {
+              Grid grid = invocation.getArgument(0);
+              orgUnitsSeenByMetadata.addAll(grid.getColumn(grid.getIndexOfHeader(ORGUNIT_DIM_ID)));
+              return null;
+            })
+        .when(metadata)
+        .addMetadata(any(), any(), anyList());
+    SchemeIdHandler schemeIdHandler =
+        new SchemeIdHandler(
+            new SchemeIdResponseMapper(mock(I18nManager.class)),
+            mock(OrganisationUnitService.class));
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .withPeriods(List.of(PeriodDimension.of("2022")), "yearly")
+            .withOrganisationUnits(List.of(bo))
+            .withOutputIdScheme(IdScheme.NAME)
+            .build();
+
+    Grid grid =
+        createAggregateService(manager, metadata, schemeIdHandler).getAggregatedData(params);
+
+    assertEquals(List.of(bo.getUid()), orgUnitsSeenByMetadata);
+    assertEquals(List.of("Bo"), grid.getColumn(grid.getIndexOfHeader(ORGUNIT_DIM_ID)));
+  }
+
   private EventAggregateService createAggregateService(EventAnalyticsManager manager) {
+    return createAggregateService(
+        manager, mock(MetadataItemsHandler.class), mock(SchemeIdHandler.class));
+  }
+
+  private EventAggregateService createAggregateService(
+      EventAnalyticsManager manager,
+      MetadataItemsHandler metadataHandler,
+      SchemeIdHandler schemeIdHandler) {
     AnalyticsCacheSettings cacheSettings = mock(AnalyticsCacheSettings.class);
     when(cacheSettings.isCachingEnabled()).thenReturn(false);
     AnalyticsCache cache = new AnalyticsCache(mock(CacheProvider.class), cacheSettings);
@@ -336,8 +393,8 @@ class EventAggregateServiceTest {
         cache,
         security,
         mock(EventQueryValidator.class),
-        mock(MetadataItemsHandler.class),
-        mock(SchemeIdHandler.class));
+        metadataHandler,
+        schemeIdHandler);
   }
 
   @Test
