@@ -131,6 +131,9 @@ public class QueryItemFilterBuilder {
    * standard IN clause. For a mix of the keyword and actual values: generates (column IN (...) OR
    * column IS NULL).
    *
+   * <p>For the equality operators, the no-value keyword generates IS NULL or IS NOT NULL. The case
+   * insensitive operators compare text columns in lower case.
+   *
    * @param queryFilter the {@link QueryFilter}.
    * @param item the {@link QueryItem}.
    * @param columnName the column name.
@@ -143,8 +146,14 @@ public class QueryItemFilterBuilder {
       return buildInFilterCondition(item, columnName, filterValue);
     }
 
+    boolean isNoValue = item.isNoValue(filterValue);
+    // Some databases store an absent text value as an empty string rather than NULL
+    String valueColumn =
+        isNoValue && item.isText() ? sqlBuilder.nullIfEmpty(columnName) : columnName;
+    String sqlColumn = queryFilter.getSqlFilterColumn(valueColumn, item.getValueType());
+    String sqlOperator = queryFilter.getSqlOperator(isNoValue, item.hasOptionSet());
     String sqlFilterValue = getSqlFilterWithResolvedValue(queryFilter, item, filterValue);
-    return "%s %s %s".formatted(columnName, queryFilter.getOperator().getValue(), sqlFilterValue);
+    return "%s %s %s".formatted(sqlColumn, sqlOperator, sqlFilterValue);
   }
 
   /**
