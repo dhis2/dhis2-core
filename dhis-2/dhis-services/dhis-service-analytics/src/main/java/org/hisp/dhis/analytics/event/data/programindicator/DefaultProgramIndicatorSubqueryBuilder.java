@@ -55,6 +55,7 @@ import org.hisp.dhis.analytics.common.CteDefinition;
 import org.hisp.dhis.analytics.common.EndpointItem;
 import org.hisp.dhis.analytics.common.ProgramIndicatorSubqueryBuilder;
 import org.hisp.dhis.analytics.event.data.programindicator.ctefactory.RelationshipCountJoinExpander;
+import org.hisp.dhis.analytics.event.data.programindicator.ctefactory.placeholder.PlaceholderParser;
 import org.hisp.dhis.analytics.table.model.AnalyticsTable;
 import org.hisp.dhis.commons.util.TextUtils;
 import org.hisp.dhis.dataelement.DataElementService;
@@ -147,7 +148,9 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
    *       Each processor identifies its relevant placeholders, generates the required supporting
    *       CTE definition (using specific logic like ROW_NUMBER or aggregation), adds the definition
    *       to the {@code cteContext}, and replaces the placeholder in the SQL string with a
-   *       reference to the CTE's value (typically {@code coalesce(alias.value, default)}).
+   *       reference to the CTE's value (typically {@code coalesce(alias.value, default)}). In the
+   *       filter, a {@code #{programStage.dataElement}} item becomes a plain {@code alias.value},
+   *       so that a missing value stays null.
    *   <li><b>Join Clause Construction:</b>
    *       <ul>
    *         <li>Builds INNER JOIN clauses for the simple Filter CTEs identified in step 1.
@@ -345,14 +348,17 @@ public class DefaultProgramIndicatorSubqueryBuilder implements ProgramIndicatorS
         programIndicator.getExpression(), NUMERIC, programIndicator, startDate, endDate);
   }
 
-  /** Retrieves the raw SQL for the complex filter string. */
+  /**
+   * Retrieves the raw SQL for the complex filter string. A missing stage data element value stays
+   * null, so that it fails every comparison instead of matching as the value type default.
+   */
   private String getRawSqlForFilter(
       String complexFilterString, ProgramIndicator programIndicator, Date startDate, Date endDate) {
     if (Strings.isNullOrEmpty(complexFilterString)) {
       return "";
     }
-    return getProgramIndicatorSql(
-        complexFilterString, BOOLEAN, programIndicator, startDate, endDate);
+    return PlaceholderParser.preserveNulls(
+        getProgramIndicatorSql(complexFilterString, BOOLEAN, programIndicator, startDate, endDate));
   }
 
   /**
