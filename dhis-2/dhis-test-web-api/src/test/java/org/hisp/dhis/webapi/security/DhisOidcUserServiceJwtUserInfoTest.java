@@ -62,6 +62,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockserver.client.MockServerClient;
+import org.mockserver.version.Version;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -114,8 +115,12 @@ class DhisOidcUserServiceJwtUserInfoTest extends PostgresControllerIntegrationTe
   @BeforeAll
   static void startIdp() {
     idpContainer =
-        new GenericContainer<>("mockserver/mockserver:5.15.0")
-            .waitingFor(new HttpWaitStrategy().forStatusCode(404))
+        new GenericContainer<>("mockserver/mockserver:" + Version.getVersion())
+            .waitingFor(
+                new HttpWaitStrategy()
+                    .withMethod("PUT")
+                    .forPath("/mockserver/status")
+                    .forStatusCode(200))
             .withExposedPorts(1080);
     idpContainer.start();
     idp = new MockServerClient("localhost", idpContainer.getFirstMappedPort());
