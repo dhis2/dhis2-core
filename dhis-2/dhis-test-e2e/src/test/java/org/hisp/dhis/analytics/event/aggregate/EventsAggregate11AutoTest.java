@@ -4080,4 +4080,598 @@ public class EventsAggregate11AutoTest extends AnalyticsApiTest {
         actualHeaders,
         Map.of("enrollmentdate", "202203", "enrollmentou", "ImspTQPwCqd", "value", "522.0"));
   }
+
+  @Test
+  public void stageOrgUnitRowsAndStageEventDateColumnsInTableLayout() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("columns=Zj7UnCAulEk.EVENT_DATE")
+            .add("totalPages=false")
+            .add("rows=Zj7UnCAulEk.ou")
+            .add("dimension=Zj7UnCAulEk.EVENT_DATE:2021;2022,Zj7UnCAulEk.ou:LEVEL-2");
+
+    // When
+    ApiResponse response = actions.aggregate().get("eBAyeGv0exc", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        13,
+        3,
+        3); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // metaData not found or is empty in response, skipping assertion.
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Organisation unit",
+        "Zj7UnCAulEk.ou",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "2021", "2021", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "2022", "2022", "NUMBER", "java.lang.Double", false, false);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response, actualHeaders, Map.of("Organisation unit", "Bo", "2021", "5786", "2022", "5774"));
+
+    // Validate row exists with values from original row index 4
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("Organisation unit", "Kambia", "2021", "2807", "2022", "2895"));
+
+    // Validate row exists with values from original row index 8
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("Organisation unit", "Moyamba", "2021", "4238", "2022", "4313"));
+
+    // Validate row exists with values from original row index 12
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("Organisation unit", "Western Area", "2021", "4790", "2022", "4844"));
+  }
+
+  @Test
+  public void stageOrgUnitColumnsInTableLayoutUseOutputIdScheme() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("columns=Zj7UnCAulEk.ou")
+            .add("outputIdScheme=CODE")
+            .add("totalPages=false")
+            .add("rows=Zj7UnCAulEk.EVENT_DATE")
+            .add("dimension=Zj7UnCAulEk.EVENT_DATE:2021;2022,Zj7UnCAulEk.ou:LEVEL-2");
+
+    // When
+    ApiResponse response = actions.aggregate().get("eBAyeGv0exc", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        2,
+        14,
+        14); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // metaData not found or is empty in response, skipping assertion.
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Report date",
+        "Zj7UnCAulEk.EVENT_DATE",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "Bo", "Bo", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "Bombali", "Bombali", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "Bonthe", "Bonthe", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Kailahun",
+        "Kailahun",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "Kambia", "Kambia", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "Kenema", "Kenema", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Koinadugu",
+        "Koinadugu",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "Kono", "Kono", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "Moyamba", "Moyamba", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Port Loko",
+        "Port Loko",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "Pujehun", "Pujehun", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Tonkolili",
+        "Tonkolili",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Western Area",
+        "Western Area",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.ofEntries(
+            Map.entry("Report date", "2021"),
+            Map.entry("Bo", "5786"),
+            Map.entry("Bombali", "4650"),
+            Map.entry("Bonthe", "2681"),
+            Map.entry("Kailahun", "3607"),
+            Map.entry("Kambia", "2807"),
+            Map.entry("Kenema", "5525"),
+            Map.entry("Koinadugu", "3170"),
+            Map.entry("Kono", "3909"),
+            Map.entry("Moyamba", "4238"),
+            Map.entry("Port Loko", "5369"),
+            Map.entry("Pujehun", "3005"),
+            Map.entry("Tonkolili", "4231"),
+            Map.entry("Western Area", "4790")));
+
+    // Validate row exists with values from original row index 1
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.ofEntries(
+            Map.entry("Report date", "2022"),
+            Map.entry("Bo", "5774"),
+            Map.entry("Bombali", "4565"),
+            Map.entry("Bonthe", "2501"),
+            Map.entry("Kailahun", "3530"),
+            Map.entry("Kambia", "2895"),
+            Map.entry("Kenema", "5705"),
+            Map.entry("Koinadugu", "3220"),
+            Map.entry("Kono", "3969"),
+            Map.entry("Moyamba", "4313"),
+            Map.entry("Port Loko", "5220"),
+            Map.entry("Pujehun", "3117"),
+            Map.entry("Tonkolili", "4369"),
+            Map.entry("Western Area", "4844")));
+  }
+
+  @Test
+  public void stageOrgUnitBelowOrgUnitRowsInTableLayout() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("columns=ou;pe")
+            .add("totalPages=false")
+            .add("rows=Zj7UnCAulEk.ou")
+            .add("dimension=pe:2022,ou:O6uvpzGd5pu,Zj7UnCAulEk.ou:LEVEL-3");
+
+    // When
+    ApiResponse response = actions.aggregate().get("eBAyeGv0exc", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        15,
+        2,
+        2); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // metaData not found or is empty in response, skipping assertion.
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Organisation unit",
+        "Zj7UnCAulEk.ou",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Bo - 2022",
+        "Bo - 2022",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response, actualHeaders, Map.of("Organisation unit", "Badjia", "Bo - 2022", "107"));
+
+    // Validate row exists with values from original row index 4
+    validateRowExists(
+        response, actualHeaders, Map.of("Organisation unit", "Bumpe Ngao", "Bo - 2022", "573"));
+
+    // Validate row exists with values from original row index 8
+    validateRowExists(
+        response, actualHeaders, Map.of("Organisation unit", "Komboya", "Bo - 2022", "193"));
+
+    // Validate row exists with values from original row index 12
+    validateRowExists(
+        response, actualHeaders, Map.of("Organisation unit", "Tikonko", "Bo - 2022", "304"));
+
+    // Validate row exists with values from original row index 14
+    validateRowExists(
+        response, actualHeaders, Map.of("Organisation unit", "Wonde", "Bo - 2022", "176"));
+  }
+
+  @Test
+  public void stageEventStatusColumnsInTableLayout() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("filter=pe:2021")
+            .add("columns=Zj7UnCAulEk.EVENT_STATUS")
+            .add("totalPages=false")
+            .add("rows=ou")
+            .add("dimension=ou:LEVEL-2,Zj7UnCAulEk.EVENT_STATUS:ACTIVE;COMPLETED");
+
+    // When
+    ApiResponse response = actions.aggregate().get("eBAyeGv0exc", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        13,
+        3,
+        3); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // metaData not found or is empty in response, skipping assertion.
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Organisation unit",
+        "organisationunit",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Event status Active",
+        "Event status Active",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Event status Completed",
+        "Event status Completed",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "Organisation unit",
+            "Bo",
+            "Event status Active",
+            "336",
+            "Event status Completed",
+            "5450"));
+
+    // Validate row exists with values from original row index 4
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "Organisation unit",
+            "Kambia",
+            "Event status Active",
+            "126",
+            "Event status Completed",
+            "2681"));
+
+    // Validate row exists with values from original row index 8
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "Organisation unit",
+            "Moyamba",
+            "Event status Active",
+            "184",
+            "Event status Completed",
+            "4054"));
+
+    // Validate row exists with values from original row index 12
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "Organisation unit",
+            "Western Area",
+            "Event status Active",
+            "205",
+            "Event status Completed",
+            "4585"));
+  }
+
+  @Test
+  public void stageDataElementOptionColumnsInTableLayout() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("filter=pe:2021")
+            .add("columns=Zj7UnCAulEk.oZg33kd9taw")
+            .add("totalPages=false")
+            .add("rows=ou")
+            .add("dimension=ou:LEVEL-2,Zj7UnCAulEk.oZg33kd9taw");
+
+    // When
+    ApiResponse response = actions.aggregate().get("eBAyeGv0exc", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        13,
+        3,
+        3); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // metaData not found or is empty in response, skipping assertion.
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Organisation unit",
+        "organisationunit",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Gender Male",
+        "Gender Male",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Gender Female",
+        "Gender Female",
+        "NUMBER",
+        "java.lang.Double",
+        false,
+        false);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("Organisation unit", "Bo", "Gender Male", "2909", "Gender Female", "2875"));
+
+    // Validate row exists with values from original row index 4
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("Organisation unit", "Kambia", "Gender Male", "1438", "Gender Female", "1369"));
+
+    // Validate row exists with values from original row index 8
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("Organisation unit", "Moyamba", "Gender Male", "2118", "Gender Female", "2120"));
+
+    // Validate row exists with values from original row index 12
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "Organisation unit", "Western Area", "Gender Male", "2394", "Gender Female", "2396"));
+  }
+
+  @Test
+  public void eventDateColumnsInTableLayout() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("columns=EVENT_DATE")
+            .add("totalPages=false")
+            .add("rows=ou")
+            .add("dimension=EVENT_DATE:2021;2022,ou:LEVEL-2");
+
+    // When
+    ApiResponse response = actions.aggregate().get("eBAyeGv0exc", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        13,
+        3,
+        3); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // metaData not found or is empty in response, skipping assertion.
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "Organisation unit",
+        "organisationunit",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "2021", "2021", "NUMBER", "java.lang.Double", false, false);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "2022", "2022", "NUMBER", "java.lang.Double", false, false);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response, actualHeaders, Map.of("Organisation unit", "Bo", "2021", "5786", "2022", "5774"));
+
+    // Validate row exists with values from original row index 4
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("Organisation unit", "Kambia", "2021", "2807", "2022", "2895"));
+
+    // Validate row exists with values from original row index 8
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("Organisation unit", "Moyamba", "2021", "4238", "2022", "4313"));
+
+    // Validate row exists with values from original row index 12
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("Organisation unit", "Western Area", "2021", "4790", "2022", "4844"));
+  }
 }
