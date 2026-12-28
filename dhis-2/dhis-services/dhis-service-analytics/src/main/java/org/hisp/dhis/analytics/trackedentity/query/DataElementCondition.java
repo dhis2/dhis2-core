@@ -32,7 +32,6 @@ package org.hisp.dhis.analytics.trackedentity.query;
 import static org.hisp.dhis.commons.util.TextUtils.EMPTY;
 
 import lombok.RequiredArgsConstructor;
-import org.hisp.dhis.analytics.common.ValueTypeMapping;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
@@ -51,7 +50,10 @@ public class DataElementCondition extends BaseRenderable {
     return of(
         queryContext,
         dimensionIdentifier,
-        valueTypeMapping -> getDataValueRenderable(dimensionIdentifier, valueTypeMapping));
+        valueTypeMapping ->
+            RenderableDataValue.of(
+                    EMPTY, dimensionIdentifier.getDimension().getUid(), valueTypeMapping)
+                .render());
   }
 
   public static DataElementCondition of(
@@ -69,11 +71,5 @@ public class DataElementCondition extends BaseRenderable {
         : DataElementWithStaticValuesCondition.of(
                 queryContext, dimensionIdentifier, dataValueResolver)
             .render();
-  }
-
-  static RenderableDataValue getDataValueRenderable(
-      DimensionIdentifier<DimensionParam> dimensionIdentifier, ValueTypeMapping valueTypeMapping) {
-    return RenderableDataValue.of(
-        EMPTY, dimensionIdentifier.getDimension().getUid(), valueTypeMapping);
   }
 }

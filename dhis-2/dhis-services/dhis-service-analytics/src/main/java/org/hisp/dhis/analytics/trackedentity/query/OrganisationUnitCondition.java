@@ -31,14 +31,12 @@ package org.hisp.dhis.analytics.trackedentity.query;
 
 import static org.hisp.dhis.analytics.common.CommonRequestParams.DEFAULT_ORG_UNIT_SELECTION_MODE;
 import static org.hisp.dhis.analytics.common.ValueTypeMapping.STRING;
-import static org.hisp.dhis.analytics.common.query.RenderableHelper.FALSE_CONDITION;
+import static org.hisp.dhis.analytics.trackedentity.query.SqlSnippets.anyOf;
+import static org.hisp.dhis.analytics.trackedentity.query.SqlSnippets.bind;
 import static org.hisp.dhis.common.OrganisationUnitSelectionMode.CHILDREN;
 import static org.hisp.dhis.common.OrganisationUnitSelectionMode.DESCENDANTS;
 import static org.hisp.dhis.common.OrganisationUnitSelectionMode.SELECTED;
-import static org.hisp.dhis.common.QueryOperator.IN;
-import static org.hisp.dhis.common.collection.CollectionUtils.isEmpty;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -49,9 +47,6 @@ import org.hisp.dhis.analytics.common.ContextParams;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
-import org.hisp.dhis.analytics.common.query.BinaryConditionRenderer;
-import org.hisp.dhis.analytics.common.query.OrCondition;
-import org.hisp.dhis.analytics.common.query.Renderable;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.QueryContext;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.IdentifiableObject;
@@ -100,58 +95,48 @@ public class OrganisationUnitCondition extends BaseRenderable {
   @Nonnull
   @Override
   public String render() {
-    return getCondition().render();
-  }
-
-  public Renderable getCondition() {
-    OrganisationUnitSelectionMode ouMode = getOuMode();
-
     List<OrganisationUnit> organisationUnits = getOrganisationUnits();
 
-    if (ouMode == SELECTED) {
-      List<String> items = organisationUnits.stream().map(IdentifiableObject::getUid).toList();
+    String condition =
+        switch (getOuMode()) {
+          case SELECTED ->
+              uidCondition(dimensionIdentifier.getDimension().getUid(), organisationUnits);
+          // Only the immediate children.
+          case CHILDREN ->
+              uidCondition(
+                  dimensionIdentifier.getDimension().getUid(), childrenOf(organisationUnits));
+          default -> descendantsCondition(organisationUnits);
+        };
 
-      return isEmpty(items)
-          ? FALSE_CONDITION
-          : BinaryConditionRenderer.of(
-              columnResolver.resolve(dimensionIdentifier.getDimension().getUid()),
-              IN,
-              items,
-              STRING,
-              queryContext);
-    } else if (ouMode == CHILDREN) {
+    return condition.isEmpty() ? "false" : condition;
+  }
 
-      List<String> items =
-          organisationUnits.stream()
-              .map(OrganisationUnit::getChildren)
-              .flatMap(Collection::stream)
-              .map(IdentifiableObject::getUid)
-              .toList();
-
-      return isEmpty(items)
-          ? FALSE_CONDITION
-          : BinaryConditionRenderer.of(
-              columnResolver.resolve(dimensionIdentifier.getDimension().getUid()),
-              IN,
-              items,
-              STRING,
-              queryContext);
+  /** Compares the given column with the given org. units. Empty when there are no org. units. */
+  private String uidCondition(String columnName, List<OrganisationUnit> organisationUnits) {
+    if (organisationUnits.isEmpty()) {
+      return "";
     }
 
-    // ouMode = Descendants
-    List<Renderable> orgUnitConditions = new ArrayList<>();
+    String column = columnResolver.resolve(columnName);
+    List<String> uids = organisationUnits.stream().map(IdentifiableObject::getUid).toList();
+    String placeholder = bind(uids, STRING, queryContext);
 
-    for (OrganisationUnit organisationUnit : organisationUnits) {
-      orgUnitConditions.add(
-          BinaryConditionRenderer.of(
-              columnResolver.resolve(OULEVEL + organisationUnit.getLevel()),
-              IN,
-              List.of(organisationUnit.getUid()),
-              STRING,
-              queryContext));
-    }
+    return uids.size() > 1 ? column + " in (" + placeholder + ")" : column + " = " + placeholder;
+  }
 
-    return isEmpty(orgUnitConditions) ? FALSE_CONDITION : OrCondition.ofList(orgUnitConditions);
+  /** Matches any org. unit below the given ones, by the uid column of their hierarchy level. */
+  private String descendantsCondition(List<OrganisationUnit> organisationUnits) {
+    return anyOf(
+        organisationUnits.stream()
+            .map(orgUnit -> uidCondition(OULEVEL + orgUnit.getLevel(), List.of(orgUnit)))
+            .toList());
+  }
+
+  private static List<OrganisationUnit> childrenOf(List<OrganisationUnit> organisationUnits) {
+    return organisationUnits.stream()
+        .map(OrganisationUnit::getChildren)
+        .flatMap(Collection::stream)
+        .toList();
   }
 
   private OrganisationUnitSelectionMode getOuMode() {

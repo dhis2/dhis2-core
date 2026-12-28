@@ -30,14 +30,10 @@
 package org.hisp.dhis.analytics.trackedentity.query;
 
 import static org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifierHelper.getPrefix;
-import static org.hisp.dhis.commons.util.TextUtils.EMPTY;
 import static org.hisp.dhis.commons.util.TextUtils.doubleQuote;
 
-import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
-import org.hisp.dhis.analytics.common.query.Field;
-import org.hisp.dhis.analytics.common.query.Renderable;
 
 /**
  * Resolves a column name to the SQL expression a condition compares against. Each condition
@@ -49,7 +45,7 @@ import org.hisp.dhis.analytics.common.query.Renderable;
 @FunctionalInterface
 public interface ScopedColumnResolver {
 
-  Renderable resolve(String columnName);
+  String resolve(String columnName);
 
   /**
    * The row-level defaults each condition used before the resolver seam existed, kept verbatim. The
@@ -59,21 +55,22 @@ public interface ScopedColumnResolver {
   static ScopedColumnResolver eventOrgUnit(
       DimensionIdentifier<DimensionParam> dimensionIdentifier) {
     String prefix = doubleQuote(getPrefix(dimensionIdentifier));
-    return columnName -> Field.of(prefix, () -> columnName, "");
+    return columnName -> prefix + "." + doubleQuote(columnName);
   }
 
   static ScopedColumnResolver organisationUnit(
       DimensionIdentifier<DimensionParam> dimensionIdentifier) {
-    return columnName -> Field.ofRenamedDimensionIdentifier(dimensionIdentifier, columnName);
+    String prefix = getPrefix(dimensionIdentifier);
+    return columnName -> prefix + "." + doubleQuote(columnName);
   }
 
   static ScopedColumnResolver period(DimensionIdentifier<DimensionParam> dimensionIdentifier) {
     String prefix = getPrefix(dimensionIdentifier);
-    return columnName -> Field.of(prefix, () -> columnName, EMPTY);
+    return columnName -> prefix + "." + doubleQuote(columnName);
   }
 
   static ScopedColumnResolver status(DimensionIdentifier<DimensionParam> dimensionIdentifier) {
     String prefix = doubleQuote(getPrefix(dimensionIdentifier));
-    return columnName -> Field.ofUnquoted(prefix, () -> columnName, StringUtils.EMPTY);
+    return columnName -> prefix + "." + columnName;
   }
 }

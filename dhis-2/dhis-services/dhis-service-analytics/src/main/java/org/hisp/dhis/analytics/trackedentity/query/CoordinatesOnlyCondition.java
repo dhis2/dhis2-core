@@ -31,30 +31,20 @@ package org.hisp.dhis.analytics.trackedentity.query;
 
 import static org.hisp.dhis.analytics.trackedentity.query.context.QueryContextConstants.TRACKED_ENTITY_ALIAS;
 
-import java.util.stream.Stream;
-import org.apache.commons.lang3.StringUtils;
-import org.hisp.dhis.analytics.common.query.AndCondition;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
-import org.hisp.dhis.analytics.common.query.Field;
 
 /**
- * A condition that checks if the given entity has coordinates. Renders to te."latitude" is not null
- * and te."longitude" is not null"
+ * A condition that checks if the given entity has coordinates. Renders to t_1."latitude" is not
+ * null and t_1."longitude" is not null
  */
 public class CoordinatesOnlyCondition extends BaseRenderable {
   public static final CoordinatesOnlyCondition INSTANCE = new CoordinatesOnlyCondition();
 
-  private static final String LATITUDE = "latitude";
-
-  private static final String LONGITUDE = "longitude";
-
   @Override
   public String render() {
-    return AndCondition.of(
-            Stream.of(LATITUDE, LONGITUDE)
-                .map(field -> Field.of(TRACKED_ENTITY_ALIAS, () -> field, StringUtils.EMPTY))
-                .map(IsNotNullCondition::of)
-                .toList())
-        .render();
+    return TRACKED_ENTITY_ALIAS
+        + ".\"latitude\" is not null and "
+        + TRACKED_ENTITY_ALIAS
+        + ".\"longitude\" is not null";
   }
 }

@@ -35,21 +35,19 @@ import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
-import org.hisp.dhis.analytics.common.query.AndCondition;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
 
 @RequiredArgsConstructor(staticName = "of")
 public class StageExistsRenderable extends BaseRenderable {
 
-  private static final String VARCHAR = "::varchar";
   private final DimensionIdentifier<DimensionParam> dimId;
 
   @Override
   @Nonnull
   public String render() {
-    return AndCondition.of(
-            IsNotNullCondition.of(() -> doubleQuote(dimId.getProgram().toString()) + VARCHAR),
-            IsNotNullCondition.of(() -> doubleQuote(dimId.getPrefix()) + VARCHAR))
-        .render();
+    return doubleQuote(dimId.getProgram().toString())
+        + "::varchar is not null and "
+        + doubleQuote(dimId.getPrefix())
+        + "::varchar is not null";
   }
 }

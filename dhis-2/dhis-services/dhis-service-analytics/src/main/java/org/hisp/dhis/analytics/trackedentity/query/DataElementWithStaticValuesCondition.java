@@ -29,15 +29,15 @@
  */
 package org.hisp.dhis.analytics.trackedentity.query;
 
+import static org.hisp.dhis.analytics.trackedentity.query.SqlSnippets.allOf;
+
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.common.ValueTypeMapping;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParamItem;
-import org.hisp.dhis.analytics.common.query.AndCondition;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
 import org.hisp.dhis.analytics.common.query.BinaryConditionRenderer;
-import org.hisp.dhis.analytics.common.query.Renderable;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.QueryContext;
 
 @RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
@@ -58,24 +58,22 @@ public class DataElementWithStaticValuesCondition extends BaseRenderable {
 
   @Override
   public String render() {
-    return AndCondition.of(
-            dimensionIdentifier.getDimension().getItems().stream().map(this::toCondition).toList())
-        .render();
+    return allOf(
+        dimensionIdentifier.getDimension().getItems().stream().map(this::toCondition).toList());
   }
 
-  private ValueTypeMapping getValueTypeMapping() {
-    return ValueTypeMapping.fromValueType(dimensionIdentifier.getDimension().getValueType());
-  }
-
-  private Renderable toCondition(DimensionParamItem item) {
+  private String toCondition(DimensionParamItem item) {
     DimensionParam dimension = dimensionIdentifier.getDimension();
-    boolean isOptionSet = dimension.hasOptionSet();
+    ValueTypeMapping valueTypeMapping = ValueTypeMapping.fromValueType(dimension.getValueType());
+    String value = dataValueResolver.resolve(valueTypeMapping);
+
     return BinaryConditionRenderer.of(
-        dataValueResolver.resolve(getValueTypeMapping()),
-        item.getOperator(),
-        item.getValues(),
-        getValueTypeMapping(),
-        queryContext,
-        isOptionSet);
+            () -> value,
+            item.getOperator(),
+            item.getValues(),
+            valueTypeMapping,
+            queryContext,
+            dimension.hasOptionSet())
+        .render();
   }
 }

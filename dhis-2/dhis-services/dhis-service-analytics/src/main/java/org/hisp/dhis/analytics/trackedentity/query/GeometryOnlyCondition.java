@@ -31,9 +31,7 @@ package org.hisp.dhis.analytics.trackedentity.query;
 
 import static org.hisp.dhis.analytics.trackedentity.query.context.QueryContextConstants.TRACKED_ENTITY_ALIAS;
 
-import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
-import org.hisp.dhis.analytics.common.query.Field;
 
 /** A condition that checks if the geometry is not null */
 public class GeometryOnlyCondition extends BaseRenderable {
@@ -41,8 +39,6 @@ public class GeometryOnlyCondition extends BaseRenderable {
 
   @Override
   public String render() {
-    return IsNotNullCondition.of(
-            Field.of(TRACKED_ENTITY_ALIAS, () -> "geometry", StringUtils.EMPTY))
-        .render();
+    return TRACKED_ENTITY_ALIAS + ".\"geometry\" is not null";
   }
 }

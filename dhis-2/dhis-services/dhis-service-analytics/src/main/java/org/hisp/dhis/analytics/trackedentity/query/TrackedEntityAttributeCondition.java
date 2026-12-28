@@ -29,19 +29,17 @@
  */
 package org.hisp.dhis.analytics.trackedentity.query;
 
+import static org.hisp.dhis.analytics.trackedentity.query.SqlSnippets.allOf;
 import static org.hisp.dhis.analytics.trackedentity.query.context.QueryContextConstants.TRACKED_ENTITY_ALIAS;
+import static org.hisp.dhis.commons.util.TextUtils.doubleQuote;
 
-import java.util.ArrayList;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.common.ValueTypeMapping;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParamItem;
-import org.hisp.dhis.analytics.common.query.AndCondition;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
 import org.hisp.dhis.analytics.common.query.BinaryConditionRenderer;
-import org.hisp.dhis.analytics.common.query.Field;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.QueryContext;
 
 @RequiredArgsConstructor(staticName = "of")
@@ -52,25 +50,21 @@ public class TrackedEntityAttributeCondition extends BaseRenderable {
 
   @Override
   public String render() {
-    List<BinaryConditionRenderer> renderers = new ArrayList<>();
+    return allOf(
+        dimensionIdentifier.getDimension().getItems().stream().map(this::toCondition).toList());
+  }
 
+  private String toCondition(DimensionParamItem item) {
     DimensionParam dimension = dimensionIdentifier.getDimension();
-    ValueTypeMapping valueTypeMapping = ValueTypeMapping.fromValueType(dimension.getValueType());
-    boolean isOptionSet = dimension.hasOptionSet();
+    String column = TRACKED_ENTITY_ALIAS + "." + doubleQuote(dimension.getUid());
 
-    for (DimensionParamItem item : dimension.getItems()) {
-      BinaryConditionRenderer binaryConditionRenderer =
-          BinaryConditionRenderer.of(
-              Field.of(TRACKED_ENTITY_ALIAS, dimension::getUid, ""),
-              item.getOperator(),
-              item.getValues(),
-              valueTypeMapping,
-              queryContext,
-              isOptionSet);
-
-      renderers.add(binaryConditionRenderer);
-    }
-
-    return AndCondition.of(renderers).render();
+    return BinaryConditionRenderer.of(
+            () -> column,
+            item.getOperator(),
+            item.getValues(),
+            ValueTypeMapping.fromValueType(dimension.getValueType()),
+            queryContext,
+            dimension.hasOptionSet())
+        .render();
   }
 }

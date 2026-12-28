@@ -30,7 +30,6 @@
 package org.hisp.dhis.analytics.trackedentity.query;
 
 import org.hisp.dhis.analytics.common.ValueTypeMapping;
-import org.hisp.dhis.analytics.common.query.Renderable;
 
 /**
  * Resolves a data element's value to the SQL expression a condition compares against. The default
@@ -41,5 +40,5 @@ import org.hisp.dhis.analytics.common.query.Renderable;
 @FunctionalInterface
 public interface DataValueResolver {
 
-  Renderable resolve(ValueTypeMapping valueTypeMapping);
+  String resolve(ValueTypeMapping valueTypeMapping);
 }

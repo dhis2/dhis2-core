@@ -334,7 +334,8 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
       DimensionIdentifier<DimensionParam> dimension,
       GroupableColumn column,
       EventValue sharedValue) {
-    ScopedColumnResolver columnResolver = name -> columnExpression(dimension, name, sharedValue);
+    ScopedColumnResolver columnResolver =
+        name -> columnExpression(dimension, name, sharedValue).render();
 
     if (isOrgUnitUid(dimension)) {
       return dimension.isEventDimension()
@@ -346,7 +347,8 @@ public class AggregateQueryBuilder implements SqlQueryBuilder {
       return DataElementCondition.of(
           queryContext,
           dimension,
-          valueTypeMapping -> dataElementExpression(dimension, valueTypeMapping, sharedValue));
+          valueTypeMapping ->
+              dataElementExpression(dimension, valueTypeMapping, sharedValue).render());
     }
 
     if (column.dateBucketed()) {
