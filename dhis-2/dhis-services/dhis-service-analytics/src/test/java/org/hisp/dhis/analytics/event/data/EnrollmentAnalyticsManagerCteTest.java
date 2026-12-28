@@ -1914,6 +1914,8 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     assertThat(generatedSql, containsString(pi.getUid() + " as ("));
     assertThat(generatedSql, containsString("inner join " + pi.getUid()));
     assertThat(generatedSql, containsString(".enrollment = ax.enrollment"));
+    assertThat(generatedSql, containsString("where \"w75KJ2mc4zz\" = 'PIPPO' and "));
+    assertThat(generatedSql, containsString(".value = 'hello'"));
   }
 
   @Test
@@ -2099,6 +2101,7 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     assertThat(generatedSql, startsWith("with "));
     assertThat(generatedSql, containsString("inner join " + pi.getUid()));
     assertThat(generatedSql, containsString("sum("));
+    assertThat(generatedSql, containsString("avg(coalesce("));
   }
 
   @Test
@@ -2407,6 +2410,9 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     when(programIndicatorService.getAnalyticsSql(
             eq(pi.getExpression()), eq(NUMERIC), eq(pi), any(), any(), anyString()))
         .thenReturn(rawExpressionSql);
+    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
+            eq(pi.getExpression()), eq(NUMERIC), eq(pi), any(), any(), anyString()))
+        .thenReturn(rawExpressionSql);
   }
 
   private void stubPiFilterSql(ProgramIndicator pi, String rawFilterSql) {
@@ -2415,7 +2421,7 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     when(programIndicatorService.getAnalyticsSqlAllowingNulls(
             anyString(), eq(BOOLEAN), eq(pi), any(), any()))
         .thenReturn(rawFilterSql);
-    when(programIndicatorService.getAnalyticsSqlAllowingNulls(
+    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             anyString(), eq(BOOLEAN), eq(pi), any(), any(), anyString()))
         .thenReturn(rawFilterSql);
   }
