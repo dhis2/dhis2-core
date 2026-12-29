@@ -29,16 +29,16 @@
  */
 package org.hisp.dhis.common;
 
+import org.hisp.dhis.analytics.QueryKey;
+
 /**
  * Dimension item for data which has no value for a dimension, such as reporting rates for a
  * disaggregation category.
  */
 public class NoValueDimensionItem extends BaseDimensionalItemObject {
-  public static final String NO_VALUE = "NO_VALUE";
-
   public static final String NO_VALUE_NAME = "No value";
 
   public NoValueDimensionItem() {
-    super(NO_VALUE, NO_VALUE, NO_VALUE_NAME);
+    super(QueryKey.NO_VALUE, QueryKey.NO_VALUE, NO_VALUE_NAME);
   }
 }

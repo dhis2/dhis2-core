@@ -233,11 +233,11 @@ class AnalyticsServiceReportingRateTest extends AnalyticsServiceBaseTest {
     Grid grid = getReportingRateGrid(params, rate, ou);
 
     String rateId = makeKey(rate.getDataSet(), ReportingRateMetric.REPORTING_RATE);
-    assertEquals(Set.of(List.of(rateId, "NO_VALUE", ou.getUid(), "50")), rowsAsStrings(grid));
+    assertEquals(Set.of(List.of(rateId, "D2__NOVALUE", ou.getUid(), "50")), rowsAsStrings(grid));
     assertEquals(
-        List.of("femaleUid01", "maleUid0001", "NO_VALUE"),
+        List.of("femaleUid01", "maleUid0001", "D2__NOVALUE"),
         ((Map<?, ?>) grid.getMetaData().get("dimensions")).get(sex.getDimension()));
-    assertTrue(((Map<?, ?>) grid.getMetaData().get("items")).containsKey("NO_VALUE"));
+    assertTrue(((Map<?, ?>) grid.getMetaData().get("items")).containsKey("D2__NOVALUE"));
     assertCompletenessQueriesIgnore(sex);
   }
 
