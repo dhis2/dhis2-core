@@ -57,6 +57,7 @@ import static org.hisp.dhis.common.DimensionalObjectUtils.getDimensionItemsFromP
 import static org.hisp.dhis.common.DimensionalObjectUtils.getDimensionalItemIds;
 import static org.hisp.dhis.common.DimensionalObjectUtils.getItemsFromParam;
 import static org.hisp.dhis.common.IdScheme.UID;
+import static org.hisp.dhis.feedback.ErrorCode.E7124;
 import static org.hisp.dhis.feedback.ErrorCode.E7125;
 import static org.hisp.dhis.util.ObjectUtils.firstNonNull;
 
@@ -392,29 +393,39 @@ public class DefaultDataQueryService implements DataQueryService {
       List<OrganisationUnit> userOrgUnits,
       DimensionResolveOptions options) {
     IdScheme inputIdScheme = options.inputIdScheme();
+    boolean itemsRequested = !items.isEmpty() && !items.contains("ALL_ITEMS");
     if (DATA_X_DIM_ID.equals(dimension)) {
       return dimensionalObjectProducer.getDimension(items, inputIdScheme);
     } else if (CATEGORYOPTIONCOMBO_DIM_ID.equals(dimension)) {
-      return new BaseDimensionalObject(
-          dimension,
-          CATEGORY_OPTION_COMBO,
-          null,
-          DISPLAY_NAME_CATEGORYOPTIONCOMBO,
-          getCategoryOptionComboList(items, inputIdScheme));
+      return requireItems(
+          new BaseDimensionalObject(
+              dimension,
+              CATEGORY_OPTION_COMBO,
+              null,
+              DISPLAY_NAME_CATEGORYOPTIONCOMBO,
+              getCategoryOptionComboList(items, inputIdScheme)),
+          itemsRequested,
+          options);
     } else if (ATTRIBUTEOPTIONCOMBO_DIM_ID.equals(dimension)) {
-      return new BaseDimensionalObject(
-          dimension,
-          ATTRIBUTE_OPTION_COMBO,
-          null,
-          DISPLAY_NAME_ATTRIBUTEOPTIONCOMBO,
-          getCategoryOptionComboList(items, inputIdScheme));
+      return requireItems(
+          new BaseDimensionalObject(
+              dimension,
+              ATTRIBUTE_OPTION_COMBO,
+              null,
+              DISPLAY_NAME_ATTRIBUTEOPTIONCOMBO,
+              getCategoryOptionComboList(items, inputIdScheme)),
+          itemsRequested,
+          options);
     } else if (PERIOD_DIM_ID.equals(dimension)) {
       return dimensionalObjectProducer.getPeriodDimension(items, options.relativePeriodDate());
     } else if (ORGUNIT_DIM_ID.equals(dimension)) {
       return dimensionalObjectProducer.getOrgUnitDimension(
           items, options.displayProperty(), userOrgUnits, inputIdScheme, options.geometryOnly());
     } else if (ORGUNIT_GROUP_DIM_ID.equals(dimension)) {
-      return dimensionalObjectProducer.getOrgUnitGroupDimension(items, inputIdScheme);
+      return requireItems(
+          dimensionalObjectProducer.getOrgUnitGroupDimension(items, inputIdScheme),
+          itemsRequested,
+          options);
     } else if (LONGITUDE_DIM_ID.contains(dimension)) {
       return new BaseDimensionalObject(
           dimension, STATIC, null, DISPLAY_NAME_LONGITUDE, new ArrayList<>());
@@ -428,7 +439,7 @@ public class DefaultDataQueryService implements DataQueryService {
           getStageSpecificDynamicDimension(
               dimension, items, inputIdScheme, options.displayProperty());
       if (stageSpecificDim.isPresent()) {
-        return stageSpecificDim.get();
+        return requireItems(stageSpecificDim.get(), itemsRequested, options);
       }
 
       Optional<DimensionalObject> baseDimensionalObject =
@@ -436,7 +447,7 @@ public class DefaultDataQueryService implements DataQueryService {
               dimension, items, options.displayProperty(), inputIdScheme);
 
       if (baseDimensionalObject.isPresent()) {
-        return baseDimensionalObject.get();
+        return requireItems(baseDimensionalObject.get(), true, options);
       }
     }
 
@@ -445,6 +456,26 @@ public class DefaultDataQueryService implements DataQueryService {
     }
 
     throw new IllegalQueryException(new ErrorMessage(E7125, dimension));
+  }
+
+  /**
+   * Rejects a dimension without any valid items, as it would not restrict the query and data for
+   * all items would be returned. Not applied when null is allowed. This is the case for event and
+   * enrollment queries, which are validated by the {@link
+   * org.hisp.dhis.analytics.event.EventQueryValidator}.
+   *
+   * @param object the resolved {@link DimensionalObject}.
+   * @param required whether the dimension must have items.
+   * @param options the {@link DimensionResolveOptions} controlling resolution.
+   * @return the given {@link DimensionalObject}.
+   */
+  private DimensionalObject requireItems(
+      DimensionalObject object, boolean required, DimensionResolveOptions options) {
+    if (required && !options.allowNull() && !object.hasItems()) {
+      throw new IllegalQueryException(new ErrorMessage(E7124, object.getDimension()));
+    }
+
+    return object;
   }
 
   /**

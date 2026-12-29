@@ -74,6 +74,8 @@ import org.joda.time.DateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -1329,10 +1331,71 @@ class EventQueryValidatorTest extends TestBase {
         categoryQuery(EndpointItem.EVENT)
             .addDimension(
                 new BaseDimensionalObject(
-                    cogs.getUid(), DimensionType.CATEGORY_OPTION_GROUP_SET, List.of()))
+                    cogs.getUid(),
+                    DimensionType.CATEGORY_OPTION_GROUP_SET,
+                    List.of(createCategoryOptionGroup('A'))))
             .build();
 
     assertNull(eventQueryValidator.validateForErrorMessage(params));
+  }
+
+  @Test
+  void validateFailsEnrollmentCategoryWithoutItems() {
+    Category category = createCategory('A');
+    prA.setEnrollmentCategoryCombo(createCategoryCombo('A', category));
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.ENROLLMENT)
+            .addDimension(dimensionWithoutItems(category.getUid(), DimensionType.CATEGORY))
+            .build();
+
+    assertValidationError(ErrorCode.E7124, params);
+  }
+
+  @Test
+  void validateFailsEventCategoryFilterWithoutItems() {
+    Category category = createCategory('A');
+    prA.setCategoryCombo(createCategoryCombo('A', category));
+
+    EventQueryParams params =
+        categoryQuery(EndpointItem.EVENT)
+            .addFilter(dimensionWithoutItems(category.getUid(), DimensionType.CATEGORY))
+            .build();
+
+    assertValidationError(ErrorCode.E7124, params);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = DimensionType.class,
+      names = {"CATEGORY_OPTION_GROUP_SET", "ORGANISATION_UNIT_GROUP_SET"})
+  void validateFailsEventGroupSetWithoutItems(DimensionType type) {
+    EventQueryParams params =
+        categoryQuery(EndpointItem.EVENT)
+            .addDimension(dimensionWithoutItems("C31vHZqu0qU", type))
+            .build();
+
+    assertValidationError(ErrorCode.E7124, params);
+  }
+
+  @Test
+  void validateReportsUnsupportedDimensionBeforeMissingItems() {
+    EventQueryParams cogsParams =
+        categoryQuery(EndpointItem.ENROLLMENT)
+            .addFilter(
+                dimensionWithoutItems("C31vHZqu0qU", DimensionType.CATEGORY_OPTION_GROUP_SET))
+            .build();
+    EventQueryParams categoryParams =
+        categoryQuery(EndpointItem.EVENT)
+            .addFilter(dimensionWithoutItems("LFsZ8v5v7rq", DimensionType.CATEGORY))
+            .build();
+
+    assertValidationError(ErrorCode.E7269, cogsParams);
+    assertValidationError(ErrorCode.E7268, categoryParams);
+  }
+
+  private static BaseDimensionalObject dimensionWithoutItems(String uid, DimensionType type) {
+    return new BaseDimensionalObject(uid, type, List.of());
   }
 
   private EventQueryParams.Builder categoryQuery(EndpointItem endpoint) {
@@ -1345,7 +1408,8 @@ class EventQueryValidatorTest extends TestBase {
   }
 
   private BaseDimensionalObject categoryDimension(Category category) {
-    return new BaseDimensionalObject(category.getUid(), DimensionType.CATEGORY, List.of());
+    return new BaseDimensionalObject(
+        category.getUid(), DimensionType.CATEGORY, List.of(createCategoryOption('A')));
   }
 
   /** Creates an attribute category, the kind used for user category dimension constraints. */
@@ -1362,7 +1426,7 @@ class EventQueryValidatorTest extends TestBase {
     dimension.setUid(stage.getUid() + "." + dimensionUid);
     dimension.setDimensionType(type);
     dimension.setDimensionName(dimensionUid);
-    dimension.setItems(List.of());
+    dimension.setItems(List.of(createCategoryOption('A')));
     dimension.setProgramStage(stage);
     return dimension;
   }
