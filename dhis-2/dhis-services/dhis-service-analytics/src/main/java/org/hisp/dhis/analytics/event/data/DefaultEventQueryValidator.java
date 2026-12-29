@@ -41,6 +41,7 @@ import static org.hisp.dhis.feedback.ErrorCode.E7247;
 import static org.hisp.dhis.system.util.ValidationUtils.valueIsComparable;
 import static org.hisp.dhis.util.DateUtils.toMediumDate;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -84,7 +85,7 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
 
   /** Dimension types which must have items, as the query is otherwise not restricted by them. */
   private static final Set<DimensionType> DYNAMIC_DIMENSION_TYPES =
-      Set.of(
+      EnumSet.of(
           DimensionType.CATEGORY,
           DimensionType.CATEGORY_OPTION_GROUP_SET,
           DimensionType.DATA_ELEMENT_GROUP_SET,
