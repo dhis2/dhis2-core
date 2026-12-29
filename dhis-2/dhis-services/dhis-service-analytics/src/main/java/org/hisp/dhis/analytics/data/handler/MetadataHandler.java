@@ -51,6 +51,7 @@ import static org.hisp.dhis.organisationunit.OrganisationUnit.getParentGraphMap;
 import static org.hisp.dhis.organisationunit.OrganisationUnit.getParentNameGraphMap;
 
 import com.google.common.collect.Sets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -65,6 +66,8 @@ import org.hisp.dhis.analytics.orgunit.OrgUnitHelper;
 import org.hisp.dhis.analytics.util.AnalyticsOrganisationUnitUtils;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.Grid;
+import org.hisp.dhis.common.MetadataItem;
+import org.hisp.dhis.common.NoValueDimensionItem;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.user.User;
@@ -122,6 +125,10 @@ public class MetadataHandler {
         if (!dimensionItems.containsKey(dim.getDimension())) {
           dimensionItems.put(dim.getDimension(), getDimensionalItemIds(dim.getItems()));
         }
+
+        if (params.hasNoValueItem(dim)) {
+          addNoValueItem(params, dim, items, dimensionItems);
+        }
       }
 
       metaData.put(DIMENSIONS.getKey(), dimensionItems);
@@ -157,6 +164,24 @@ public class MetadataHandler {
       grid.setMetaData(copyOf(metaData));
       grid.setInternalMetaData(copyOf(internalMetaData));
     }
+  }
+
+  private void addNoValueItem(
+      DataQueryParams params,
+      DimensionalObject dimension,
+      Map<String, Object> items,
+      Map<String, Object> dimensionItems) {
+    NoValueDimensionItem noValue = new NoValueDimensionItem();
+    List<String> itemIds = new ArrayList<>(getDimensionalItemIds(dimension.getItems()));
+    itemIds.add(noValue.getDimensionItem());
+
+    dimensionItems.put(dimension.getDimension(), itemIds);
+    items.put(
+        noValue.getDimensionItem(),
+        new MetadataItem(
+            noValue.getName(),
+            params.getServerBaseUrl(),
+            params.isIncludeMetadataDetails() ? noValue : null));
   }
 
   /**

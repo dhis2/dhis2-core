@@ -670,14 +670,17 @@ public class DimensionalObjectProvider {
               ? asList(idObjectManager.getOrdered(itemClass, inputIdScheme, items))
               : getReadableItems(currentUserDetails, dimObject);
 
-      return Optional.of(
+      BaseDimensionalObject dimensionalObject =
           new BaseDimensionalObject(
               dimObject.getDimension(),
               dimObject.getDimensionType(),
               null,
               dimObject.getDisplayProperty(displayProperty),
               dimItems,
-              allItems));
+              allItems);
+      dimensionalObject.setDataDimensionType(dimObject.getDataDimensionType());
+
+      return Optional.of(dimensionalObject);
     }
 
     return Optional.empty();

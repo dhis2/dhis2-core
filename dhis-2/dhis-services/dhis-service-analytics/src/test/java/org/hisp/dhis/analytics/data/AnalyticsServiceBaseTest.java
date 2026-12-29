@@ -79,7 +79,7 @@ abstract class AnalyticsServiceBaseTest {
 
   @Mock private AnalyticsSecurityManager securityManager;
 
-  @Mock private QueryPlanner queryPlanner;
+  @Mock QueryPlanner queryPlanner;
 
   @Mock private ExpressionService expressionService;
 

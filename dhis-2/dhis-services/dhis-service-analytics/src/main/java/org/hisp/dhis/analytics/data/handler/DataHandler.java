@@ -50,6 +50,7 @@ import static org.hisp.dhis.analytics.DataQueryParams.DX_INDEX;
 import static org.hisp.dhis.analytics.DataQueryParams.NUMERATOR_DENOMINATOR_PROPERTIES_COUNT;
 import static org.hisp.dhis.analytics.DataQueryParams.getPermutationDimensionalItemValueMap;
 import static org.hisp.dhis.analytics.DataQueryParams.getPermutationOrgUnitGroupCountMap;
+import static org.hisp.dhis.analytics.DataQueryParams.isDisaggregation;
 import static org.hisp.dhis.analytics.DataQueryParams.newBuilder;
 import static org.hisp.dhis.analytics.DimensionItem.asItemKey;
 import static org.hisp.dhis.analytics.DimensionItem.getItemIdentifiers;
@@ -149,6 +150,7 @@ import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.ExecutionPlan;
 import org.hisp.dhis.common.Grid;
+import org.hisp.dhis.common.NoValueDimensionItem;
 import org.hisp.dhis.common.ReportingRateMetric;
 import org.hisp.dhis.constant.ConstantService;
 import org.hisp.dhis.dataelement.DataElementOperand;
@@ -715,11 +717,14 @@ public class DataHandler {
    * @param grid the {@link Grid}.
    * @param metric the reporting rate metric.
    */
-  private void addReportingRates(DataQueryParams params, Grid grid, ReportingRateMetric metric) {
-    if (!params.getReportingRates().isEmpty() && !params.isSkipData()) {
-      if (!COMPLETENESS_DIMENSION_TYPES.containsAll(params.getDimensionTypes())) {
+  private void addReportingRates(
+      DataQueryParams queryParams, Grid grid, ReportingRateMetric metric) {
+    if (!queryParams.getReportingRates().isEmpty() && !queryParams.isSkipData()) {
+      if (!COMPLETENESS_DIMENSION_TYPES.containsAll(queryParams.getDimensionTypes())) {
         return;
       }
+
+      DataQueryParams params = getCompletenessParams(queryParams);
 
       DataQueryParams targetParams =
           newBuilder(params)
@@ -769,10 +774,68 @@ public class DataHandler {
                   dataSetPt,
                   params.getFilterPeriods());
 
-          addReportRateToGrid(params, grid, metric, dataRow, target, actual);
+          for (List<String> row : getRowsWithDisaggregationItems(queryParams, dataRow)) {
+            addReportRateToGrid(params, grid, metric, row, target, actual);
+          }
         }
       }
     }
+  }
+
+  /**
+   * Returns the given params without disaggregation dimensions and filters. Data set registrations
+   * have no disaggregation, so the completeness tables have no columns for these dimensions.
+   *
+   * @param params the {@link DataQueryParams}.
+   * @return the {@link DataQueryParams} to use for completeness queries.
+   */
+  private static DataQueryParams getCompletenessParams(DataQueryParams params) {
+    return newBuilder(params)
+        .withDimensions(
+            params.getDimensions().stream().filter(dim -> !isDisaggregation(dim)).collect(toList()))
+        .withFilters(
+            params.getFilters().stream().filter(dim -> !isDisaggregation(dim)).collect(toList()))
+        .build();
+  }
+
+  /**
+   * Returns the given completeness row with the disaggregation dimensions of the original query
+   * added in their position. A reporting rate applies to a data set as a whole, so it is returned
+   * once, with the "No value" item. If the values are used in an expression, the row is repeated
+   * for each combination of items instead.
+   *
+   * @param params the original {@link DataQueryParams}, including disaggregation dimensions.
+   * @param dataRow the row without disaggregation dimensions.
+   * @return a list of rows which match the dimensions of the given params.
+   */
+  private static List<List<String>> getRowsWithDisaggregationItems(
+      DataQueryParams params, List<String> dataRow) {
+    List<List<String>> rows = List.of(dataRow);
+    List<DimensionalObject> dimensions = params.getDimensions();
+
+    for (int i = 0; i < dimensions.size(); i++) {
+      DimensionalObject dimension = dimensions.get(i);
+
+      if (isDisaggregation(dimension)) {
+        List<DimensionalItemObject> items =
+            params.isExpressionValues()
+                ? dimension.getItems()
+                : List.of(new NoValueDimensionItem());
+        List<List<String>> expanded = new ArrayList<>();
+
+        for (List<String> row : rows) {
+          for (DimensionalItemObject item : items) {
+            List<String> expandedRow = new ArrayList<>(row);
+            expandedRow.add(i, item.getDimensionItem());
+            expanded.add(expandedRow);
+          }
+        }
+
+        rows = expanded;
+      }
+    }
+
+    return rows;
   }
 
   /**
@@ -1363,6 +1426,7 @@ public class DataHandler {
             .withSkipHeaders(true)
             .withOutputFormat(ANALYTICS)
             .withSkipMeta(true)
+            .withExpressionValues(true)
             .build();
 
     Grid grid = dataAggregator.getAggregatedDataValueGrid(dataSourceParams);

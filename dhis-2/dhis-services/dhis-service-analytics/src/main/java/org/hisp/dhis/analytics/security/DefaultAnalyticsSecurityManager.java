@@ -443,13 +443,14 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
 
       builder.removeDimensionOrFilter(dimension.getDimension());
 
-      DimensionalObject constraint =
+      BaseDimensionalObject constraint =
           new BaseDimensionalObject(
               dimension.getDimension(),
               dimension.getDimensionType(),
               null,
               dimension.getDimensionDisplayName(),
               canReadItems);
+      constraint.setDataDimensionType(dimension.getDataDimensionType());
 
       builder.addFilter(constraint);
 

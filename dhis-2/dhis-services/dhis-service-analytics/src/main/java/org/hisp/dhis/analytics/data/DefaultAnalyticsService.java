@@ -62,6 +62,7 @@ import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.IdentifiableObjectUtils;
 import org.hisp.dhis.common.IllegalQueryException;
+import org.hisp.dhis.common.NoValueDimensionItem;
 import org.hisp.dhis.dxf2.datavalueset.DataValueSet;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.system.grid.ListGrid;
@@ -214,6 +215,19 @@ public class DefaultAnalyticsService implements AnalyticsService {
     return params;
   }
 
+  /** Returns the items of the given dimension, with "No value" if the response can contain it. */
+  private static List<DimensionalItemObject> getTableLayoutItems(
+      DataQueryParams params, String dimension) {
+    List<DimensionalItemObject> items =
+        new ArrayList<>(params.getDimensionItemsExplodeCoc(dimension));
+
+    if (params.hasNoValueItem(params.getDimension(dimension))) {
+      items.add(new NoValueDimensionItem());
+    }
+
+    return items;
+  }
+
   /**
    * Returns a Grid with aggregated data in table layout.
    *
@@ -245,7 +259,7 @@ public class DefaultAnalyticsService implements AnalyticsService {
             dimension, params.getDimension(dimension).getDimensionType());
 
         visualization.getColumnDimensions().add(dimension);
-        tableColumns.add(params.getDimensionItemsExplodeCoc(dimension));
+        tableColumns.add(getTableLayoutItems(params, dimension));
       }
     }
 
@@ -255,7 +269,7 @@ public class DefaultAnalyticsService implements AnalyticsService {
             dimension, params.getDimension(dimension).getDimensionType());
 
         visualization.getRowDimensions().add(dimension);
-        tableRows.add(params.getDimensionItemsExplodeCoc(dimension));
+        tableRows.add(getTableLayoutItems(params, dimension));
       }
     }
 

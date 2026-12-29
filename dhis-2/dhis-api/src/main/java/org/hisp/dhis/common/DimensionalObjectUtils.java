@@ -122,6 +122,7 @@ public class DimensionalObjectUtils {
             sample.getItems(),
             sample.isAllItems());
 
+    object.setDataDimensionType(sample.getDataDimensionType());
     object.setLegendSet(sample.getLegendSet());
     object.setAggregationType(sample.getAggregationType());
     object.setFilter(sample.getFilter());

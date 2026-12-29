@@ -89,6 +89,7 @@ import org.hisp.dhis.category.CategoryOptionGroupSet;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.CombinationGenerator;
 import org.hisp.dhis.common.DataDimensionItemType;
+import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.DateRange;
 import org.hisp.dhis.common.DimensionItemKeywords;
 import org.hisp.dhis.common.DimensionItemObjectValue;
@@ -257,6 +258,12 @@ public class DataQueryParams {
 
   /** Indicates if the metadata part of the query response should be omitted. */
   protected boolean skipMeta;
+
+  /**
+   * Indicates that the values are used in an expression. Reporting rates are then repeated for the
+   * items of disaggregation dimensions, so that they can be combined with disaggregated values.
+   */
+  protected boolean expressionValues;
 
   /** Indicates if the data part of the query response should be omitted. */
   protected boolean skipData;
@@ -518,6 +525,7 @@ public class DataQueryParams {
     params.measureCriteria = new HashMap<>(this.measureCriteria);
     params.preAggregateMeasureCriteria = new HashMap<>(this.preAggregateMeasureCriteria);
     params.skipMeta = this.skipMeta;
+    params.expressionValues = this.expressionValues;
     params.skipData = this.skipData;
     params.skipHeaders = this.skipHeaders;
     params.skipRounding = this.skipRounding;
@@ -1194,6 +1202,26 @@ public class DataQueryParams {
     return getDimensionItemObjects(dimension).stream()
         .map(item -> new EventAnalyticsDimensionalItem(item, dimension))
         .collect(Collectors.toList());
+  }
+
+  /**
+   * Indicates whether the given dimension is a disaggregation category or category option group
+   * set.
+   */
+  public static boolean isDisaggregation(DimensionalObject dimension) {
+    return dimension.getDataDimensionType() == DataDimensionType.DISAGGREGATION;
+  }
+
+  /**
+   * Indicates whether the response can have data without a value for the given dimension. This is
+   * the case for disaggregation dimensions in combination with reporting rates, as data set
+   * registrations have no disaggregation.
+   */
+  public boolean hasNoValueItem(DimensionalObject dimension) {
+    return !expressionValues
+        && isDisaggregation(dimension)
+        && dimensions.contains(dimension)
+        && !getReportingRates().isEmpty();
   }
 
   /**
@@ -2043,6 +2071,10 @@ public class DataQueryParams {
 
   public boolean isSkipMeta() {
     return skipMeta;
+  }
+
+  public boolean isExpressionValues() {
+    return expressionValues;
   }
 
   public boolean isSkipData() {
@@ -2935,6 +2967,11 @@ public class DataQueryParams {
 
     public Builder withAggregationType(AnalyticsAggregationType aggregationType) {
       this.params.aggregationType = aggregationType;
+      return this;
+    }
+
+    public Builder withExpressionValues(boolean expressionValues) {
+      this.params.expressionValues = expressionValues;
       return this;
     }
 

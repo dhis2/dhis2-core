@@ -36,24 +36,35 @@ import static org.hamcrest.Matchers.is;
 import static org.hisp.dhis.test.TestBase.createDataSet;
 import static org.hisp.dhis.test.TestBase.injectSecurityContextNoSettings;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.hisp.dhis.analytics.AnalyticsTableType;
 import org.hisp.dhis.analytics.DataQueryParams;
+import org.hisp.dhis.analytics.QueryPlannerParams;
+import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.common.BaseDimensionalObject;
+import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalItemObject;
+import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.GridHeader;
 import org.hisp.dhis.common.ReportingRate;
@@ -68,6 +79,7 @@ import org.hisp.dhis.user.SystemUser;
 import org.joda.time.DateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * @author Luciano Fiandesio
@@ -200,6 +212,202 @@ class AnalyticsServiceReportingRateTest extends AnalyticsServiceBaseTest {
             getValueFromGrid(grid.getRows(), makeKey(dataSetA, ReportingRateMetric.REPORTING_RATE))
                 .get(),
         0L);
+  }
+
+  @Test
+  void verifyReportingRateHasNoValueForDisaggregationDimension() {
+    ReportingRate rate = new ReportingRate(createDataSet('A'));
+    rate.setMetric(ReportingRateMetric.REPORTING_RATE);
+    OrganisationUnit ou = new OrganisationUnit("aaaa");
+    BaseDimensionalObject sex = disaggregationCategory();
+
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .withDataElements(newArrayList(rate))
+            .addDimension(sex)
+            .withOrganisationUnit(ou)
+            .withIgnoreLimit(true)
+            .withFilters(List.of(january2014()))
+            .build();
+
+    Grid grid = getReportingRateGrid(params, rate, ou);
+
+    String rateId = makeKey(rate.getDataSet(), ReportingRateMetric.REPORTING_RATE);
+    assertEquals(Set.of(List.of(rateId, "NO_VALUE", ou.getUid(), "50")), rowsAsStrings(grid));
+    assertEquals(
+        List.of("femaleUid01", "maleUid0001", "NO_VALUE"),
+        ((Map<?, ?>) grid.getMetaData().get("dimensions")).get(sex.getDimension()));
+    assertTrue(((Map<?, ?>) grid.getMetaData().get("items")).containsKey("NO_VALUE"));
+    assertCompletenessQueriesIgnore(sex);
+  }
+
+  @Test
+  void verifyReportingRateIsRepeatedForDisaggregationDimensionInExpression() {
+    ReportingRate rate = new ReportingRate(createDataSet('A'));
+    rate.setMetric(ReportingRateMetric.REPORTING_RATE);
+    OrganisationUnit ou = new OrganisationUnit("aaaa");
+    BaseDimensionalObject sex = disaggregationCategory();
+
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .withDataElements(newArrayList(rate))
+            .addDimension(sex)
+            .withOrganisationUnit(ou)
+            .withIgnoreLimit(true)
+            .withExpressionValues(true)
+            .withFilters(List.of(january2014()))
+            .build();
+
+    Grid grid = getReportingRateGrid(params, rate, ou);
+
+    String rateId = makeKey(rate.getDataSet(), ReportingRateMetric.REPORTING_RATE);
+    assertEquals(
+        Set.of(
+            List.of(rateId, "femaleUid01", ou.getUid(), "50"),
+            List.of(rateId, "maleUid0001", ou.getUid(), "50")),
+        rowsAsStrings(grid));
+    assertCompletenessQueriesIgnore(sex);
+  }
+
+  @Test
+  void verifyReportingRateIgnoresDisaggregationFilter() {
+    ReportingRate rate = new ReportingRate(createDataSet('A'));
+    rate.setMetric(ReportingRateMetric.REPORTING_RATE);
+    OrganisationUnit ou = new OrganisationUnit("aaaa");
+    BaseDimensionalObject sex = disaggregationCategory();
+
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .withDataElements(newArrayList(rate))
+            .withOrganisationUnit(ou)
+            .withIgnoreLimit(true)
+            .withFilters(List.of(january2014(), sex))
+            .build();
+
+    Grid grid = getReportingRateGrid(params, rate, ou);
+
+    String rateId = makeKey(rate.getDataSet(), ReportingRateMetric.REPORTING_RATE);
+    assertEquals(Set.of(List.of(rateId, ou.getUid(), "50")), rowsAsStrings(grid));
+    assertCompletenessQueriesIgnore(sex);
+  }
+
+  @Test
+  void verifyReportingRateIgnoresDisaggregationGroupSetFilter() {
+    ReportingRate rate = new ReportingRate(createDataSet('A'));
+    rate.setMetric(ReportingRateMetric.REPORTING_RATE);
+    OrganisationUnit ou = new OrganisationUnit("aaaa");
+    BaseDimensionalObject groupSet =
+        new BaseDimensionalObject(
+            "groupSetUid",
+            DimensionType.CATEGORY_OPTION_GROUP_SET,
+            disaggregationCategory().getItems());
+    groupSet.setDataDimensionType(DataDimensionType.DISAGGREGATION);
+
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .withDataElements(newArrayList(rate))
+            .withOrganisationUnit(ou)
+            .withIgnoreLimit(true)
+            .withFilters(List.of(january2014(), groupSet))
+            .build();
+
+    assertEquals(1, getReportingRateGrid(params, rate, ou).getHeight());
+    assertCompletenessQueriesIgnore(groupSet);
+  }
+
+  @Test
+  void verifyReportingRateKeepsAttributeFilter() {
+    ReportingRate rate = new ReportingRate(createDataSet('A'));
+    rate.setMetric(ReportingRateMetric.REPORTING_RATE);
+    OrganisationUnit ou = new OrganisationUnit("aaaa");
+    BaseDimensionalObject partner = disaggregationCategory();
+    partner.setDataDimensionType(DataDimensionType.ATTRIBUTE);
+
+    DataQueryParams params =
+        DataQueryParams.newBuilder()
+            .withDataElements(newArrayList(rate))
+            .withOrganisationUnit(ou)
+            .withIgnoreLimit(true)
+            .withFilters(List.of(january2014(), partner))
+            .build();
+
+    getReportingRateGrid(params, rate, ou);
+
+    getCompletenessQueries()
+        .forEach(q -> assertTrue(dimensionNames(q).contains(partner.getDimension())));
+  }
+
+  private Grid getReportingRateGrid(
+      DataQueryParams params, ReportingRate rate, OrganisationUnit ou) {
+    initMock(params);
+
+    String key = rate.getDataSet().getUid() + "-" + ou.getUid();
+    when(analyticsManager.getAggregatedDataValues(
+            any(DataQueryParams.class), eq(AnalyticsTableType.COMPLETENESS), eq(0)))
+        .thenReturn(CompletableFuture.completedFuture(new HashMap<>(Map.of(key, 50D))));
+    when(analyticsManager.getAggregatedDataValues(
+            any(DataQueryParams.class), eq(AnalyticsTableType.COMPLETENESS_TARGET), eq(0)))
+        .thenReturn(CompletableFuture.completedFuture(new HashMap<>(Map.of(key, 100D))));
+
+    return target.getAggregatedDataValueGrid(params);
+  }
+
+  private void assertCompletenessQueriesIgnore(DimensionalObject dimension) {
+    getCompletenessQueries()
+        .forEach(q -> assertFalse(dimensionNames(q).contains(dimension.getDimension())));
+  }
+
+  /** Returns the queries for the completeness tables as they are given to the query planner. */
+  private List<DataQueryParams> getCompletenessQueries() {
+    ArgumentCaptor<DataQueryParams> queries = ArgumentCaptor.forClass(DataQueryParams.class);
+    ArgumentCaptor<QueryPlannerParams> plans = ArgumentCaptor.forClass(QueryPlannerParams.class);
+    verify(queryPlanner, atLeastOnce()).planQuery(queries.capture(), plans.capture());
+
+    Set<AnalyticsTableType> types = new HashSet<>();
+    List<DataQueryParams> completenessQueries = new ArrayList<>();
+
+    for (int i = 0; i < plans.getAllValues().size(); i++) {
+      AnalyticsTableType type = plans.getAllValues().get(i).getTableType();
+
+      if (type == AnalyticsTableType.COMPLETENESS
+          || type == AnalyticsTableType.COMPLETENESS_TARGET) {
+        types.add(type);
+        completenessQueries.add(queries.getAllValues().get(i));
+      }
+    }
+
+    assertEquals(2, types.size(), "Both completeness tables should be queried");
+    return completenessQueries;
+  }
+
+  private static List<String> dimensionNames(DataQueryParams params) {
+    return params.getDimensionsAndFilters().stream().map(DimensionalObject::getDimension).toList();
+  }
+
+  private static Set<List<String>> rowsAsStrings(Grid grid) {
+    return grid.getRows().stream()
+        .map(row -> row.stream().map(String::valueOf).toList())
+        .collect(Collectors.toSet());
+  }
+
+  private static BaseDimensionalObject january2014() {
+    return new BaseDimensionalObject(
+        "pe",
+        DimensionType.PERIOD,
+        List.of(
+            PeriodDimension.of(
+                new MonthlyPeriodType().createPeriod(new DateTime(2014, 1, 1, 0, 0).toDate()))));
+  }
+
+  private static BaseDimensionalObject disaggregationCategory() {
+    CategoryOption female = new CategoryOption("Female");
+    female.setUid("femaleUid01");
+    CategoryOption male = new CategoryOption("Male");
+    male.setUid("maleUid0001");
+    BaseDimensionalObject category =
+        new BaseDimensionalObject("sexCategory", DimensionType.CATEGORY, List.of(female, male));
+    category.setDataDimensionType(DataDimensionType.DISAGGREGATION);
+    return category;
   }
 
   @Test
