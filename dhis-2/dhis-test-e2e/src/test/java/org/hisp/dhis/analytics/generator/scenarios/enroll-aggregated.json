@@ -538,6 +538,20 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "attributeTextFilterContainsNv",
+      "query": "/api/analytics/enrollments/aggregate/ur1Edk5Oe2n.json?dimension=ou:ImspTQPwCqd,pe:2021;2022&filter=kyIzQsj96BD:ILIKE:NV",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterDoesNotContainNv",
+      "query": "/api/analytics/enrollments/aggregate/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023&filter=A03MvHHogjR.H6uSAMO5WLD:!ILIKE:NV:!IEQ:NV",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }

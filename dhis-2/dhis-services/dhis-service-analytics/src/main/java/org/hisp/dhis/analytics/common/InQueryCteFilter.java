@@ -30,6 +30,7 @@
 package org.hisp.dhis.analytics.common;
 
 import static org.hisp.dhis.analytics.QueryKey.isNoValue;
+import static org.hisp.dhis.common.QueryOperator.IN;
 
 import java.util.List;
 import java.util.Objects;
@@ -152,7 +153,7 @@ public class InQueryCteFilter {
   }
 
   private boolean isMissingItem(String filterItem) {
-    return isNoValue(filterItem, isOptionSet);
+    return isNoValue(IN, filterItem, isOptionSet);
   }
 
   /**

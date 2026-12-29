@@ -31,6 +31,7 @@ package org.hisp.dhis.analytics.trackedentity;
 
 import static org.hisp.dhis.analytics.ValidationHelper.validateHeaderPropertiesByName;
 import static org.hisp.dhis.analytics.ValidationHelper.validateResponseStructure;
+import static org.hisp.dhis.analytics.ValidationHelper.validateRowExists;
 import static org.hisp.dhis.analytics.ValidationHelper.validateRowValueByName;
 import static org.skyscreamer.jsonassert.JSONAssert.assertEquals;
 
@@ -130,5 +131,208 @@ public class TrackedEntityQuery11AutoTest extends AnalyticsApiTest {
     // Validate selected values for row index 9
     validateRowValueByName(response, actualHeaders, 9, "ouname", " Panderu MCHP");
     validateRowValueByName(response, actualHeaders, 9, "ciq2USN94oJ", "");
+  }
+
+  @Test
+  public void attributeTextFilterContainsNv() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("headers=ouname,kyIzQsj96BD,FO4sWYJ64LQ")
+            .add("totalPages=true")
+            .add("pageSize=50")
+            .add("program=ur1Edk5Oe2n")
+            .add("page=1")
+            .add("dimension=ou:ImspTQPwCqd,kyIzQsj96BD:ILIKE:NV,FO4sWYJ64LQ:ILIKE:NV");
+
+    // When
+    ApiResponse response = actions.query().get("nEenWmSyUEp", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        12,
+        3,
+        3); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // 3. Assert metaData.
+    String expectedMetaData =
+        "{\"pager\":{\"page\":1,\"total\":12,\"pageSize\":50,\"pageCount\":1},\"items\":{\"zDhUuAYrxNC\":{\"name\":\"Last name\"},\"lw1SqmMlnfh\":{\"name\":\"Height in cm\"},\"jdRD35YwbRH\":{\"name\":\"Sputum smear microscopy test\"},\"Qo571yj6Zcn\":{\"name\":\"Latitude\"},\"n9nUvfpTsxQ\":{\"name\":\"Zip code\"},\"kyIzQsj96BD\":{\"name\":\"Company\"},\"A4xFHyieXys\":{\"name\":\"Occupation\"},\"xs8A6tQJY0s\":{\"name\":\"TB identifier\"},\"ImspTQPwCqd\":{\"name\":\"Sierra Leone\"},\"OvY4VVhSDeJ\":{\"name\":\"Weight in kg\"},\"EPEcjy3FWmI\":{\"name\":\"Lab monitoring\"},\"ur1Edk5Oe2n\":{\"name\":\"TB program\"},\"RG7uGl4w5Jq\":{\"name\":\"Longitude\"},\"spFvx9FndA4\":{\"name\":\"Age\"},\"GUOBQt5K2WI\":{\"name\":\"State\"},\"lZGmxYbs97q\":{\"name\":\"Unique ID\"},\"VqEFza8wbwA\":{\"name\":\"Address\"},\"ou\":{\"name\":\"Organisation unit\"},\"w75KJ2mc4zz\":{\"name\":\"First name\"},\"G7vUx908SwP\":{\"name\":\"Residence location\"},\"o9odfev2Ty5\":{\"name\":\"Mother maiden name\"},\"FO4sWYJ64LQ\":{\"name\":\"City\"},\"ZkbAXlQUYJG\":{\"name\":\"TB visit\"},\"NDXw0cluzSw\":{\"name\":\"Email\"},\"ruQQnf6rswq\":{\"name\":\"TB number\"},\"cejWyOfXge6\":{\"name\":\"Gender\"},\"P2cwLGskgxn\":{\"name\":\"Phone number\"},\"VHfUeXpawmE\":{\"name\":\"Vehicle\"},\"AuPLng5hLbE\":{\"name\":\"National identifier\"},\"H9IlTX2X6SL\":{\"name\":\"Blood type\"},\"ouname\":{\"name\":\"Organisation Unit Name\",\"dimensionType\":\"ORGANISATION_UNIT\"}},\"dimensions\":{\"zDhUuAYrxNC\":[],\"lw1SqmMlnfh\":[],\"Qo571yj6Zcn\":[],\"n9nUvfpTsxQ\":[],\"kyIzQsj96BD\":[],\"A4xFHyieXys\":[],\"xs8A6tQJY0s\":[],\"OvY4VVhSDeJ\":[],\"RG7uGl4w5Jq\":[],\"spFvx9FndA4\":[],\"GUOBQt5K2WI\":[],\"lZGmxYbs97q\":[],\"VqEFza8wbwA\":[],\"ou\":[\"ImspTQPwCqd\"],\"w75KJ2mc4zz\":[],\"G7vUx908SwP\":[],\"o9odfev2Ty5\":[],\"FO4sWYJ64LQ\":[],\"NDXw0cluzSw\":[],\"ruQQnf6rswq\":[],\"cejWyOfXge6\":[\"rBvjJYbMCVx\",\"Mnp3oXrpAbK\"],\"P2cwLGskgxn\":[],\"pe\":[],\"VHfUeXpawmE\":[],\"AuPLng5hLbE\":[],\"H9IlTX2X6SL\":[]}}";
+    String actualMetaData = new JSONObject((Map) response.extract("metaData")).toString();
+    assertEquals(expectedMetaData, actualMetaData, false);
+
+    // Dimension values must retain their requested order.
+    assertEquals(
+        new JSONObject(expectedMetaData).getJSONObject("dimensions").toString(),
+        new JSONObject(actualMetaData).getJSONObject("dimensions").toString(),
+        true);
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "ouname",
+        "Organisation unit name",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "kyIzQsj96BD", "Company", "TEXT", "java.lang.String", false, true);
+    validateHeaderPropertiesByName(
+        response, actualHeaders, "FO4sWYJ64LQ", "City", "TEXT", "java.lang.String", false, true);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "ouname",
+            "Kania MCHP",
+            "kyIzQsj96BD",
+            "Cougar Investment",
+            "FO4sWYJ64LQ",
+            "Carletonville"));
+
+    // Validate row exists with values from original row index 3
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "ouname",
+            "Swarray Town MCHP",
+            "kyIzQsj96BD",
+            "Cougar Investment",
+            "FO4sWYJ64LQ",
+            "Carletonville"));
+
+    // Validate row exists with values from original row index 6
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "ouname",
+            "Jui CHP",
+            "kyIzQsj96BD",
+            "Infinity Investment Plan",
+            "FO4sWYJ64LQ",
+            "Carletonville"));
+
+    // Validate row exists with values from original row index 9
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "ouname",
+            "Mandema CHP",
+            "kyIzQsj96BD",
+            "Envirotecture Design Service",
+            "FO4sWYJ64LQ",
+            "Edenvale"));
+
+    // Validate row exists with values from original row index 11
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of(
+            "ouname",
+            "UFC Bonthe",
+            "kyIzQsj96BD",
+            "Envirotecture Design",
+            "FO4sWYJ64LQ",
+            "Edenvale"));
+  }
+
+  @Test
+  public void stageTextFilterNotEqualsNvIgnoringCase() throws JSONException {
+    // Read the 'expect.postgis' system property at runtime to adapt assertions.
+    boolean expectPostgis = isPostgres();
+
+    // Given
+    QueryParamsBuilder params =
+        new QueryParamsBuilder()
+            .add("headers=ouname,IpHINAT79UW.A03MvHHogjR.H6uSAMO5WLD")
+            .add("totalPages=true")
+            .add("pageSize=50")
+            .add("program=IpHINAT79UW")
+            .add("page=1")
+            .add("dimension=ou:ImspTQPwCqd,IpHINAT79UW.A03MvHHogjR.H6uSAMO5WLD:!IEQ:NV:LIKE:risk");
+
+    // When
+    ApiResponse response = actions.query().get("nEenWmSyUEp", JSON, JSON, params);
+
+    // Then
+    // 1. Validate Response Structure (Counts, Headers, Height/Width)
+    //    This helper checks basic counts and dimensions, adapting based on the runtime
+    // 'expectPostgis' flag.
+    validateResponseStructure(
+        response,
+        expectPostgis,
+        1,
+        2,
+        2); // Pass runtime flag, row count, and expected header counts
+
+    // 2. Extract Headers into a List of Maps for easy access by name
+    List<Map<String, Object>> actualHeaders =
+        response.extractList("headers", Map.class).stream()
+            .map(obj -> (Map<String, Object>) obj) // Ensure correct type
+            .collect(Collectors.toList());
+
+    // 3. Assert metaData.
+    String expectedMetaData =
+        "{\"pager\":{\"page\":1,\"total\":1,\"pageSize\":50,\"pageCount\":1},\"items\":{\"lZGmxYbs97q\":{\"name\":\"Unique ID\"},\"ImspTQPwCqd\":{\"name\":\"Sierra Leone\"},\"zDhUuAYrxNC\":{\"name\":\"Last name\"},\"IpHINAT79UW.A03MvHHogjR.H6uSAMO5WLD\":{\"name\":\"MCH Apgar comment\"},\"H6uSAMO5WLD\":{\"name\":\"MCH Apgar comment\"},\"IpHINAT79UW\":{\"name\":\"Child Programme\"},\"ou\":{\"name\":\"Organisation unit\"},\"w75KJ2mc4zz\":{\"name\":\"First name\"},\"A03MvHHogjR\":{\"name\":\"Birth\"},\"A03MvHHogjR.H6uSAMO5WLD\":{\"name\":\"MCH Apgar comment\"},\"cejWyOfXge6\":{\"name\":\"Gender\"},\"ouname\":{\"name\":\"Organisation Unit Name\",\"dimensionType\":\"ORGANISATION_UNIT\"}},\"dimensions\":{\"lZGmxYbs97q\":[],\"zDhUuAYrxNC\":[],\"H6uSAMO5WLD\":[],\"pe\":[],\"ou\":[\"ImspTQPwCqd\"],\"w75KJ2mc4zz\":[],\"cejWyOfXge6\":[\"rBvjJYbMCVx\",\"Mnp3oXrpAbK\"]}}";
+    String actualMetaData = new JSONObject((Map) response.extract("metaData")).toString();
+    assertEquals(expectedMetaData, actualMetaData, false);
+
+    // Dimension values must retain their requested order.
+    assertEquals(
+        new JSONObject(expectedMetaData).getJSONObject("dimensions").toString(),
+        new JSONObject(actualMetaData).getJSONObject("dimensions").toString(),
+        true);
+
+    // 4. Validate Headers By Name (conditionally checking PostGIS headers).
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "ouname",
+        "Organisation unit name",
+        "TEXT",
+        "java.lang.String",
+        false,
+        true);
+    validateHeaderPropertiesByName(
+        response,
+        actualHeaders,
+        "IpHINAT79UW.A03MvHHogjR.H6uSAMO5WLD",
+        "MCH Apgar comment, Child Programme, Birth",
+        "LONG_TEXT",
+        "java.lang.String",
+        false,
+        true);
+
+    // rowContext not found or empty in the response, skipping assertions.
+
+    // 7. Assert row existence by value (unsorted results - validates all columns).
+    // Validate row exists with values from original row index 0
+    validateRowExists(
+        response,
+        actualHeaders,
+        Map.of("ouname", "Ngelehun CHC", "IpHINAT79UW.A03MvHHogjR.H6uSAMO5WLD", "At risk"));
   }
 }

@@ -407,7 +407,7 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
       return new ErrorMessage(E7247, NO_VALUE);
     }
 
-    boolean noValue = isNoValue(filterValue, isOptionSet);
+    boolean noValue = isNoValue(operator, filterValue, isOptionSet);
 
     if (!operator.isNullAllowed() && noValue) {
       return new ErrorMessage(E7229, operator.getValue());
