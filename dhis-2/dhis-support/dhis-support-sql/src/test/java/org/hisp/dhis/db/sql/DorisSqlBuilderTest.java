@@ -162,6 +162,16 @@ class DorisSqlBuilderTest {
   // Index types
 
   @Test
+  void testIlike() {
+    assertEquals("lower(value) like lower('%test%')", sqlBuilder.ilike("value", "'%test%'"));
+  }
+
+  @Test
+  void testNotIlike() {
+    assertEquals("lower(value) not like lower('%test%')", sqlBuilder.notIlike("value", "'%test%'"));
+  }
+
+  @Test
   void testJsonExtract() {
     assertEquals(
         "json_extract_string(eventdatavalues, '$.value')",

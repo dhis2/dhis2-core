@@ -45,6 +45,7 @@ import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.db.sql.ClickHouseAnalyticsSqlBuilder;
+import org.hisp.dhis.db.sql.DorisAnalyticsSqlBuilder;
 import org.hisp.dhis.db.sql.PostgreSqlAnalyticsSqlBuilder;
 import org.hisp.dhis.option.OptionSet;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
@@ -209,6 +210,27 @@ class QueryItemFilterBuilderTest {
     QueryItem item = createItem(valueType, null, new QueryFilter(operator, value));
 
     assertEquals(expected, target.extractFiltersAsSql(item, "col", emptyParams()));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "TEXT              | ILIKE  | lower(col) like lower('%At Risk%')",
+        "TEXT              | NILIKE | lower(col) not like lower('%At Risk%')",
+        "TEXT              | LIKE   | col like '%At Risk%'",
+        "TEXT              | NLIKE  | col not like '%At Risk%'",
+        "ORGANISATION_UNIT | ILIKE  | lower(col) like lower('%At Risk%')"
+      })
+  void extractFiltersAsSqlRendersLikeOperatorsOnDoris(
+      ValueType valueType, QueryOperator operator, String expected) {
+    target =
+        new QueryItemFilterBuilder(
+            organisationUnitResolver, new DorisAnalyticsSqlBuilder("internal", "doris-jdbc.jar"));
+    QueryItem item = createItem(valueType, null, new QueryFilter(operator, "At Risk"));
+
+    assertEquals(expected, target.extractFiltersAsSql(item, "col"));
   }
 
   @Test

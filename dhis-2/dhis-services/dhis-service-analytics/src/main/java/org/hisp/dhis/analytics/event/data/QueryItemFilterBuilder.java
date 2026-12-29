@@ -154,7 +154,26 @@ public class QueryItemFilterBuilder {
     String sqlColumn = queryFilter.getSqlFilterColumn(valueColumn, item.getValueType());
     String sqlOperator = queryFilter.getSqlOperator(isNoValue, item.hasOptionSet());
     String sqlFilterValue = getSqlFilterWithResolvedValue(queryFilter, item, filterValue);
-    return "%s %s %s".formatted(sqlColumn, sqlOperator, sqlFilterValue);
+    return buildComparison(queryFilter.getOperator(), sqlColumn, sqlOperator, sqlFilterValue);
+  }
+
+  /**
+   * Builds a SQL comparison. The case insensitive like operators are rendered by the {@link
+   * AnalyticsSqlBuilder}, because not all databases support {@code ilike}.
+   *
+   * @param operator the {@link QueryOperator}.
+   * @param column the column name or expression.
+   * @param sqlOperator the SQL operator, used for all other operators.
+   * @param sqlValue the SQL value, quoted if required.
+   * @return the SQL comparison.
+   */
+  public String buildComparison(
+      QueryOperator operator, String column, String sqlOperator, String sqlValue) {
+    return switch (operator) {
+      case ILIKE -> sqlBuilder.ilike(column, sqlValue);
+      case NILIKE -> sqlBuilder.notIlike(column, sqlValue);
+      default -> "%s %s %s".formatted(column, sqlOperator, sqlValue);
+    };
   }
 
   /**

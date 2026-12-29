@@ -88,6 +88,16 @@ public abstract class AbstractSqlBuilder implements SqlBuilder {
   }
 
   @Override
+  public String ilike(String value, String pattern) {
+    return String.format("%s ilike %s", value, pattern);
+  }
+
+  @Override
+  public String notIlike(String value, String pattern) {
+    return String.format("%s not ilike %s", value, pattern);
+  }
+
+  @Override
   public String safeConcat(String... columns) {
     return "concat(" + String.join(", ", columns) + ")";
   }

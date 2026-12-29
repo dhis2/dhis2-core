@@ -811,6 +811,31 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
     assertThat(sql.getValue(), containsString(expected.formatted("ax.\"fWIAEtYVEGk\"")));
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "TEXT    | ILIKE  | and lower(%1$s) like lower('%%Risk%%')",
+        "TEXT    | NILIKE | (coalesce(%1$s, '') = '' or lower(%1$s) not like lower('%%Risk%%'))",
+        "INTEGER | NILIKE | (%1$s is null or lower(%1$s) not like lower('%%Risk%%'))"
+      })
+  void verifyGetEventsWithCaseInsensitiveLikeFilterOnDoris(
+      ValueType valueType, QueryOperator operator, String expected) {
+    mockEmptyRowSet();
+    JdbcEventAnalyticsManager dorisSubject =
+        createEventAnalyticsManager(
+            new DorisAnalyticsSqlBuilder("internal", "doris-jdbc.jar"), "doris");
+
+    dorisSubject.getEvents(
+        createRequestParamsWithFilter(programStage, valueType, operator, "Risk"),
+        createGrid(),
+        100);
+
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+    assertThat(sql.getValue(), containsString(expected.formatted("ax.`fWIAEtYVEGk`")));
+  }
+
   private void testIt(
       QueryOperator operator, String filter, Collection<Consumer<String>> assertions) {
     mockEmptyRowSet();

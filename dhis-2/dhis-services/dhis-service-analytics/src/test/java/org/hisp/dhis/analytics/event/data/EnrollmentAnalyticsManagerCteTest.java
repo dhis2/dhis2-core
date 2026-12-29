@@ -1950,6 +1950,33 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
       delimiter = '|',
       quoteCharacter = '`',
       value = {
+        "ILIKE  | lower(%s) like lower('%%At Risk%%')",
+        "NILIKE | lower(%s) not like lower('%%At Risk%%')"
+      })
+  void verifyEnrollmentStageItemCaseInsensitiveLikeFilterOnDoris(
+      QueryOperator operator, String condition) {
+    JdbcEnrollmentAnalyticsManager dorisSubject =
+        createEnrollmentAnalyticsManager(
+            new DorisAnalyticsSqlBuilder("internal", "doris-jdbc.jar"), "doris");
+    QueryItem item = stageScopedSortItem("H6uSAMO5WLD", ValueType.TEXT);
+    item.addFilter(new QueryFilter(operator, "At Risk"));
+
+    dorisSubject.getEnrollments(
+        createRequestParamsBuilder().addItemFilter(item).build(), new ListGrid(), 10000);
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+
+    String generatedSql = sql.getValue();
+    String key = stageCteKey("H6uSAMO5WLD");
+    String alias = joinAliasFor(generatedSql, "left", key);
+    assertThat(cteBody(generatedSql, key), containsString(condition.formatted("`H6uSAMO5WLD`")));
+    assertThat(generatedSql, containsString("and " + condition.formatted(alias + ".value")));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
         "LIKE   | NV | %s like '%%NV%%'",
         "NLIKE  | NV | %s not like '%%NV%%'",
         "ILIKE  | NV | %s ilike '%%NV%%'",

@@ -269,6 +269,16 @@ class PostgreSqlBuilderTest {
   }
 
   @Test
+  void testIlike() {
+    assertEquals("value ilike '%test%'", sqlBuilder.ilike("value", "'%test%'"));
+  }
+
+  @Test
+  void testNotIlike() {
+    assertEquals("value not ilike '%test%'", sqlBuilder.notIlike("value", "'%test%'"));
+  }
+
+  @Test
   void testJsonExtract() {
     assertEquals("value ->> 'D7m8vpzxHDJ'", sqlBuilder.jsonExtract("value", "D7m8vpzxHDJ"));
   }
