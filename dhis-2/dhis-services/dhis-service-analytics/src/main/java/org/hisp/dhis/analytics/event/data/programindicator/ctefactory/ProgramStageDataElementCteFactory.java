@@ -193,9 +193,9 @@ public class ProgramStageDataElementCteFactory implements CteSqlFactory {
 
   /**
    * Renders the expression that reads the value out of the CTE. A missing value is replaced with
-   * the default for the data element value type only when the expression asked for it: a caller
-   * testing for the absence of a value, such as {@code d2:hasValue} or {@code is null}, needs the
-   * null to survive.
+   * the default for the data element value type only when the placeholder asks for it: a program
+   * indicator filter, or a caller testing for the absence of a value, such as {@code d2:hasValue}
+   * or {@code is null}, needs the null to survive.
    */
   private String renderReplacement(
       String alias, String deUid, boolean replaceNulls, Map<String, ValueCoalescePolicy> policies) {

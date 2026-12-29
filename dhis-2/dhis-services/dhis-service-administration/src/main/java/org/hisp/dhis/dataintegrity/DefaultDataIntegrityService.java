@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2023, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -47,6 +47,7 @@ import static org.hisp.dhis.expression.ParseType.VALIDATION_RULE_EXPRESSION;
 import static org.hisp.dhis.scheduling.JobProgress.FailurePolicy.SKIP_ITEM;
 
 import jakarta.annotation.PostConstruct;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -57,7 +58,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BinaryOperator;
@@ -67,6 +70,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -82,6 +86,8 @@ import org.hisp.dhis.dataentryform.DataEntryFormService;
 import org.hisp.dhis.dataintegrity.DataIntegrityDetails.DataIntegrityIssue;
 import org.hisp.dhis.dataset.DataSet;
 import org.hisp.dhis.dataset.DataSetService;
+import org.hisp.dhis.eventchart.EventChart;
+import org.hisp.dhis.eventreport.EventReport;
 import org.hisp.dhis.expression.Expression;
 import org.hisp.dhis.expression.ExpressionService;
 import org.hisp.dhis.expression.ExpressionValidationOutcome;
@@ -193,8 +199,13 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
 
   @Nonnull
   @Override
-  public Set<String> getCompletedSummaryChecks() {
-    return stream(summaryCache.keys().spliterator(), false).collect(toUnmodifiableSet());
+  public Set<String> getCompletedSummaryChecks(@CheckForNull Duration maxAge) {
+    Predicate<DataIntegritySummary> recent = finishedWithinLast(maxAge);
+    // copy the keys first, because reading can remove an unreadable entry
+    List<String> names = stream(summaryCache.keys().spliterator(), false).toList();
+    return names.stream()
+        .filter(name -> readCached(summaryCache, name).filter(recent).isPresent())
+        .collect(toUnmodifiableSet());
   }
 
   @Nonnull
@@ -382,6 +393,35 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
         .orElse(List.of());
   }
 
+  /**
+   * Reports objects of any shareable type that are shared with a user or user group that no longer
+   * exists. Such an object cannot be saved with its sharing until the reference is removed.
+   */
+  List<DataIntegrityIssue> getSharingWithDeletedUsersOrGroups() {
+    Map<String, Schema> schemasByTable = new TreeMap<>();
+    schemaService.getSchemas().stream()
+        .filter(schema -> schema.isShareable() && schema.isPersisted())
+        // the deprecated types share a table with EventVisualization, which has all of the objects
+        .filter(
+            schema ->
+                schema.getKlass() != EventChart.class && schema.getKlass() != EventReport.class)
+        .forEach(
+            schema ->
+                // several types can share a table, prefer the one used for metadata
+                schemasByTable.merge(
+                    schema.getTableName(), schema, (a, b) -> b.isMetadata() ? b : a));
+    return schemasByTable.entrySet().stream()
+        .flatMap(
+            e ->
+                dataIntegrityStore
+                    .getSharingWithDeletedUsersOrGroups(
+                        e.getValue().getSingular(),
+                        e.getKey(),
+                        e.getValue().hasPersistedProperty("name") ? "name" : "uid")
+                    .stream())
+        .toList();
+  }
+
   private void registerNonDatabaseIntegrityCheck(
       DataIntegrityCheckType type,
       Class<? extends IdentifiableObject> issueIdType,
@@ -509,6 +549,12 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
         DataIntegrityCheckType.PROGRAM_RULE_ACTIONS_WITHOUT_STAGE_ID,
         ProgramRule.class,
         this::getProgramRuleActionsWithNoProgramStageId);
+    registerNonDatabaseIntegrityCheck(
+        DataIntegrityCheckType.SHARING_WITH_DELETED_USERS_OR_GROUPS,
+        null,
+        true,
+        DataIntegritySeverity.SEVERE,
+        this::getSharingWithDeletedUsersOrGroups);
     registerNonDatabaseIntegrityCheck(
         DataIntegrityCheckType.SERVER_BASE_URL_NOT_CONFIGURED,
         null,
@@ -668,8 +714,23 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
 
   @Nonnull
   @Override
-  public Map<String, DataIntegritySummary> getSummaries(@Nonnull Set<String> checks, long timeout) {
-    return getCached(checks, timeout, summaryCache);
+  public Map<String, DataIntegritySummary> getSummaries(
+      @Nonnull Set<String> checks, long timeout, @CheckForNull Duration maxAge) {
+    return getCached(checks, timeout, summaryCache, finishedWithinLast(maxAge));
+  }
+
+  /**
+   * @param maxAge maximum age of a result, or {@code null} for any age
+   * @return a filter that accepts summaries that finished within the last {@code maxAge}
+   */
+  private static Predicate<DataIntegritySummary> finishedWithinLast(@CheckForNull Duration maxAge) {
+    if (maxAge == null) {
+      return summary -> true;
+    }
+    long oldestFinishedTime = currentTimeMillis() - maxAge.toMillis();
+    return summary ->
+        summary.getFinishedTime() != null
+            && summary.getFinishedTime().getTime() >= oldestFinishedTime;
   }
 
   // OBS! We intentionally do not open the transaction here to have each check
@@ -691,7 +752,7 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
   @Nonnull
   @Override
   public Map<String, DataIntegrityDetails> getDetails(@Nonnull Set<String> checks, long timeout) {
-    return getCached(checks, timeout, detailsCache);
+    return getCached(checks, timeout, detailsCache, details -> true);
   }
 
   // OBS! We intentionally do not open the transaction here to have each check
@@ -716,7 +777,8 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
     return message;
   }
 
-  private <T> Map<String, T> getCached(Set<String> checks, long timeout, Cache<T> cache) {
+  private <T> Map<String, T> getCached(
+      Set<String> checks, long timeout, Cache<T> cache, Predicate<T> accept) {
     Set<String> names = expandChecks(checks, false);
     long giveUpTime = currentTimeMillis() + timeout;
     Map<String, T> resByName = new LinkedHashMap<>();
@@ -732,12 +794,28 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
       }
       for (String name : names) {
         if (!resByName.containsKey(name)) {
-          cache.get(name).ifPresent(res -> resByName.put(name, res));
+          readCached(cache, name).filter(accept).ifPresent(res -> resByName.put(name, res));
         }
       }
       retry = resByName.size() < names.size() && (timeout < 0 || currentTimeMillis() < giveUpTime);
     } while (retry);
     return resByName;
+  }
+
+  /**
+   * Reads one cached result. A result that cannot be read counts as missing and is removed from the
+   * cache. For example, a Redis entry from an older DHIS2 version can have a different class
+   * layout. Summary results do not expire, so without the removal such an entry would stay until
+   * the check runs again.
+   */
+  private static <T> Optional<T> readCached(Cache<T> cache, String name) {
+    try {
+      return cache.get(name);
+    } catch (RuntimeException ex) {
+      log.warn("Removing unreadable cached data integrity result of check {}", name, ex);
+      cache.invalidate(name);
+      return Optional.empty();
+    }
   }
 
   @FunctionalInterface

@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.login;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -42,6 +43,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import javax.annotation.Nonnull;
 import javax.mail.MessagingException;
 import javax.mail.internet.MimeMessage;
@@ -296,6 +298,9 @@ public class LoginTest extends BaseE2ETest {
 
   @Test
   void testRedirectIcon() {
+    // The Housekeeping job inserts the default icons asynchronously after startup, so the icon
+    // can be missing when this test runs right after the server became ready.
+    awaitDefaultIcon("medicines_positive");
     testRedirectAsUser(
         "/api/icons/medicines_positive/icon.svg", "api/icons/medicines_positive/icon");
   }
@@ -529,6 +534,19 @@ public class LoginTest extends BaseE2ETest {
     assertEquals(1, location.size());
     String actual = location.get(0);
     assertEquals(redirectUrl, actual.replaceAll(serverHostUrl, ""));
+  }
+
+  private static void awaitDefaultIcon(String key) {
+    RestTemplate adminTemplate = addAdminBasicAuthHeaders(new RestTemplate());
+    await()
+        .atMost(60, TimeUnit.SECONDS)
+        .pollInterval(1, TimeUnit.SECONDS)
+        .until(
+            () ->
+                exchangeWithHeaders(
+                        adminTemplate, "/icons/" + key, HttpMethod.GET, null, jsonHeaders())
+                    .getStatusCode()
+                    .is2xxSuccessful());
   }
 
   public static void testRedirectAsUser(String url, String redirectUrl) {

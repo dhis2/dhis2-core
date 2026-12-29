@@ -29,14 +29,22 @@
  */
 package org.hisp.dhis.analytics;
 
+import static org.hisp.dhis.common.QueryOperator.EQ;
+import static org.hisp.dhis.common.QueryOperator.IN;
+import static org.hisp.dhis.common.QueryOperator.NE;
+import static org.hisp.dhis.common.QueryOperator.NEQ;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Set;
 import org.hisp.dhis.common.Locale;
+import org.hisp.dhis.common.QueryOperator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * @author Lars Helge Overland
@@ -148,15 +156,22 @@ class QueryKeyTest {
     assertEquals("NV", QueryKey.noValueKeyword(false));
   }
 
-  @Test
-  @DisplayName("isNoValue matches the keyword appropriate to the dimension type")
-  void isNoValueMatchesByDimensionType() {
-    // Option set: only D2__NOVALUE is the no-value keyword; NV is a literal code.
-    assertTrue(QueryKey.isNoValue("D2__NOVALUE", true));
-    assertFalse(QueryKey.isNoValue("NV", true));
+  @ParameterizedTest
+  @EnumSource(QueryOperator.class)
+  @DisplayName("NV is the no-value keyword of non-option-set dimensions only with EQ, NE and IN")
+  void isNoValueDependsOnOperatorForNonOptionSet(QueryOperator operator) {
+    boolean expected = Set.of(EQ, NE, NEQ, IN).contains(operator);
 
-    // Non-option-set: only NV is the no-value keyword; D2__NOVALUE is not.
-    assertTrue(QueryKey.isNoValue("NV", false));
-    assertFalse(QueryKey.isNoValue("D2__NOVALUE", false));
+    assertEquals(expected, QueryKey.isNoValue(operator, "NV", false));
+    assertFalse(QueryKey.isNoValue(operator, "nv", false));
+    assertFalse(QueryKey.isNoValue(operator, "D2__NOVALUE", false));
+  }
+
+  @ParameterizedTest
+  @EnumSource(QueryOperator.class)
+  @DisplayName("D2__NOVALUE is the no-value keyword of option-set dimensions with every operator")
+  void isNoValueIgnoresOperatorForOptionSet(QueryOperator operator) {
+    assertTrue(QueryKey.isNoValue(operator, "D2__NOVALUE", true));
+    assertFalse(QueryKey.isNoValue(operator, "NV", true));
   }
 }

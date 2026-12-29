@@ -41,6 +41,7 @@ import org.apache.commons.lang3.time.DateUtils;
 import org.hisp.dhis.analytics.event.EventQueryParams;
 import org.hisp.dhis.common.QueryFilter;
 import org.hisp.dhis.common.QueryItem;
+import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.db.sql.AnalyticsSqlBuilder;
 import org.hisp.dhis.feedback.ErrorCode;
@@ -131,6 +132,9 @@ public class QueryItemFilterBuilder {
    * standard IN clause. For a mix of the keyword and actual values: generates (column IN (...) OR
    * column IS NULL).
    *
+   * <p>For the equality operators, the no-value keyword generates IS NULL or IS NOT NULL. The case
+   * insensitive operators compare text columns in lower case.
+   *
    * @param queryFilter the {@link QueryFilter}.
    * @param item the {@link QueryItem}.
    * @param columnName the column name.
@@ -143,8 +147,14 @@ public class QueryItemFilterBuilder {
       return buildInFilterCondition(item, columnName, filterValue);
     }
 
+    boolean isNoValue = item.isNoValue(queryFilter.getOperator(), filterValue);
+    // Some databases store an absent text value as an empty string rather than NULL
+    String valueColumn =
+        isNoValue && item.isText() ? sqlBuilder.nullIfEmpty(columnName) : columnName;
+    String sqlColumn = queryFilter.getSqlFilterColumn(valueColumn, item.getValueType());
+    String sqlOperator = queryFilter.getSqlOperator(isNoValue, item.hasOptionSet());
     String sqlFilterValue = getSqlFilterWithResolvedValue(queryFilter, item, filterValue);
-    return "%s %s %s".formatted(columnName, queryFilter.getOperator().getValue(), sqlFilterValue);
+    return "%s %s %s".formatted(sqlColumn, sqlOperator, sqlFilterValue);
   }
 
   /**
@@ -158,8 +168,8 @@ public class QueryItemFilterBuilder {
   public String buildInFilterCondition(QueryItem item, String columnName, String filterValue) {
     List<String> filterItems = QueryFilter.getFilterItems(filterValue);
 
-    boolean hasNoValue = filterItems.stream().anyMatch(item::isNoValue);
-    List<String> actualValues = filterItems.stream().filter(v -> !item.isNoValue(v)).toList();
+    boolean hasNoValue = filterItems.stream().anyMatch(v -> item.isNoValue(IN, v));
+    List<String> actualValues = filterItems.stream().filter(v -> !item.isNoValue(IN, v)).toList();
 
     if (actualValues.isEmpty() && hasNoValue) {
       // Keyword only: generate IS NULL
@@ -206,7 +216,7 @@ public class QueryItemFilterBuilder {
         .anyMatch(
             filter -> {
               List<String> filterItems = QueryFilter.getFilterItems(filter.getFilter());
-              return filterItems.stream().anyMatch(v -> !item.isNoValue(v));
+              return filterItems.stream().anyMatch(v -> !item.isNoValue(filter.getOperator(), v));
             });
   }
 
@@ -236,7 +246,7 @@ public class QueryItemFilterBuilder {
               if (f.getOperator() == IN) {
                 List<String> filterItems = QueryFilter.getFilterItems(resolvedFilter);
                 List<String> actualValues =
-                    filterItems.stream().filter(v -> !item.isNoValue(v)).toList();
+                    filterItems.stream().filter(v -> !item.isNoValue(IN, v)).toList();
                 if (!actualValues.isEmpty()) {
                   return buildInClause(item, columnName, actualValues);
                 }
@@ -258,7 +268,7 @@ public class QueryItemFilterBuilder {
    */
   public boolean hasActualValues(QueryFilter filter, QueryItem item) {
     List<String> filterItems = QueryFilter.getFilterItems(filter.getFilter());
-    return filterItems.stream().anyMatch(v -> !item.isNoValue(v));
+    return filterItems.stream().anyMatch(v -> !item.isNoValue(filter.getOperator(), v));
   }
 
   /**
@@ -271,20 +281,21 @@ public class QueryItemFilterBuilder {
    */
   private String getSqlFilterWithResolvedValue(
       QueryFilter queryFilter, QueryItem item, String resolvedFilter) {
-    String filter = getFilter(resolvedFilter, item);
+    String filter = getFilter(queryFilter.getOperator(), resolvedFilter, item);
     return item.getSqlFilter(queryFilter, sqlBuilder.escape(filter), true);
   }
 
   /**
    * Returns a filter string, handling date/time format conversion.
    *
+   * @param operator the {@link QueryOperator}.
    * @param filter the filter string.
    * @param item the {@link QueryItem}.
    * @return a filter string.
    */
-  private String getFilter(String filter, QueryItem item) {
+  private String getFilter(QueryOperator operator, String filter, QueryItem item) {
     try {
-      if (!item.isNoValue(filter) && item.getValueType() == ValueType.DATETIME) {
+      if (!item.isNoValue(operator, filter) && item.getValueType() == ValueType.DATETIME) {
         return DateFormatUtils.format(
             DateUtils.parseDate(
                 filter,

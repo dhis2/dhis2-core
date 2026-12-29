@@ -44,6 +44,7 @@ import com.google.common.collect.Sets;
 import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.common.UID;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
@@ -102,6 +103,8 @@ class SecurityTrackedEntityValidatorTest extends TrackerTestBase {
 
   @Mock private TrackerProgramService trackerProgramService;
 
+  @Mock private DhisConfigurationProvider config;
+
   @Spy private TrackerAccessManager trackerAccessManager;
 
   private Reporter reporter;
@@ -141,7 +144,7 @@ class SecurityTrackedEntityValidatorTest extends TrackerTestBase {
     trackerAccessManager =
         spy(
             new DefaultTrackerAccessManager(
-                aclService, trackerOwnershipManager, trackerProgramService));
+                aclService, trackerOwnershipManager, trackerProgramService, config));
     validator = new SecurityTrackedEntityValidator(trackerAccessManager);
   }
 

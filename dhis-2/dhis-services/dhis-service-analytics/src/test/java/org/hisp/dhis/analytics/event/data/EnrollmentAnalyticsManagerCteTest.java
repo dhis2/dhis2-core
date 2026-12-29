@@ -129,6 +129,8 @@ import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
@@ -1916,6 +1918,101 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     assertThat(generatedSql, containsString("order by " + alias + ".value asc nulls last"));
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "EQ    | %s = 'At Risk'",
+        "NEQ   | %s != 'At Risk'",
+        "IEQ   | lower(%s) = 'at risk'",
+        "NIEQ  | lower(%s) != 'at risk'",
+        "LIKE  | %s like '%%At Risk%%'",
+        "ILIKE | %s ilike '%%At Risk%%'",
+        "SW    | %s like 'At Risk%%'",
+        "EW    | %s like '%%At Risk'"
+      })
+  void verifyEnrollmentStageItemFilterHasTheSameConditionInCteAndWhere(
+      QueryOperator operator, String condition) {
+    QueryItem item = stageScopedSortItem("H6uSAMO5WLD", ValueType.TEXT);
+    item.addFilter(new QueryFilter(operator, "At Risk"));
+
+    String generatedSql = enrollmentQuerySql(params -> params.addItemFilter(item));
+
+    String key = stageCteKey("H6uSAMO5WLD");
+    String alias = joinAliasFor(generatedSql, "left", key);
+    assertThat(cteBody(generatedSql, key), containsString(condition.formatted("\"H6uSAMO5WLD\"")));
+    assertThat(generatedSql, containsString("and " + condition.formatted(alias + ".value")));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "LIKE   | NV | %s like '%%NV%%'",
+        "NLIKE  | NV | %s not like '%%NV%%'",
+        "ILIKE  | NV | %s ilike '%%NV%%'",
+        "NILIKE | NV | %s not ilike '%%NV%%'",
+        "SW     | NV | %s like 'NV%%'",
+        "EW     | NV | %s like '%%NV'",
+        "IEQ    | NV | lower(%s) = 'nv'",
+        "NIEQ   | NV | lower(%s) != 'nv'",
+        "EQ     | nv | %s = 'nv'"
+      })
+  void verifyEnrollmentStageItemNvTextFilterIsAppliedInCteAndWhere(
+      QueryOperator operator, String filter, String condition) {
+    String deUid = "H6uSAMO5WLD";
+    String key = stageCteKey(deUid);
+
+    QueryItem filterItem = stageScopedSortItem(deUid, ValueType.TEXT);
+    filterItem.addFilter(new QueryFilter(operator, filter));
+    String filterSql = enrollmentQuerySql(params -> params.addItemFilter(filterItem));
+
+    String alias = joinAliasFor(filterSql, "left", key);
+    assertThat(cteBody(filterSql, key), containsString(condition.formatted("\"" + deUid + "\"")));
+    assertThat(filterSql, containsString("and " + condition.formatted(alias + ".value")));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      value = {
+        "LIKE   | %s like '%%NV%%'",
+        "NLIKE  | %s not like '%%NV%%'",
+        "ILIKE  | %s ilike '%%NV%%'",
+        "NILIKE | %s not ilike '%%NV%%'",
+        "IEQ    | lower(%s) = 'nv'",
+        "NIEQ   | lower(%s) != 'nv'",
+        "SW     | %s like 'NV%%'",
+        "EW     | %s like '%%NV'"
+      })
+  void verifyEnrollmentStageDimensionNvTextFilterIsAppliedInCte(
+      QueryOperator operator, String condition) {
+    mockEmptyRowSet();
+    String expected = condition.formatted("\"" + dataElementA.getUid() + "\"");
+
+    testIt(
+        operator,
+        NV,
+        ValueType.TEXT,
+        List.of(
+            generatedSql -> assertThat(generatedSql, containsString("and " + expected)),
+            generatedSql -> assertThat(generatedSql, containsString("inner join"))));
+  }
+
+  @Test
+  void verifyEnrollmentStageNumericItemFilterComparesUnquotedValueInWhere() {
+    QueryItem item = stageScopedSortItem("UXz7xuGCEhU", ValueType.NUMBER);
+    item.addFilter(new QueryFilter(QueryOperator.IEQ, "3000"));
+
+    String generatedSql = enrollmentQuerySql(params -> params.addItemFilter(item));
+
+    String alias = joinAliasFor(generatedSql, "left", stageCteKey("UXz7xuGCEhU"));
+    assertThat(generatedSql, containsString("and " + alias + ".value = 3000"));
+  }
+
   @Test
   void verifyEnrollmentSortOnlyStageCteKeepsTheEnrollmentPrefilter() {
     QueryItem sortItem = stageScopedSortItem(OU_NAME_COLUMN_NAME, ValueType.ORGANISATION_UNIT);
@@ -2188,6 +2285,8 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     assertThat(generatedSql, containsString(pi.getUid() + " as ("));
     assertThat(generatedSql, containsString("inner join " + pi.getUid()));
     assertThat(generatedSql, containsString(".enrollment = ax.enrollment"));
+    assertThat(generatedSql, containsString("where \"w75KJ2mc4zz\" = 'PIPPO' and "));
+    assertThat(generatedSql, containsString(".value = 'hello'"));
   }
 
   @Test
@@ -2373,6 +2472,7 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     assertThat(generatedSql, startsWith("with "));
     assertThat(generatedSql, containsString("inner join " + pi.getUid()));
     assertThat(generatedSql, containsString("sum("));
+    assertThat(generatedSql, containsString("avg(coalesce("));
   }
 
   @Test
@@ -2663,6 +2763,9 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     when(programIndicatorService.getAnalyticsSql(
             eq(pi.getExpression()), eq(NUMERIC), eq(pi), any(), any(), anyString()))
         .thenReturn(rawExpressionSql);
+    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
+            eq(pi.getExpression()), eq(NUMERIC), eq(pi), any(), any(), anyString()))
+        .thenReturn(rawExpressionSql);
   }
 
   private void stubPiFilterSql(ProgramIndicator pi, String rawFilterSql) {
@@ -2671,7 +2774,7 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     when(programIndicatorService.getAnalyticsSqlAllowingNulls(
             anyString(), eq(BOOLEAN), eq(pi), any(), any()))
         .thenReturn(rawFilterSql);
-    when(programIndicatorService.getAnalyticsSqlAllowingNulls(
+    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             anyString(), eq(BOOLEAN), eq(pi), any(), any(), anyString()))
         .thenReturn(rawFilterSql);
   }

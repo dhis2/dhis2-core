@@ -1351,6 +1351,18 @@ public class Program extends BaseMetadataObject
         && !CategoryCombo.DEFAULT_CATEGORY_COMBO_NAME.equals(categoryCombo.getName());
   }
 
+  /** Indicates whether this program has a default category combination. */
+  public boolean hasDefaultCategoryCombo() {
+    return categoryCombo != null
+        && CategoryCombo.DEFAULT_CATEGORY_COMBO_NAME.equals(categoryCombo.getName());
+  }
+
+  /** Indicates whether this program has a default enrollment category combination. */
+  public boolean hasDefaultEnrollmentCategoryCombo() {
+    return enrollmentCategoryCombo != null
+        && CategoryCombo.DEFAULT_CATEGORY_COMBO_NAME.equals(enrollmentCategoryCombo.getName());
+  }
+
   @JsonProperty
   @JsonSerialize(as = IdentifiableObject.class)
   @JacksonXmlProperty(namespace = DxfNamespaces.DXF_2_0)

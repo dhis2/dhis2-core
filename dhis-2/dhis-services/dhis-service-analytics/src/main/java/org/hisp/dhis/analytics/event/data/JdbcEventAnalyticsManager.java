@@ -598,7 +598,18 @@ public class JdbcEventAnalyticsManager extends AbstractJdbcEventAnalyticsManager
               : quoteAlias(dimName);
 
       String condition =
-          col + OPEN_IN + sqlBuilder.singleQuotedCommaDelimited(getUids(dim.getItems())) + ")";
+          params.isCategoryConstraintDimension(dimName)
+              ? "("
+                  + col
+                  + OPEN_IN
+                  + sqlBuilder.singleQuotedCommaDelimited(getUids(dim.getItems()))
+                  + ") or "
+                  + col
+                  + " is null)"
+              : col
+                  + OPEN_IN
+                  + sqlBuilder.singleQuotedCommaDelimited(getUids(dim.getItems()))
+                  + ")";
 
       // For stage-specific categories/COGS, add program stage filter
       if (dim.getProgramStage() != null) {
