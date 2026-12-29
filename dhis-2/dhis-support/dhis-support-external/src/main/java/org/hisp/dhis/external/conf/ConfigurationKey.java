@@ -460,8 +460,8 @@ public enum ConfigurationKey {
   /**
    * Enables granular access control of tracker data. Reading and writing tracker data then also
    * depends on who was granted access to each tracked entity. This is checked on top of the
-   * existing tracker access control, never instead of it. Superusers are not affected. (default:
-   * off)
+   * existing tracker access control, never instead of it. Superusers are not affected.
+   * (default:off)
    */
   TRACKER_GRANULAR_ACCESS_ENABLED("tracker.granular.access.enabled", Constants.OFF, false),
 
