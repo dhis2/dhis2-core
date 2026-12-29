@@ -346,7 +346,7 @@ public class QueryItem implements GroupableItem {
   }
 
   private String getOptionUidByCode(String code) {
-    if (isNoValue(code)) {
+    if (QueryKey.NO_VALUE.equals(code)) {
       return code;
     }
 
@@ -378,12 +378,13 @@ public class QueryItem implements GroupableItem {
   /**
    * Indicates whether the given filter token is the no-value keyword for this query item. Option
    * set items use the reserved {@code D2__NOVALUE} keyword, all other items the legacy {@code NV}
-   * keyword.
+   * keyword, which only applies to the operators EQ, NE and IN.
    *
+   * @param operator the {@link QueryOperator} the token is used with.
    * @param token the filter token.
    */
-  public boolean isNoValue(String token) {
-    return QueryKey.isNoValue(token, hasOptionSet());
+  public boolean isNoValue(QueryOperator operator, String token) {
+    return QueryKey.isNoValue(operator, token, hasOptionSet());
   }
 
   /**

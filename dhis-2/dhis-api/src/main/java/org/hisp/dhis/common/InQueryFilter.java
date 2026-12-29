@@ -132,7 +132,7 @@ public class InQueryFilter extends QueryFilter {
   }
 
   private boolean isMissingItem(String filterItem) {
-    return isNoValue(filterItem, isOptionSet);
+    return isNoValue(IN, filterItem, isOptionSet);
   }
 
   /** Select sql statement detection. The method retrieves true if sql statement detected. */
