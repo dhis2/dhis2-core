@@ -127,7 +127,7 @@ class ProgramIndicatorFilterSqlTest {
         "!A{ItemTrueOnl} | not (\"ItemTrueOnl\"::numeric != 0)",
         "A{ItemText000} != 'x' | \"ItemText000\"::text != 'x'",
         "A{ItemDate000} != '' | \"ItemDate000\"::text != ''",
-        "is(A{ItemTrueOnl} in true, false) | (\"ItemTrueOnl\"::numeric != 0) in (true,false)",
+        "is(A{ItemTrueOnl} in true, false) | ((\"ItemTrueOnl\"::numeric != 0) in (true,false))",
         "isNull(A{ItemInteger} + A{ItemInteger}) | \"ItemInteger\" + \"ItemInteger\" is null",
         "d2:hasValue(A{ItemInteger}) | (\"ItemInteger\" is not null)",
         "`!d2:hasValue(A{ItemInteger}) || A{ItemInteger} != 1` "
@@ -222,13 +222,13 @@ class ProgramIndicatorFilterSqlTest {
         "CAST(`ItemInteger` AS DECIMAL) < CAST(20 AS DECIMAL)",
         filterSql("A{ItemInteger} < 20", doris));
     assertEquals(
-        "(CAST(`ItemTrueOnl` AS DECIMAL) != 0) in (true,false)",
+        "((CAST(`ItemTrueOnl` AS DECIMAL) != 0) in (true,false))",
         filterSql("is(A{ItemTrueOnl} in true, false)", doris));
     assertEquals("CAST(`ItemDate000` AS CHAR) != ''", filterSql("A{ItemDate000} != ''", doris));
     assertEquals(
         "toFloat64(\"ItemInteger\") < toFloat64(20)", filterSql("A{ItemInteger} < 20", clickHouse));
     assertEquals(
-        "(toUInt8(\"ItemTrueOnl\") != 0) in (true,false)",
+        "((toUInt8(\"ItemTrueOnl\") != 0) in (true,false))",
         filterSql("is(A{ItemTrueOnl} in true, false)", clickHouse));
     assertEquals("toString(\"ItemDate000\") != ''", filterSql("A{ItemDate000} != ''", clickHouse));
   }
@@ -245,6 +245,13 @@ class ProgramIndicatorFilterSqlTest {
         "case when (__D2RELCNT__(uid='')__ > toFloat64(0) and toFloat64(\"ItemInteger\") < toFloat64(1))"
             + " then toFloat64(1) else toFloat64(0) end = toFloat64(1)",
         filterSql(filter, new ClickHouseSqlBuilder("dhis2")));
+  }
+
+  @Test
+  void negatedIsFilterNegatesTheWholeConditionOnClickHouse() {
+    assertEquals(
+        "not ((toUInt8(\"ItemTrueOnl\") != 0) in (true,false))",
+        filterSql("!is(A{ItemTrueOnl} in true, false)", new ClickHouseSqlBuilder("dhis2")));
   }
 
   private String filterSql(String filter, SqlBuilder sqlBuilder) {

@@ -183,8 +183,8 @@ class ProgramSqlGeneratorFunctionsTest extends TestBase {
 
   @Test
   void testIsIn() {
-    assertEquals("'A' in ('A','B','C')", test("is('A' in 'A','B','C')"));
-    assertEquals("1::numeric in (1::numeric,2::numeric,3::numeric)", test("is( 1 in 1, 2, 3 )"));
+    assertEquals("('A' in ('A','B','C'))", test("is('A' in 'A','B','C')"));
+    assertEquals("(1::numeric in (1::numeric,2::numeric,3::numeric))", test("is( 1 in 1, 2, 3 )"));
   }
 
   @Test
