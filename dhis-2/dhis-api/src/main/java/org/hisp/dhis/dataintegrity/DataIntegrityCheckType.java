@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -68,6 +68,9 @@ public enum DataIntegrityCheckType {
   PROGRAM_RULE_ACTIONS_WITHOUT_NOTIFICATION,
   PROGRAM_RULE_ACTIONS_WITHOUT_SECTION,
   PROGRAM_RULE_ACTIONS_WITHOUT_STAGE_ID,
+
+  // Sharing
+  SHARING_WITH_DELETED_USERS_OR_GROUPS,
 
   // System configuration
   SERVER_BASE_URL_NOT_CONFIGURED;

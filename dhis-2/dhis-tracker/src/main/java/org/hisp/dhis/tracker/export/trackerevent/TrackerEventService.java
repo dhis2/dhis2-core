@@ -116,4 +116,11 @@ public interface TrackerEventService extends EventService {
    * #findEvents(TrackerEventOperationParams, PageParams)}.
    */
   Set<String> getOrderableFields();
+
+  /**
+   * Returns whether a tracker event with the given {@code UID} exists and is not soft deleted. It
+   * does not check access! Use it only to tell a tracker from a single event UID, then get the
+   * event from its service to check access. Use {@link #exists(UID)} to check existence and access.
+   */
+  boolean existsIgnoringAccess(@Nonnull UID uid);
 }

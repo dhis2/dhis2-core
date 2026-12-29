@@ -510,6 +510,48 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "stageOrgUnitRowsUseOutputIdScheme",
+      "query": "/api/analytics/enrollments/aggregate/IpHINAT79UW.json?dimension=pe:2022,A03MvHHogjR.ou:LEVEL-2&outputIdScheme=CODE&totalPages=false",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/aggregate/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:IEQ:AT%20RISK",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterStartsWith",
+      "query": "/api/analytics/enrollments/aggregate/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:SW:At",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterEndsWithAndNotEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/aggregate/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:EW:risk:!IEQ:OTHER%20RISK",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "attributeTextFilterContainsNv",
+      "query": "/api/analytics/enrollments/aggregate/ur1Edk5Oe2n.json?dimension=ou:ImspTQPwCqd,pe:2021;2022&filter=kyIzQsj96BD:ILIKE:NV",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterDoesNotContainNv",
+      "query": "/api/analytics/enrollments/aggregate/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023&filter=A03MvHHogjR.H6uSAMO5WLD:!ILIKE:NV:!IEQ:NV",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }

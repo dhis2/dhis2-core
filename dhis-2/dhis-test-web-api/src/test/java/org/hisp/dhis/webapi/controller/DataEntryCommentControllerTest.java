@@ -44,16 +44,16 @@ class DataEntryCommentControllerTest extends AbstractDataValueControllerTest {
         postNewDataValue("2021-01", null, null, false, dataElementId, orgUnitId)
             .content(HttpStatus.CONFLICT)
             .as(JsonWebMessage.class);
-    assertEquals("Failed to upsert data value: Value #0 value is required", response.getMessage());
+    assertEquals(
+        "Failed to upsert data value: Value #0 value or comment is required",
+        response.getMessage());
   }
 
   @Test
   void testDataEntry_NoValueNoEmptyRequiresComment() {
-    JsonWebMessage response =
-        postNewDataValue("2021-01", null, "excuse", false, dataElementId, orgUnitId)
-            .content(HttpStatus.CONFLICT)
-            .as(JsonWebMessage.class);
-    assertEquals("Failed to upsert data value: Value #0 value is required", response.getMessage());
+    assertStatus(
+        HttpStatus.CREATED,
+        postNewDataValue("2021-01", null, "excuse", false, dataElementId, orgUnitId));
   }
 
   @Test

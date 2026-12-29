@@ -140,6 +140,16 @@ public class HibernateTrackerEventStore extends SoftDeleteHibernateObjectStore<T
   }
 
   @Override
+  public boolean exists(@Nonnull UID uid) {
+    return !getQuery(
+            "select 1 from TrackerEvent e where e.uid = :uid and e.deleted = false", Integer.class)
+        .setParameter("uid", uid.getValue())
+        .setMaxResults(1)
+        .getResultList()
+        .isEmpty();
+  }
+
+  @Override
   public void setAttributeOptionCombo(Set<Long> cocs, long coc) {
     if (cocs.isEmpty()) return;
     String sql =

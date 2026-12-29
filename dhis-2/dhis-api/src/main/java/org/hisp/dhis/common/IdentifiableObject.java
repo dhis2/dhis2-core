@@ -56,6 +56,12 @@ import org.hisp.dhis.user.sharing.Sharing;
 public interface IdentifiableObject
     extends PrimaryKeyObject, LinkableObject, Comparable<IdentifiableObject>, Serializable {
 
+  /** Annotated here so the link is kept when serializing as {@link IdentifiableObject}. */
+  @Override
+  @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+  @JacksonXmlProperty(isAttribute = true)
+  String getHref();
+
   @JsonProperty
   @JacksonXmlProperty(isAttribute = true)
   String getCode();
@@ -118,6 +124,12 @@ public interface IdentifiableObject
    *     web api backward compatibility
    */
   @Deprecated
+  @OpenApi.Ignore
+  @JsonProperty
+  @JsonSerialize(using = UserPropertyTransformer.JacksonSerialize.class)
+  @JsonDeserialize(using = UserPropertyTransformer.JacksonDeserialize.class)
+  @PropertyTransformer(UserPropertyTransformer.class)
+  @JacksonXmlProperty(namespace = DxfNamespaces.DXF_2_0)
   User getUser();
 
   void setCreatedBy(User createdBy);

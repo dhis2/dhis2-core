@@ -279,6 +279,20 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "attributeTextFilterContainsNv",
+      "query": "/api/analytics/trackedEntities/query/nEenWmSyUEp.json?program=ur1Edk5Oe2n&dimension=ou:ImspTQPwCqd,kyIzQsj96BD:ILIKE:NV,FO4sWYJ64LQ:ILIKE:NV&headers=ouname,kyIzQsj96BD,FO4sWYJ64LQ&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterNotEqualsNvIgnoringCase",
+      "query": "/api/analytics/trackedEntities/query/nEenWmSyUEp.json?program=IpHINAT79UW&dimension=ou:ImspTQPwCqd,IpHINAT79UW.A03MvHHogjR.H6uSAMO5WLD:!IEQ:NV:LIKE:risk&headers=ouname,IpHINAT79UW.A03MvHHogjR.H6uSAMO5WLD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }

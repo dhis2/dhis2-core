@@ -47,6 +47,7 @@ import java.util.Set;
 import org.hisp.dhis.category.CategoryOption;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.UID;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.EnrollmentStatus;
 import org.hisp.dhis.program.Program;
@@ -105,6 +106,8 @@ class SecurityEnrollmentValidatorTest extends TrackerTestBase {
 
   @Mock private TrackerProgramService trackerProgramService;
 
+  @Mock private DhisConfigurationProvider config;
+
   @Spy private TrackerAccessManager trackerAccessManager;
 
   private UserDetails user;
@@ -152,7 +155,7 @@ class SecurityEnrollmentValidatorTest extends TrackerTestBase {
     trackerAccessManager =
         spy(
             new DefaultTrackerAccessManager(
-                aclService, ownershipAccessManager, trackerProgramService));
+                aclService, ownershipAccessManager, trackerProgramService, config));
 
     validator = new SecurityEnrollmentValidator(trackerAccessManager);
   }

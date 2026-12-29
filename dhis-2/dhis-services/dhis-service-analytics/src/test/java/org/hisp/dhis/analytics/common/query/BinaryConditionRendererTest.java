@@ -40,6 +40,7 @@ import static org.hisp.dhis.common.QueryOperator.LE;
 import static org.hisp.dhis.common.QueryOperator.LIKE;
 import static org.hisp.dhis.common.QueryOperator.LT;
 import static org.hisp.dhis.common.QueryOperator.NEQ;
+import static org.hisp.dhis.common.QueryOperator.NIEQ;
 import static org.hisp.dhis.common.QueryOperator.NILIKE;
 import static org.hisp.dhis.common.QueryOperator.NLIKE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -61,6 +62,8 @@ import org.hisp.dhis.analytics.trackedentity.query.context.sql.SqlParameterManag
 import org.hisp.dhis.common.IllegalQueryException;
 import org.hisp.dhis.common.QueryOperator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class BinaryConditionRendererTest {
   @Test
@@ -144,13 +147,23 @@ class BinaryConditionRendererTest {
   }
 
   @Test
-  void testIEqWithNVProduceCorrectSql() {
+  void testIEqWithNVComparesText() {
     genericTestExecutor(
         IEQ,
         List.of("NV"),
         ValueTypeMapping.STRING,
-        "lower(\"field\") is null",
-        List.of(getQueryContextAssertEmptyConsumer()));
+        "lower(\"field\") = :1",
+        List.of(getQueryContextAssertEqualsConsumer("nv")));
+  }
+
+  @Test
+  void testNotIEqWithNVComparesText() {
+    genericTestExecutor(
+        NIEQ,
+        List.of("NV"),
+        ValueTypeMapping.STRING,
+        "(\"field\" is null or lower(\"field\") != lower(:1))",
+        List.of(getQueryContextAssertEqualsConsumer("NV")));
   }
 
   @Test
@@ -186,15 +199,13 @@ class BinaryConditionRendererTest {
   }
 
   @Test
-  void testIEqWithNVMultipleValueProduceCorrectSql() {
+  void testIEqWithNVMultipleValueComparesText() {
     genericTestExecutor(
         IEQ,
         List.of("V1", "NV"),
         ValueTypeMapping.STRING,
-        "(lower(\"field\") is null or lower(\"field\") in (:1))",
-        List.of(
-            getQueryContextAssertEqualsConsumer("v1"),
-            queryContext -> assertEquals(1, queryContext.getParametersPlaceHolder().size())));
+        "lower(\"field\") in (:1)",
+        List.of(getQueryContextAssertEqualsConsumer(List.of("v1", "nv"))));
   }
 
   @Test
@@ -238,31 +249,61 @@ class BinaryConditionRendererTest {
   }
 
   @Test
-  void testLikeWithNVProduceCorrectSql() {
-    Stream.of(QueryOperator.LIKE, QueryOperator.ILIKE)
-        .forEach(
-            operator -> {
-              genericTestExecutor(
-                  operator,
-                  List.of("NV"),
-                  ValueTypeMapping.STRING,
-                  "\"field\" is null",
-                  List.of(getQueryContextAssertEmptyConsumer()));
-            });
+  void testLikeWithNVComparesText() {
+    genericTestExecutor(
+        LIKE,
+        List.of("NV"),
+        ValueTypeMapping.STRING,
+        "\"field\" like :1",
+        List.of(getQueryContextAssertEqualsConsumer("%NV%")));
+    genericTestExecutor(
+        ILIKE,
+        List.of("NV"),
+        ValueTypeMapping.STRING,
+        "lower(\"field\") like :1",
+        List.of(getQueryContextAssertEqualsConsumer("%nv%")));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "EQ, \"field\" is null",
+    "IN, \"field\" is null",
+    "NEQ, \"field\" is not null",
+    "IEQ, lower(\"field\") is null",
+    "LIKE, \"field\" is null",
+    "ILIKE, \"field\" is null",
+    "NLIKE, \"field\" is not null",
+    "NILIKE, \"field\" is not null"
+  })
+  void testOptionSetNoValueProduceCorrectSql(QueryOperator operator, String expectedSql) {
+    QueryContext queryContext = QueryContext.of(null, new SqlParameterManager());
+    String render =
+        BinaryConditionRenderer.of(
+                of("field"),
+                AnalyticsQueryOperator.of(operator),
+                List.of("D2__NOVALUE"),
+                ValueTypeMapping.STRING,
+                queryContext,
+                true)
+            .render();
+    assertEquals(expectedSql, render);
+    assertTrue(queryContext.getParametersPlaceHolder().isEmpty());
   }
 
   @Test
-  void testNotLikeWithNVProduceCorrectSql() {
-    Stream.of(QueryOperator.NLIKE, QueryOperator.NILIKE)
-        .forEach(
-            operator -> {
-              genericTestExecutor(
-                  operator,
-                  List.of("NV"),
-                  ValueTypeMapping.STRING,
-                  "\"field\" is not null",
-                  List.of(getQueryContextAssertEmptyConsumer()));
-            });
+  void testNotLikeWithNVComparesText() {
+    genericTestExecutor(
+        NLIKE,
+        List.of("NV"),
+        ValueTypeMapping.STRING,
+        "(\"field\" is null or \"field\" not like :1)",
+        List.of(getQueryContextAssertEqualsConsumer("%NV%")));
+    genericTestExecutor(
+        NILIKE,
+        List.of("NV"),
+        ValueTypeMapping.STRING,
+        "(\"field\" is null or lower(\"field\") not like :1)",
+        List.of(getQueryContextAssertEqualsConsumer("%nv%")));
   }
 
   @Test
@@ -339,8 +380,8 @@ class BinaryConditionRendererTest {
         NLIKE,
         List.of("NV"),
         ValueTypeMapping.STRING,
-        "\"field\" is not null",
-        List.of(getQueryContextAssertEmptyConsumer()));
+        "(\"field\" is null or \"field\" not like :1)",
+        List.of(getQueryContextAssertEqualsConsumer("%NV%")));
   }
 
   private void genericTestExecutor(

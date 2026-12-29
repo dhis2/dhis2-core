@@ -398,6 +398,90 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "enrollmentWithCategoryComboNoData",
+      "query": "/api/analytics/enrollments/query/M3xtLkYBlKI.json?dimension=LFsZ8v5v7rq:yrwgRxRhBoU,ou:USER_ORGUNIT;ImspTQPwCqd&headers=ouname,lastupdated,LFsZ8v5v7rq&totalPages=false&rowContext=true&lastUpdated=LAST_10_YEARS&displayProperty=NAME&pageSize=100&page=1&includeMetadataDetails=true&relativePeriodDate=2026-11-26",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "enrollmentWithCategoryComboWithData",
+      "query": "/api/analytics/enrollments/query/M3xtLkYBlKI.json?dimension=LFsZ8v5v7rq:B3nxOazOO2G,ou:USER_ORGUNIT;ImspTQPwCqd&headers=ouname,lastupdated,LFsZ8v5v7rq&totalPages=false&rowContext=true&lastUpdated=LAST_10_YEARS&displayProperty=NAME&pageSize=100&page=1&includeMetadataDetails=true&relativePeriodDate=2026-11-26",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageOrgUnitColumnUsesOutputIdScheme",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=pe:2022,A03MvHHogjR.ou:O6uvpzGd5pu&headers=A03MvHHogjR.ou&outputIdScheme=CODE&totalPages=true&pageSize=5&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:IEQ:AT%20RISK&headers=ouname,enrollmentdate,A03MvHHogjR.H6uSAMO5WLD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterStartsWith",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:SW:At&headers=ouname,enrollmentdate,A03MvHHogjR.H6uSAMO5WLD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterEndsWithAndNotEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:EW:risk:!IEQ:OTHER%20RISK&headers=ouname,enrollmentdate,A03MvHHogjR.H6uSAMO5WLD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageNumericFilterEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2022,A03MvHHogjR.UXz7xuGCEhU:IEQ:3000&headers=ouname,enrollmentdate,A03MvHHogjR.UXz7xuGCEhU&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextItemFilterEqualsIgnoringCase",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023&filter=A03MvHHogjR.H6uSAMO5WLD:IEQ:AT%20RISK&headers=ouname,enrollmentdate&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextItemFilterLike",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023&filter=A03MvHHogjR.H6uSAMO5WLD:LIKE:risk&headers=ouname,enrollmentdate&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "attributeTextFilterContainsNv",
+      "query": "/api/analytics/enrollments/query/ur1Edk5Oe2n.json?dimension=ou:ImspTQPwCqd,pe:2021;2022,kyIzQsj96BD:ILIKE:NV,FO4sWYJ64LQ:ILIKE:NV&headers=ouname,kyIzQsj96BD,FO4sWYJ64LQ&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextFilterDoesNotContainNv",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023,A03MvHHogjR.H6uSAMO5WLD:!ILIKE:NV:!IEQ:NV&headers=ouname,A03MvHHogjR.H6uSAMO5WLD&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
+    },
+    {
+      "name": "stageTextItemFilterDoesNotContainNv",
+      "query": "/api/analytics/enrollments/query/IpHINAT79UW.json?dimension=ou:ImspTQPwCqd,pe:2023&filter=A03MvHHogjR.H6uSAMO5WLD:!ILIKE:NV&headers=ouname,enrollmentdate&totalPages=true&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }

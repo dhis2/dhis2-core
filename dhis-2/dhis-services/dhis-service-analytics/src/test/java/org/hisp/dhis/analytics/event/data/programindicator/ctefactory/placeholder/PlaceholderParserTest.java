@@ -85,6 +85,19 @@ class PlaceholderParserTest {
       while (m.find()) count++;
       assertEquals(2, count);
     }
+
+    @Test
+    void preserveNulls_switchesEveryPlaceholderAndLeavesOtherTextUnchanged() {
+      String sql =
+          "__PSDE_CTE_PLACEHOLDER__(psUid='PS1', deUid='A', offset='0', boundaryHash='h', piUid='PI', replaceNulls='%1$s')"
+              + " < 1 and other(replaceNulls='true') and "
+              + "__PSDE_CTE_PLACEHOLDER__(psUid='PS2', deUid='B', offset='-1', boundaryHash='h', piUid='PI', replaceNulls='%1$s')"
+              + " = '$1'";
+
+      assertEquals(
+          sql.replace("%1$s", "false"),
+          PlaceholderParser.preserveNulls(sql.replace("%1$s", "true")));
+    }
   }
 
   // ------------------------------------------------------------------

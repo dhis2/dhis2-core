@@ -34,11 +34,11 @@ import static org.hisp.dhis.common.DimensionConstants.DIMENSION_SEP;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
-import java.util.TreeMap;
 import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.analytics.EventAnalyticsDimensionalItem;
 import org.hisp.dhis.common.Grid;
@@ -56,7 +56,7 @@ public class EventAnalyticsUtils {
   private static void getCombinations(
       Map<String, List<EventAnalyticsDimensionalItem>> map,
       List<Map<String, EventAnalyticsDimensionalItem>> list) {
-    recurse(map, new LinkedList<>(map.keySet()).listIterator(), new TreeMap<>(), list);
+    recurse(map, new LinkedList<>(map.keySet()).listIterator(), new LinkedHashMap<>(), list);
   }
 
   /**
@@ -70,16 +70,10 @@ public class EventAnalyticsUtils {
   public static void recurse(
       Map<String, List<EventAnalyticsDimensionalItem>> map,
       ListIterator<String> iter,
-      TreeMap<String, EventAnalyticsDimensionalItem> curMap,
+      Map<String, EventAnalyticsDimensionalItem> curMap,
       List<Map<String, EventAnalyticsDimensionalItem>> list) {
     if (!iter.hasNext()) {
-      Map<String, EventAnalyticsDimensionalItem> entry = new HashMap<>();
-
-      for (String key : curMap.keySet()) {
-        entry.put(key, curMap.get(key));
-      }
-
-      list.add(entry);
+      list.add(new LinkedHashMap<>(curMap));
     } else {
       String key = iter.next();
       List<EventAnalyticsDimensionalItem> set = map.get(key);
@@ -95,7 +89,8 @@ public class EventAnalyticsUtils {
   }
 
   /**
-   * Get all permutations for event report dimensions.
+   * Get all permutations for event report dimensions. The keys of each permutation keep the order
+   * of the keys of the given map.
    *
    * @param dataOptionMap the map to generate permutations from.
    * @return a list of a map with all permutations.
