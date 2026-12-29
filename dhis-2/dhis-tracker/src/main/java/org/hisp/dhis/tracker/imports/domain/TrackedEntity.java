@@ -34,6 +34,7 @@ import java.io.Serializable;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -68,6 +69,8 @@ public class TrackedEntity implements TrackerDto, Serializable {
   @JsonProperty private Geometry geometry;
 
   @JsonProperty @Builder.Default private List<Attribute> attributes = new ArrayList<>();
+
+  @CheckForNull @JsonProperty private ReadPermission readPermission;
 
   @Override
   public UID getUID() {

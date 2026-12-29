@@ -45,6 +45,7 @@ import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
+import java.util.StringJoiner;
 import org.hisp.dhis.common.ObjectStyle;
 import org.hisp.dhis.eventdatavalue.EventDataValue;
 import org.hisp.dhis.hibernate.jsonb.type.JsonBinaryType;
@@ -172,6 +173,22 @@ final class JdbcBatchSupport {
    */
   static String geometryText(org.locationtech.jts.geom.Geometry geometry) {
     return geometry != null ? geometry.toText() : null;
+  }
+
+  /**
+   * The Postgres array literal of a text array (e.g. {@code {"a","b"}}), or {@code null}. Bound
+   * into a {@code ?::text[]} array and cast back per row with {@code ::text[]}, since unnest cannot
+   * expand an array of arrays into one array per row.
+   */
+  static String textArrayLiteral(String[] values) {
+    if (values == null) {
+      return null;
+    }
+    StringJoiner literal = new StringJoiner(",", "{", "}");
+    for (String value : values) {
+      literal.add('"' + value.replace("\\", "\\\\").replace("\"", "\\\"") + '"');
+    }
+    return literal.toString();
   }
 
   static <T> void truncate(List<T> list, int size) {

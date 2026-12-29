@@ -33,6 +33,7 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1029;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1079;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1089;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1313;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.isHidden;
 
 import java.util.List;
 import java.util.Map;
@@ -109,6 +110,9 @@ class DataRelationsValidator implements Validator<Event> {
 
   private Program getEnrollmentProgramFromEvent(TrackerBundle bundle, TrackerEvent event) {
     Enrollment preheatEnrollment = bundle.getPreheat().getEnrollment(event.getEnrollment());
+    if (isHidden(bundle, preheatEnrollment)) {
+      return null;
+    }
     if (preheatEnrollment != null) {
       return preheatEnrollment.getProgram();
     } else {
@@ -146,6 +150,6 @@ class DataRelationsValidator implements Validator<Event> {
               .orElse(null));
     }
 
-    return !Objects.isNull(enrollment.getTrackedEntity());
+    return !Objects.isNull(enrollment.getTrackedEntity()) && !isHidden(bundle, enrollment);
   }
 }

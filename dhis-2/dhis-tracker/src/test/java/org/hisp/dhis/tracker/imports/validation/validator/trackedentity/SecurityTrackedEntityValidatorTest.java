@@ -163,7 +163,7 @@ class SecurityTrackedEntityValidatorTest extends TrackerTestBase {
     when(bundle.getStrategy(trackedEntity)).thenReturn(TrackerImportStrategy.UPDATE);
     when(bundle.getPreheat().getOrganisationUnit(trackedEntity.getOrgUnit()))
         .thenReturn(organisationUnit);
-    doReturn(List.of()).when(trackerAccessManager).canUpdate(any(), eq(te), any());
+    doReturn(List.of()).when(trackerAccessManager).canUpdate(any(), eq(te), any(), any());
     validator.validate(reporter, bundle, trackedEntity);
 
     assertIsEmpty(reporter.getErrors());

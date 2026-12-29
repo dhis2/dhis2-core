@@ -292,6 +292,20 @@ public class TrackerPreheat {
   private final Map<String, User> users = Maps.newHashMap();
 
   /**
+   * Whether granular access control is enabled. The {@code readPermission} of the tracked entities
+   * in the payload is ignored if it is not.
+   */
+  @Getter @Setter private boolean granularAccessEnabled;
+
+  /**
+   * Uids of the existing users and user groups that are present in the {@code readPermission} of
+   * the tracked entities in the payload, whether or not the importing user has access to them.
+   */
+  private final Set<UID> readPermissionUsers = new HashSet<>();
+
+  private final Set<UID> readPermissionUserGroups = new HashSet<>();
+
+  /**
    * Values of attributes unique in the whole system, grouped by {@link #caseInsensitiveKey(String)}
    * of their value, so the validation only compares a value against the few entries sharing it
    * instead of all of them.
@@ -638,6 +652,22 @@ public class TrackerPreheat {
 
   public Optional<User> getUserByUid(String uid) {
     return this.users.values().stream().filter(u -> Objects.equals(uid, u.getUid())).findAny();
+  }
+
+  public void addReadPermissionUsers(@Nonnull Collection<UID> users) {
+    readPermissionUsers.addAll(users);
+  }
+
+  public boolean hasReadPermissionUser(@CheckForNull UID user) {
+    return readPermissionUsers.contains(user);
+  }
+
+  public void addReadPermissionUserGroups(@Nonnull Collection<UID> userGroups) {
+    readPermissionUserGroups.addAll(userGroups);
+  }
+
+  public boolean hasReadPermissionUserGroup(@CheckForNull UID userGroup) {
+    return readPermissionUserGroups.contains(userGroup);
   }
 
   public void setSystemWideUniqueAttributeValues(List<UniqueAttributeValueSystemWide> values) {

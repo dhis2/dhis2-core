@@ -32,12 +32,15 @@ package org.hisp.dhis.tracker.imports.validation.validator.relationship;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4015;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4016;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4017;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.isHidden;
 
+import javax.annotation.CheckForNull;
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
 import org.hisp.dhis.tracker.imports.domain.Relationship;
 import org.hisp.dhis.tracker.imports.validation.Reporter;
 import org.hisp.dhis.tracker.imports.validation.Validator;
+import org.hisp.dhis.tracker.model.RelationshipItem;
 
 /**
  * @author Morten Svanæs <msvanaes@dhis2.org>
@@ -50,12 +53,33 @@ class ExistenceValidator implements Validator<Relationship> {
         bundle.getPreheat().getRelationship(relationship.getRelationship());
     TrackerImportStrategy importStrategy = bundle.getStrategy(relationship);
 
+    if (hasHiddenItem(bundle, existingRelationship) && importStrategy.isUpdateOrDelete()) {
+      reporter.addError(relationship, E4016, relationship.getRelationship());
+      return;
+    }
+
     validateRelationshipNotDeleted(reporter, existingRelationship, relationship);
     validateRelationshipNotUpdated(reporter, existingRelationship, relationship, importStrategy);
     validateNewRelationshipNotExistAlready(
         reporter, existingRelationship, relationship, importStrategy);
     validateUpdatedOrDeletedRelationshipExists(
         reporter, existingRelationship, relationship, importStrategy);
+  }
+
+  /** Returns true if the user must not know about the relationship, as either side is hidden. */
+  private static boolean hasHiddenItem(
+      TrackerBundle bundle,
+      @CheckForNull org.hisp.dhis.tracker.model.Relationship existingRelationship) {
+    return existingRelationship != null
+        && (isHiddenItem(bundle, existingRelationship.getFrom())
+            || isHiddenItem(bundle, existingRelationship.getTo()));
+  }
+
+  private static boolean isHiddenItem(TrackerBundle bundle, @CheckForNull RelationshipItem item) {
+    return item != null
+        && (isHidden(bundle, item.getTrackedEntity())
+            || isHidden(bundle, item.getEnrollment())
+            || isHidden(bundle, item.getTrackerEvent()));
   }
 
   private void validateRelationshipNotDeleted(
