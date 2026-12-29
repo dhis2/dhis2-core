@@ -482,6 +482,13 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "eventIndicatorLessThanFilterExcludesMissingStageValue",
+      "query": "/api/analytics/enrollments/query/WSGAb5XwJ3Y.json?dimension=ou:ABM75Q1UfoP;BH7rDkWjUqc,ksBXh8hBmpv&enrollmentDate=2022&headers=ouname,ksBXh8hBmpv&totalPages=false&pageSize=50&page=1",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }

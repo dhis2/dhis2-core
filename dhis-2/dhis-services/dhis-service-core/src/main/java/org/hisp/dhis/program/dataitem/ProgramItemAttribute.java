@@ -73,7 +73,7 @@ public class ProgramItemAttribute extends ProgramExpressionItem {
             "Tracked entity attribute " + attributeId + " not found during SQL generation.");
       }
 
-      column = replaceNullSqlValues(column, visitor, attribute.getValueType());
+      column = castSqlValue(column, visitor, attribute.getValueType());
     }
 
     return column;

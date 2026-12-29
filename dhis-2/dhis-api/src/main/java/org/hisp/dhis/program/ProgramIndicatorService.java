@@ -255,6 +255,26 @@ public interface ProgramIndicatorService {
       String tableAlias);
 
   /**
+   * Gets the analytics SQL clause of a program indicator filter. Data elements and attributes are
+   * cast to their type, but a missing value stays null, so that it fails every comparison. Leaves
+   * {@code d2:relationshipCount} placeholders unexpanded, like {@link
+   * #getAnalyticsSqlDeferRelationshipCount}.
+   *
+   * @param filter the filter.
+   * @param programIndicator the program indicator to evaluate.
+   * @param startDate the start date.
+   * @param endDate the end date.
+   * @param tableAlias the analytics table alias, or null for the default alias.
+   * @return the SQL string with {@code __D2RELCNT__(uid='...')__} placeholders intact.
+   */
+  String getAnalyticsFilterSql(
+      String filter,
+      ProgramIndicator programIndicator,
+      Date startDate,
+      Date endDate,
+      String tableAlias);
+
+  /**
    * Returns a SQL clause which matches any value for the data elements and attributes in the given
    * expression.
    *

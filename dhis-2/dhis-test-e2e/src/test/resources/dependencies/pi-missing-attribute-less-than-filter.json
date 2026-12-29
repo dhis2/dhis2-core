@@ -1,0 +1,25 @@
+{
+  "type": "program_indicator",
+  "id": "pi22831Lt01",
+  "code": "PI_MISSING_ATTRIBUTE_LESS_THAN_FILTER",
+  "aggregationType": "COUNT",
+  "expression": "V{enrollment_count}",
+  "filter": "A{qDQUHqdAXkT} < 20",
+  "name": "PI_MISSING_ATTRIBUTE_LESS_THAN_FILTER",
+  "analyticsType": "ENROLLMENT",
+  "shortName": "PI_MISSING_ATTRIBUTE_LESS_THAN_FILTER",
+  "program": {
+    "id": "M3xtLkYBlKI"
+  },
+  "analyticsPeriodBoundaries": [
+    {
+      "boundaryTarget": "ENROLLMENT_DATE",
+      "analyticsPeriodBoundaryType": "AFTER_START_OF_REPORTING_PERIOD"
+    },
+    {
+      "boundaryTarget": "ENROLLMENT_DATE",
+      "analyticsPeriodBoundaryType": "BEFORE_END_OF_REPORTING_PERIOD"
+    }
+  ],
+  "legendSets": []
+}

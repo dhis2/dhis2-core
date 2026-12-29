@@ -131,7 +131,7 @@ public class ProgramItemStageElement extends ProgramExpressionItem {
         stageOffset,
         boundaryHash,
         programIndicator.getUid(),
-        visitor.getState().isReplaceNulls());
+        visitor.getState().isReplaceMissingValues());
   }
 
   /**
@@ -241,7 +241,7 @@ public class ProgramItemStageElement extends ProgramExpressionItem {
             "Data element " + dataElementId + " not found during SQL generation.");
       }
 
-      column = replaceNullSqlValues(column, visitor, dataElement.getValueType());
+      column = castSqlValue(column, visitor, dataElement.getValueType());
     }
 
     return column;

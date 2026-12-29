@@ -1999,9 +1999,8 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
         createEventProgramIndicator("rxNjqzJ7dkK", AggregationType.COUNT, "distinct ou");
     programIndicator.setFilter("#{edqlbukwRfQ.nhW3SZX9JaN} == 'Ongoing'");
     stubProgramIndicatorExpression(programIndicator, "distinct ou", "distinct ou");
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
+    when(programIndicatorService.getAnalyticsFilterSql(
             eq("#{edqlbukwRfQ.nhW3SZX9JaN} == 'Ongoing'"),
-            eq(org.hisp.dhis.analytics.DataType.BOOLEAN),
             eq(programIndicator),
             any(),
             any(),
@@ -2054,13 +2053,8 @@ class EventAnalyticsManagerTest extends EventAnalyticsTest {
             + "+ case when \"UXz7xuGCEhU\" is not null then 1 else 0 end) as Float64), 0) > toFloat64(0)";
     stubProgramIndicatorExpression(
         programIndicator, programIndicator.getExpression(), renderedExpression);
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(programIndicator.getFilter()),
-            eq(org.hisp.dhis.analytics.DataType.BOOLEAN),
-            eq(programIndicator),
-            any(),
-            any(),
-            eq("subax")))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq(programIndicator.getFilter()), eq(programIndicator), any(), any(), eq("subax")))
         .thenReturn(renderedFilter);
 
     EventQueryParams params =

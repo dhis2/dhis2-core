@@ -111,18 +111,29 @@ public abstract class ProgramExpressionItem implements ExpressionItem {
   }
 
   /**
-   * Replace null SQL query values with 0 or '', depending on the value type.
+   * Casts a column to the SQL type of its value type. Unless missing values are kept, also replaces
+   * null with 0, false or '', depending on that type. A boolean value is enclosed in parentheses or
+   * a function call, so that the result can be an operand.
    *
    * @param column the column (may be a subquery)
+   * @param visitor the expression visitor
    * @param valueType the type of value that might be null
-   * @return SQL to replace a null value with 0 or '' depending on type
+   * @return SQL for the cast value
    */
-  protected String replaceNullSqlValues(
+  protected String castSqlValue(
       String column, CommonExpressionVisitor visitor, ValueType valueType) {
     DataType dataType = DataType.fromValueType(valueType);
     if (dataType == NUMERIC || dataType == BOOLEAN) {
       dataType = visitor.getParams().getDataType() == BOOLEAN ? BOOLEAN : NUMERIC;
     }
-    return replaceSqlNull(visitor.getSqlBuilder().cast(column, dataType), dataType);
+
+    String castColumn = visitor.getSqlBuilder().cast(column, dataType);
+
+    if (visitor.getState().isReplaceMissingValues()) {
+      return replaceSqlNull(castColumn, dataType);
+    }
+
+    // A boolean cast is a comparison, which operators such as "in" would otherwise split
+    return dataType == BOOLEAN ? "(" + castColumn + ")" : castColumn;
   }
 }

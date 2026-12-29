@@ -29,8 +29,8 @@
  */
 package org.hisp.dhis.analytics.event.data.programindicator;
 
-import static org.hisp.dhis.analytics.DataType.BOOLEAN;
 import static org.hisp.dhis.analytics.DataType.NUMERIC;
+import static org.hisp.dhis.analytics.event.data.programindicator.ProgramIndicatorServiceFixture.createProgramIndicatorService;
 import static org.hisp.dhis.program.AnalyticsPeriodBoundary.EVENT_DATE;
 import static org.hisp.dhis.program.AnalyticsPeriodBoundary.SCHEDULED_DATE;
 import static org.hisp.dhis.program.AnalyticsPeriodBoundaryType.AFTER_START_OF_REPORTING_PERIOD;
@@ -41,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.math.BigInteger;
@@ -59,6 +60,9 @@ import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.common.CteContext;
 import org.hisp.dhis.analytics.common.CteDefinition;
 import org.hisp.dhis.analytics.common.EndpointItem;
+import org.hisp.dhis.common.IdentifiableObjectManager;
+import org.hisp.dhis.common.ValueType;
+import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementService;
 import org.hisp.dhis.db.sql.PostgreSqlBuilder;
 import org.hisp.dhis.db.sql.SqlBuilder;
@@ -71,6 +75,7 @@ import org.hisp.dhis.program.ProgramIndicator;
 import org.hisp.dhis.program.ProgramIndicatorService;
 import org.hisp.dhis.relationship.RelationshipType;
 import org.hisp.dhis.setting.SystemSettingsService;
+import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -233,9 +238,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
     when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq("distinct ou"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("distinct ou");
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
+    when(programIndicatorService.getAnalyticsFilterSql(
             eq("#{edqlbukwRfQ.nhW3SZX9JaN} == 'Ongoing'"),
-            eq(BOOLEAN),
             eq(programIndicator),
             any(),
             any(),
@@ -276,13 +280,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
             any(),
             eq(subax)))
         .thenReturn(renderedExpression);
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(programIndicator.getFilter()),
-            eq(BOOLEAN),
-            eq(programIndicator),
-            any(),
-            any(),
-            eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq(programIndicator.getFilter()), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn(renderedFilter);
 
     builder.addCte(programIndicator, null, AnalyticsType.EVENT, startDate, endDate, cteContext);
@@ -308,13 +307,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
     when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq("1"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("1");
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq("V{event_status} == 'ACTIVE'"),
-            eq(BOOLEAN),
-            eq(programIndicator),
-            any(),
-            any(),
-            eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq("V{event_status} == 'ACTIVE'"), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn(
             "FUNC_CTE_VAR( type='vEventStatus', column='eventstatus', piUid='"
                 + piUid
@@ -547,8 +541,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
             eq("1"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("1");
     // The original boolean expression must reach the SQL translator intact.
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(filter), eq(BOOLEAN), eq(programIndicator), any(), any(), eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq(filter), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn(filterSql.replace("$status", placeholder));
 
     builder.addCte(
@@ -582,8 +576,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
             + "', psUid='null', offset='0'), FUNC_CTE_VAR( type='vDueDate', column='scheduleddate', piUid='"
             + piUid
             + "', psUid='null', offset='0')) > 10";
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(complexFilter), eq(BOOLEAN), eq(programIndicator), any(), any(), eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq(complexFilter), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn(rawFilterSql);
     when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq("1"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
@@ -647,32 +641,25 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
 
   @Test
   void addCte_keepsMissingStageValueNullInFilterOnly() {
-    String item = "#{PgmStgUid1.DataElmUid1}";
-    String filter = item + " < 1";
-    String placeholder =
-        "__PSDE_CTE_PLACEHOLDER__(psUid='PgmStgUid1', deUid='DataElmUid1', offset='0', boundaryHash='noboundaries', piUid='"
-            + piUid
-            + "', replaceNulls='true')";
-    testPI.setExpression(item);
-    testPI.setFilter(filter);
-    testPI.setAggregationType(AggregationType.SUM);
+    String item = "#{ProgrmStagA.DataElmentA}";
+    programIndicator.setExpression(item);
+    programIndicator.setFilter(
+        item + " < 1 && d2:condition('" + item + " < 2', 1, 0) == 1 && isNull(" + item + ")");
+    programIndicator.setAggregationType(AggregationType.SUM);
 
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(item), eq(NUMERIC), eq(testPI), eq(startDate), eq(endDate), eq(subax)))
-        .thenReturn(placeholder);
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(filter), eq(BOOLEAN), eq(testPI), eq(startDate), eq(endDate), eq(subax)))
-        .thenReturn(placeholder + " < 1::numeric");
-
-    builder.addCte(testPI, null, AnalyticsType.ENROLLMENT, startDate, endDate, cteContext);
+    String mainPiSql =
+        mainCteSqlFromRealFilter(mock(IdentifiableObjectManager.class), EndpointItem.ENROLLMENT);
 
     String alias =
         cteContext
-            .getDefinitionByKey("psdecte_PgmStgUid1_DataElmUid1_0_noboundaries_" + piUid)
+            .getDefinitionByKey("psdecte_ProgrmStagA_DataElmentA_0_noboundaries_" + piUid)
             .getAlias();
-    String mainPiSql = cteContext.getDefinitionByKey(piUid).getCteDefinition();
     assertTrue(mainPiSql.contains("sum(coalesce(" + alias + ".value, 0)) as value"), mainPiSql);
-    assertTrue(mainPiSql.contains(" where " + alias + ".value < 1::numeric "), mainPiSql);
+    assertTrue(
+        mainPiSql.contains(
+            " where %1$s.value < 1::numeric and case when (%1$s.value < 2::numeric) then 1::numeric else 0::numeric end = 1::numeric and %1$s.value is null "
+                .formatted(alias)),
+        mainPiSql);
   }
 
   @Test
@@ -686,13 +673,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
     when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq("1"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("1");
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(relationshipCountFilter),
-            eq(BOOLEAN),
-            eq(programIndicator),
-            any(),
-            any(),
-            eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq(relationshipCountFilter), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("__D2RELCNT__(uid='')__ > toFloat64(0)");
 
     builder.addCte(
@@ -740,13 +722,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
     when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq("1"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("1");
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(relationshipCountFilter),
-            eq(BOOLEAN),
-            eq(programIndicator),
-            any(),
-            any(),
-            eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq(relationshipCountFilter), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("__D2RELCNT__(uid='RelatnTypeA')__ > toFloat64(0)");
 
     builder.addCte(
@@ -794,13 +771,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
     when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq("1"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("1");
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(relationshipCountFilter),
-            eq(BOOLEAN),
-            eq(programIndicator),
-            any(),
-            any(),
-            eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq(relationshipCountFilter), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("__D2RELCNT__(uid='')__ > toFloat64(0)");
 
     builder.addCte(
@@ -872,8 +844,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
     when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq("1"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("1");
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(filter), eq(BOOLEAN), eq(programIndicator), any(), any(), eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq(filter), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("__D2RELCNT__(uid='')__ > 0 and __D2RELCNT__(uid='')__ < 10");
 
     builder.addCte(
@@ -903,8 +875,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
     when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq("1"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("1");
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq(filter), eq(BOOLEAN), eq(programIndicator), any(), any(), eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq(filter), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("__D2RELCNT__(uid='')__ > 0 and __D2RELCNT__(uid='RelTypeA')__ > 0");
 
     builder.addCte(
@@ -1112,13 +1084,8 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
     when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
             eq("100"), eq(NUMERIC), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("100");
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            eq("\"some_attribute\" == 'ABC'"),
-            eq(BOOLEAN),
-            eq(programIndicator),
-            any(),
-            any(),
-            eq(subax)))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            eq("\"some_attribute\" == 'ABC'"), eq(programIndicator), any(), any(), eq(subax)))
         .thenReturn("\"some_attribute\" = 'ABC'");
 
     builder.addCte(
@@ -1592,5 +1559,72 @@ class DefaultProgramIndicatorSubqueryBuilderTest {
 
   private String normalizeSql(String sql) {
     return sql.replaceAll("\\s+", " ").trim();
+  }
+
+  @Test
+  void addCte_enrollmentPiFilterKeepsMissingAttributeValueNull() {
+    programIndicator.setAggregationType(AggregationType.COUNT);
+    programIndicator.setExpression("V{enrollment_count}");
+    programIndicator.setFilter("A{Attribute0A} < 20");
+    TrackedEntityAttribute attribute = new TrackedEntityAttribute();
+    attribute.setValueType(ValueType.NUMBER);
+    IdentifiableObjectManager manager = mock(IdentifiableObjectManager.class);
+    when(manager.get(TrackedEntityAttribute.class, "Attribute0A")).thenReturn(attribute);
+
+    String mainCteSql = mainCteSqlFromRealFilter(manager, EndpointItem.ENROLLMENT);
+
+    assertTrue(
+        mainCteSql.contains(" where \"Attribute0A\"::numeric < 20::numeric"),
+        "A missing attribute value should stay null: " + mainCteSql);
+  }
+
+  @Test
+  void addCte_eventPiFilterOnEnrollmentEndpointKeepsMissingDataElementValueNull() {
+    assertEventPiFilterKeepsMissingDataElementValueNull(EndpointItem.ENROLLMENT);
+  }
+
+  @Test
+  void addCte_eventPiFilterOnEventEndpointKeepsMissingDataElementValueNull() {
+    assertEventPiFilterKeepsMissingDataElementValueNull(EndpointItem.EVENT);
+  }
+
+  private void assertEventPiFilterKeepsMissingDataElementValueNull(EndpointItem endpointItem) {
+    programIndicator.setAnalyticsType(AnalyticsType.EVENT);
+    programIndicator.setAggregationType(AggregationType.COUNT);
+    programIndicator.setExpression("V{event_count}");
+    programIndicator.setFilter("#{ProgrmStagA.DataElmentA} < 11");
+    DataElement dataElement = new DataElement();
+    dataElement.setValueType(ValueType.NUMBER);
+    IdentifiableObjectManager manager = mock(IdentifiableObjectManager.class);
+    when(manager.get(DataElement.class, "DataElmentA")).thenReturn(dataElement);
+
+    String mainCteSql = mainCteSqlFromRealFilter(manager, endpointItem);
+
+    assertTrue(
+        mainCteSql.contains(
+            " where case when subax.\"ps\" = 'ProgrmStagA' then \"DataElmentA\" else null end::numeric < 11::numeric"),
+        "A missing data element value should stay null: " + mainCteSql);
+  }
+
+  private String mainCteSqlFromRealFilter(
+      IdentifiableObjectManager manager, EndpointItem endpointItem) {
+    DefaultProgramIndicatorSubqueryBuilder subqueryBuilder =
+        new DefaultProgramIndicatorSubqueryBuilder(
+            createProgramIndicatorService(manager, sqlBuilder),
+            settingsService,
+            sqlBuilder,
+            dataElementService);
+    subqueryBuilder.init();
+    cteContext = new CteContext(endpointItem);
+
+    subqueryBuilder.addCte(
+        programIndicator,
+        null,
+        AnalyticsType.valueOf(endpointItem.name()),
+        startDate,
+        endDate,
+        cteContext);
+
+    return cteContext.getDefinitionByKey(piUid).getCteDefinition();
   }
 }

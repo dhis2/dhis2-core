@@ -302,6 +302,13 @@
       "version": {
         "min": 41
       }
+    },
+    {
+      "name": "enrollmentIndicatorLessThanFilterExcludesMissingAttributeValue",
+      "query": "/api/analytics.json?dimension=dx:pi22831Lt01&dimension=pe:2021;2022&filter=ou:ImspTQPwCqd&skipMeta=true",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }
