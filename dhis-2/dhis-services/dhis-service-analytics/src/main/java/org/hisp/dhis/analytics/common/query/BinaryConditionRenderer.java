@@ -140,6 +140,9 @@ public class BinaryConditionRenderer extends BaseRenderable {
     }
 
     if (NIEQ == queryOperator) {
+      if (hasNullValue(right)) {
+        return IsNullConditionRenderer.of(left, false);
+      }
       return OrCondition.of(
           IsNullConditionRenderer.of(left, true),
           NotEqConditionRenderer.of(LowerRenderer.of(left), LowerRenderer.of(right)));
