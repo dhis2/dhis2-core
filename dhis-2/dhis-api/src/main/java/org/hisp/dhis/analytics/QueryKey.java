@@ -46,6 +46,7 @@ public class QueryKey {
    * Legacy no-value keyword, used to match a missing (null) value on non-option-set dimensions with
    * the operators EQ, NE and IN.
    */
+  @Deprecated(since = "2.44")
   public static final String NV = "NV";
 
   /** Reserved no-value keyword, used to match a missing (null) value on option-set dimensions. */
