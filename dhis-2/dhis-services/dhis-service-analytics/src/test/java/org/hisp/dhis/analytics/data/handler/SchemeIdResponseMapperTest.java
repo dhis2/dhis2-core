@@ -42,6 +42,7 @@ import static org.hisp.dhis.common.IdScheme.NAME;
 import static org.hisp.dhis.common.IdScheme.UID;
 import static org.hisp.dhis.common.IdScheme.UUID;
 import static org.hisp.dhis.common.ValueType.BOOLEAN;
+import static org.hisp.dhis.common.ValueType.INTEGER;
 import static org.hisp.dhis.common.ValueType.TEXT;
 import static org.hisp.dhis.period.Period.of;
 import static org.hisp.dhis.test.TestBase.createOrganisationUnit;
@@ -972,6 +973,93 @@ class SchemeIdResponseMapperTest {
 
     assertEquals("0", grid.getRow(0).get(1));
     assertEquals("1", grid.getRow(1).get(1));
+  }
+
+  @Test
+  void testApplyCustomIdSchemeWhenNumberMatchesOptionCode() {
+    // Given
+    OptionSet dischargeType = stubOptionSet(new Option("Improved", "1"), new Option("Refer", "4"));
+
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader("type", "Type", TEXT, false, true, dischargeType, null));
+    grid.addHeader(new GridHeader("age", "Age in years", INTEGER, false, true));
+    grid.addRow().addValue("1").addValue("4");
+    grid.addRow().addValue(null).addValue("1");
+
+    // When
+    schemeIdResponseMapper.applyCustomIdScheme(stubSchemeInfo(stubSchemeSettings(NAME)), grid);
+
+    // Then
+    assertEquals(newArrayList("Improved", "4"), grid.getRow(0));
+    assertEquals(newArrayList(null, "1"), grid.getRow(1));
+  }
+
+  @Test
+  void testApplyCustomIdSchemeWhenOptionSetsShareCodes() {
+    // Given
+    OptionSet gender = stubOptionSet(new Option("Male", "1"), new Option("Female", "2"));
+    OptionSet outcome = stubOptionSet(new Option("Recovered", "1"), new Option("Died", "2"));
+
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader("gender", "Gender", TEXT, false, true, gender, null));
+    grid.addHeader(new GridHeader("outcome", "Outcome", TEXT, false, true, outcome, null));
+    grid.addRow().addValue("1").addValue("1");
+    grid.addRow().addValue("2").addValue("2");
+
+    // When
+    schemeIdResponseMapper.applyCustomIdScheme(stubSchemeInfo(stubSchemeSettings(NAME)), grid);
+
+    // Then
+    assertEquals(List.of("Male", "Recovered"), grid.getRow(0));
+    assertEquals(List.of("Female", "Died"), grid.getRow(1));
+  }
+
+  @Test
+  void testApplyCustomIdSchemeWhenBooleanAndLegendMatchOptionCodes() {
+    // Given
+    OptionSet risk = stubOptionSet(new Option("One visit", "1"), new Option("Low risk", "Low"));
+
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader("risk", "Risk", TEXT, false, true, risk, null));
+    grid.addHeader(new GridHeader("smoker", "Smoker", BOOLEAN, false, true));
+    grid.addHeader(new GridHeader("bmi", "BMI", TEXT, false, true, null, new LegendSet()));
+    grid.addRow().addValue("Low").addValue("1").addValue("Low");
+
+    // When
+    schemeIdResponseMapper.applyCustomIdScheme(stubSchemeInfo(stubSchemeSettings(NAME)), grid);
+
+    // Then
+    assertEquals(List.of("Low risk", "1", "Low"), grid.getRow(0));
+  }
+
+  @Test
+  void testApplyCustomIdSchemeWhenOptionHasNoAttributeValue() {
+    // Given
+    Option withValue = new Option("Cholera", "1");
+    withValue.addAttributeValue("abcdefghijk", "A00");
+    OptionSet optionSet = stubOptionSet(withValue, new Option("Typhoid fever", "2"));
+
+    Grid grid = new ListGrid();
+    grid.addHeader(new GridHeader("diagnosis", "Diagnosis", TEXT, false, true, optionSet, null));
+    grid.addRow().addValue("1");
+    grid.addRow().addValue("2");
+
+    Settings schemeSettings = stubSchemeSettings(IdScheme.from("ATTRIBUTE:abcdefghijk"));
+
+    // When
+    schemeIdResponseMapper.applyCustomIdScheme(stubSchemeInfo(schemeSettings), grid);
+
+    // Then
+    assertEquals(List.of("A00"), grid.getRow(0));
+    assertEquals(List.of("2"), grid.getRow(1));
+  }
+
+  private OptionSet stubOptionSet(Option... options) {
+    return new OptionSet("OptionSet", TEXT, List.of(options));
+  }
+
+  private SchemeInfo stubSchemeInfo(Settings schemeSettings) {
+    return new SchemeInfo(schemeSettings, Data.builder().dimensionalItemObjects(Set.of()).build());
   }
 
   private Settings stubSchemeSettings(IdScheme idScheme) {

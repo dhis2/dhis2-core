@@ -53,6 +53,7 @@ import org.hisp.dhis.analytics.event.data.OrganisationUnitResolver;
 import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.IdScheme;
+import org.hisp.dhis.option.OptionSet;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.springframework.stereotype.Component;
@@ -92,6 +93,14 @@ public class SchemeIdHandler {
         new SchemeInfo(schemeSettings(params), schemeData(params, stageOrgUnits(params))));
   }
 
+  /**
+   * Returns the mapping for the option codes of the given option set, used to match aggregate
+   * export cells.
+   */
+  public Map<String, String> getOptionIdResponseMap(EventQueryParams params, OptionSet optionSet) {
+    return schemeIdResponseMapper.getOptionIdResponseMap(schemeSettings(params), optionSet);
+  }
+
   /** The org units requested by the stage org unit items, e.g. {@code stageUid.ou:LEVEL-2}. */
   private List<OrganisationUnit> stageOrgUnits(EventQueryParams params) {
     return params.getItems().stream()
@@ -124,7 +133,6 @@ public class SchemeIdHandler {
         .dataElements(params.getAllDataElements())
         .dimensionalItemObjects(dimensionalItems)
         .dataElementOperands(params.getDataElementOperands())
-        .options(params.getItemOptions())
         .organizationUnits(List.copyOf(organisationUnits))
         .program(params.getProgram())
         .programStage(params.getProgramStage())
@@ -152,7 +160,7 @@ public class SchemeIdHandler {
    * query results, not request items, so the mapping changes only these columns. A global mapping
    * would also change other org unit columns, but only for the units that the page happens to
    * return. Each cell is written from its value before the global mapping, so it is converted only
-   * once: a converted name must not match an option code of the global mapping.
+   * once: a converted name must not match a key of the global mapping.
    */
   private void applyReturnedOrgUnitScheme(
       Grid grid, Map<Integer, List<Object>> columns, EventQueryParams params, Settings settings) {

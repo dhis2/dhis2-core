@@ -61,6 +61,7 @@ import org.hisp.dhis.common.ValueTypedDimensionalItemObject;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.legend.Legend;
 import org.hisp.dhis.option.Option;
+import org.hisp.dhis.option.OptionSet;
 import org.hisp.dhis.period.PeriodDimension;
 
 /**
@@ -88,12 +89,14 @@ final class TableLayoutDimensions {
    * @param headerName the name of the key in the grid headers and the metadata.
    * @param columnPrefix the text put before each item in a column header, or null for none.
    * @param rowHeaderColumn the column name of the row header when the key is in the rows.
+   * @param optionSet the option set of the grid column of the key, or null for none.
    */
   record LayoutDimension(
       List<EventAnalyticsDimensionalItem> items,
       String headerName,
       @CheckForNull String columnPrefix,
-      String rowHeaderColumn) {}
+      String rowHeaderColumn,
+      @CheckForNull OptionSet optionSet) {}
 
   /**
    * Resolves a key of the rows or columns parameter to the items it shows in the table layout.
@@ -115,7 +118,7 @@ final class TableLayoutDimensions {
           trackerOrgUnitDimension.get().dimensionItems(params).stream()
               .map(ou -> new EventAnalyticsDimensionalItem(ou, key))
               .toList();
-      return new LayoutDimension(items, key, key, key);
+      return new LayoutDimension(items, key, key, key, null);
     }
 
     Optional<QueryItem> queryItem = getQueryItem(params, key);
@@ -130,7 +133,8 @@ final class TableLayoutDimensions {
           params.getEventReportDimensionalItemArrayExploded(key),
           key,
           bareItems ? null : key,
-          defaultIfEmpty(COLUMN_NAMES.get(key), key));
+          defaultIfEmpty(COLUMN_NAMES.get(key), key),
+          null);
     }
 
     List<DimensionalItemObject> dateFieldPeriods = getDateFieldPeriods(params, key);
@@ -140,7 +144,8 @@ final class TableLayoutDimensions {
           dateFieldPeriods.stream()
               .map(period -> new EventAnalyticsDimensionalItem(period, key))
               .toList();
-      return new LayoutDimension(items, toDateFieldKey(key), null, COLUMN_NAMES.get(PERIOD_DIM_ID));
+      return new LayoutDimension(
+          items, toDateFieldKey(key), null, COLUMN_NAMES.get(PERIOD_DIM_ID), null);
     }
 
     throw new IllegalQueryException(unknownKeyError, key);
@@ -192,7 +197,8 @@ final class TableLayoutDimensions {
 
     if (!item.hasCustomHeader()
         && item.getItem() instanceof ValueTypedDimensionalItemObject valueItem) {
-      return getValueItemLayoutDimension(grid, params, key, headerName, valueItem);
+      return getValueItemLayoutDimension(
+          grid, params, key, headerName, valueItem, item.getOptionSet());
     }
 
     List<EventAnalyticsDimensionalItem> items = getListedItems(grid, key, headerName);
@@ -200,7 +206,7 @@ final class TableLayoutDimensions {
     String columnPrefix =
         bareItems ? null : getItemDisplayProperty(item, params.getDisplayProperty());
 
-    return new LayoutDimension(items, headerName, columnPrefix, key);
+    return new LayoutDimension(items, headerName, columnPrefix, key, item.getOptionSet());
   }
 
   /**
@@ -212,11 +218,16 @@ final class TableLayoutDimensions {
       EventQueryParams params,
       String key,
       String headerName,
-      ValueTypedDimensionalItemObject valueItem) {
+      ValueTypedDimensionalItemObject valueItem,
+      @CheckForNull OptionSet optionSet) {
     List<EventAnalyticsDimensionalItem> items = new ArrayList<>();
     addEventReportDimensionalItems(valueItem, items, grid, key, headerName);
     return new LayoutDimension(
-        items, headerName, valueItem.getDisplayProperty(params.getDisplayProperty()), key);
+        items,
+        headerName,
+        valueItem.getDisplayProperty(params.getDisplayProperty()),
+        key,
+        optionSet);
   }
 
   /**

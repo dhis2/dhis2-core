@@ -38,11 +38,10 @@ import static org.hisp.dhis.common.DimensionalObjectUtils.getDimensionItemIdSche
 import static org.hisp.dhis.common.IdScheme.NAME;
 import static org.hisp.dhis.common.ValueType.BOOLEAN;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.common.scheme.SchemeInfo;
@@ -54,7 +53,6 @@ import org.hisp.dhis.common.GridHeader;
 import org.hisp.dhis.common.IdScheme;
 import org.hisp.dhis.i18n.I18n;
 import org.hisp.dhis.i18n.I18nManager;
-import org.hisp.dhis.option.Option;
 import org.hisp.dhis.option.OptionSet;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
@@ -79,6 +77,9 @@ public class SchemeIdResponseMapper {
    * <p>The other two ID scheme parameters supported ('outputDataElementIdScheme' and
    * 'outputOrgUnitIdScheme') will allow fine-grained id scheme definitions on top of the general
    * 'outputIdScheme'. If they are set, they will override the 'outputIdScheme' definition.
+   *
+   * <p>Option codes are not part of this map, see {@link #getOptionIdResponseMap(Settings,
+   * OptionSet)}.
    *
    * @param schemeInfo the {@link SchemeInfo} where the scheme settings and objects are defined.
    * @return a map of UIDs and their respective scheme value.
@@ -131,8 +132,30 @@ public class SchemeIdResponseMapper {
   }
 
   /**
+   * Maps the option codes of the given option set to their respective ID scheme set.
+   *
+   * <p>An option code is unique only within its option set. The same value can be a code of another
+   * option set, or a number in a column without option set. Use this map only for the values of the
+   * given option set.
+   *
+   * @param schemeSettings the {@link Settings}.
+   * @param optionSet the {@link OptionSet}.
+   * @return a map of option codes and their respective scheme value.
+   */
+  public Map<String, String> getOptionIdResponseMap(Settings schemeSettings, OptionSet optionSet) {
+    IdScheme idScheme =
+        firstNonNull(schemeSettings.getOutputIdScheme(), schemeSettings.getDataIdScheme());
+
+    return idScheme != null ? getOptionCodePropertyMap(optionSet, idScheme) : Map.of();
+  }
+
+  /**
    * Substitutes the metadata of the grid with the identifier scheme metadata property indicated in
    * the query. This happens only when a custom identifier scheme is specified.
+   *
+   * <p>A column with an option set is substituted only by the options of that option set. If a data
+   * ID scheme is set, such a column is left to {@link #applyOptionAndLegendSetMapping(IdScheme,
+   * Grid)}, so that each value is substituted only once.
    *
    * @param schemeInfo the {@link SchemeInfo}.
    * @param grid the {@link Grid}.
@@ -140,8 +163,22 @@ public class SchemeIdResponseMapper {
   public void applyCustomIdScheme(SchemeInfo schemeInfo, Grid grid) {
     Settings schemeSettings = schemeInfo.settings();
 
-    if (schemeSettings.hasCustomIdSchemeSet()) {
-      grid.substituteMetaData(getSchemeIdResponseMap(schemeInfo));
+    if (!schemeSettings.hasCustomIdSchemeSet()) {
+      return;
+    }
+
+    Map<String, String> map = getSchemeIdResponseMap(schemeInfo);
+
+    for (int i = 0; i < grid.getHeaders().size(); i++) {
+      GridHeader header = grid.getHeaders().get(i);
+      header.setName(firstNonNull(map.get(header.getName()), header.getName()));
+
+      if (header.isMeta() && !header.hasOptionSet()) {
+        grid.substituteMetaData(i, i, map);
+      } else if (header.isMeta() && !schemeSettings.isDataIdSchemeSet()) {
+        grid.substituteMetaData(
+            i, i, getOptionIdResponseMap(schemeSettings, header.getOptionSetObject()));
+      }
     }
   }
 
@@ -190,9 +227,13 @@ public class SchemeIdResponseMapper {
   }
 
   private Map<String, String> getOptionCodePropertyMap(OptionSet set, IdScheme idScheme) {
-    return set.getOptions().stream()
+    // The property can be null, e.g. an attribute without value, which "Collectors.toMap" rejects.
+    Map<String, String> map = new HashMap<>();
+    set.getOptions().stream()
         .filter(Objects::nonNull)
-        .collect(Collectors.toMap(Option::getCode, o -> o.getDisplayPropertyValue(idScheme)));
+        .forEach(o -> map.put(o.getCode(), o.getDisplayPropertyValue(idScheme)));
+
+    return map;
   }
 
   private Map<String, String> getBooleanPropertyMap() {
@@ -202,7 +243,7 @@ public class SchemeIdResponseMapper {
 
   /**
    * Adds mapping entries from the UID to the property specified by the output identifier scheme to
-   * the given map. The included entities are programs, program stages and options.
+   * the given map. The included entities are programs and program stages.
    *
    * @param schemeInfo the {@link SchemeInfo}.
    * @param map the map to add entries.
@@ -227,14 +268,6 @@ public class SchemeIdResponseMapper {
       map.put(
           schemeData.getProgramStage().getUid(),
           schemeData.getProgramStage().getDisplayPropertyValue(idScheme));
-    }
-
-    if (isNotEmpty(schemeData.getOptions())) {
-      Set<Option> options = schemeData.getOptions();
-
-      for (Option option : options) {
-        map.put(option.getCode(), option.getDisplayPropertyValue(idScheme));
-      }
     }
 
     // Multi-programs.

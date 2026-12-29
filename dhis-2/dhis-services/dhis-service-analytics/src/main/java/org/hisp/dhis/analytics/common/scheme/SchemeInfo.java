@@ -35,7 +35,6 @@ import lombok.Builder;
 import org.hisp.dhis.analytics.OutputFormat;
 import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.IdScheme;
-import org.hisp.dhis.option.Option;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
 
@@ -123,7 +122,6 @@ public record SchemeInfo(Settings settings, Data data) {
     private final List<DimensionalItemObject> programIndicators;
     private final List<DimensionalItemObject> dataElementOperands;
     private final List<DimensionalItemObject> organizationUnits;
-    private final Set<Option> options;
 
     // Multi programs.
     private final List<Program> programs;
