@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2023, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -57,6 +57,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BinaryOperator;
@@ -81,6 +82,8 @@ import org.hisp.dhis.dataentryform.DataEntryFormService;
 import org.hisp.dhis.dataintegrity.DataIntegrityDetails.DataIntegrityIssue;
 import org.hisp.dhis.dataset.DataSet;
 import org.hisp.dhis.dataset.DataSetService;
+import org.hisp.dhis.eventchart.EventChart;
+import org.hisp.dhis.eventreport.EventReport;
 import org.hisp.dhis.expression.Expression;
 import org.hisp.dhis.expression.ExpressionService;
 import org.hisp.dhis.expression.ExpressionValidationOutcome;
@@ -375,9 +378,54 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
     return issues;
   }
 
+  /**
+   * Reports objects of any shareable type that are shared with a user or user group that no longer
+   * exists. Such an object cannot be saved with its sharing until the reference is removed.
+   */
+  List<DataIntegrityIssue> getSharingWithDeletedUsersOrGroups() {
+    Map<String, Schema> schemasByTable = new TreeMap<>();
+    schemaService.getSchemas().stream()
+        .filter(schema -> schema.isShareable() && schema.isPersisted())
+        // the deprecated types share a table with EventVisualization, which has all of the objects
+        .filter(
+            schema ->
+                schema.getKlass() != EventChart.class && schema.getKlass() != EventReport.class)
+        .forEach(
+            schema ->
+                // several types can share a table, prefer the one used for metadata
+                schemasByTable.merge(
+                    schema.getTableName(), schema, (a, b) -> b.isMetadata() ? b : a));
+    return schemasByTable.entrySet().stream()
+        .flatMap(
+            e ->
+                dataIntegrityStore
+                    .getSharingWithDeletedUsersOrGroups(
+                        e.getValue().getSingular(),
+                        e.getKey(),
+                        e.getValue().hasPersistedProperty("name") ? "name" : "uid")
+                    .stream())
+        .toList();
+  }
+
   private void registerNonDatabaseIntegrityCheck(
       DataIntegrityCheckType type,
       Class<? extends IdentifiableObject> issueIdType,
+      Supplier<List<DataIntegrityIssue>> check) {
+    registerNonDatabaseIntegrityCheck(
+        type, issueIdType, true, DataIntegritySeverity.WARNING, check);
+  }
+
+  /**
+   * @param isSlow whether the check is expensive; slow checks are excluded when running checks
+   *     without naming them explicitly
+   * @param severity set in code rather than read from i18n, because translated i18n values would
+   *     not parse as a {@link DataIntegritySeverity}
+   */
+  private void registerNonDatabaseIntegrityCheck(
+      DataIntegrityCheckType type,
+      Class<? extends IdentifiableObject> issueIdType,
+      boolean isSlow,
+      DataIntegritySeverity severity,
       Supplier<List<DataIntegrityIssue>> check) {
     String name = type.getName();
     I18n i18n = i18nManager.getI18n(DataIntegrityService.class);
@@ -393,11 +441,9 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
           DataIntegrityCheck.builder()
               .name(name)
               .displayName(info.apply("name", name.replace('_', ' ')))
-              .isSlow(true)
+              .isSlow(isSlow)
               .isProgrammatic(true)
-              .severity(
-                  DataIntegritySeverity.valueOf(
-                      info.apply("severity", DataIntegritySeverity.WARNING.name()).toUpperCase()))
+              .severity(severity)
               .section(info.apply("section", "Other"))
               .description(info.apply("description", null))
               .introduction(info.apply("introduction", null))
@@ -488,6 +534,12 @@ public class DefaultDataIntegrityService implements DataIntegrityService {
         DataIntegrityCheckType.PROGRAM_RULE_ACTIONS_WITHOUT_STAGE_ID,
         ProgramRule.class,
         this::getProgramRuleActionsWithNoProgramStageId);
+    registerNonDatabaseIntegrityCheck(
+        DataIntegrityCheckType.SHARING_WITH_DELETED_USERS_OR_GROUPS,
+        null,
+        true,
+        DataIntegritySeverity.SEVERE,
+        this::getSharingWithDeletedUsersOrGroups);
   }
 
   Set<String> addSQLChecksToFlattedReport() {

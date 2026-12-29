@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2026, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -29,6 +29,10 @@
  */
 package org.hisp.dhis.dataintegrity;
 
+import java.util.List;
+import javax.annotation.Nonnull;
+import org.hisp.dhis.dataintegrity.DataIntegrityDetails.DataIntegrityIssue;
+
 /**
  * Database support for running data integrity checks.
  *
@@ -54,4 +58,16 @@ public interface DataIntegrityStore {
    * @return the mapped details
    */
   DataIntegrityDetails queryDetails(DataIntegrityCheck check, String sql);
+
+  /**
+   * Finds the objects in a table that are shared with users or user groups that do not exist.
+   *
+   * @param objectType the name of the object type, used in the comment of each issue
+   * @param tableName the table to search, must have a {@code uid} and a {@code sharing} column
+   * @param nameColumn the column with the name to use for the issues
+   * @return an issue for each such object, with the missing users and user groups as comment
+   */
+  @Nonnull
+  List<DataIntegrityIssue> getSharingWithDeletedUsersOrGroups(
+      @Nonnull String objectType, @Nonnull String tableName, @Nonnull String nameColumn);
 }
