@@ -54,7 +54,7 @@ class ExistenceValidator implements Validator<org.hisp.dhis.tracker.imports.doma
     TrackedEntity existingTe =
         bundle.getPreheat().getTrackedEntity(trackedEntity.getTrackedEntity());
 
-    if (isHidden(bundle, existingTe) && importStrategy.isUpdate()) {
+    if (isHidden(bundle, existingTe) && importStrategy.isUpdateOrDelete()) {
       reporter.addError(trackedEntity, E1063, trackedEntity.getTrackedEntity());
       return;
     }

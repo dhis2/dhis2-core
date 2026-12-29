@@ -40,6 +40,7 @@ import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1105;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1324;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1325;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1328;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1333;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4019;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4020;
 
@@ -59,6 +60,7 @@ import org.hisp.dhis.relationship.RelationshipType;
 import org.hisp.dhis.security.Authorities;
 import org.hisp.dhis.security.acl.AclService;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
+import org.hisp.dhis.tracker.TrackerType;
 import org.hisp.dhis.tracker.imports.validation.ValidationCode;
 import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.Relationship;
@@ -155,6 +157,8 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
 
     List<ErrorMessage> errors =
         new ArrayList<>(validateExistingTrackedEntityAccess(user, trackedEntity));
+    checkTrackedEntityGranularReadPermission(errors, user, trackedEntity);
+    checkDeleteAuthority(errors, user, TrackerType.TRACKED_ENTITY, trackedEntity.getUid());
     checkOrgUnitInCaptureScope(errors, user, trackedEntity.getOrganisationUnit());
 
     return errors;
@@ -241,7 +245,10 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
       return List.of();
     }
 
-    return new ArrayList<>(canCreate(user, enrollment));
+    List<ErrorMessage> errors = new ArrayList<>(canCreate(user, enrollment));
+    checkDeleteAuthority(errors, user, TrackerType.ENROLLMENT, enrollment.getUid());
+
+    return errors;
   }
 
   private List<ErrorMessage> validateEnrollmentAccess(
@@ -330,7 +337,10 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
       return List.of();
     }
 
-    return new ArrayList<>(canCreate(user, event));
+    List<ErrorMessage> errors = new ArrayList<>(canCreate(user, event));
+    checkDeleteAuthority(errors, user, TrackerType.EVENT, event.getUid());
+
+    return errors;
   }
 
   private List<ErrorMessage> validateTrackerEventAccess(
@@ -466,7 +476,16 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
   @Override
   public List<ErrorMessage> canDelete(UserDetails user, @Nonnull Relationship relationship) {
     if (user.isSuper()) return List.of();
-    return canWrite(user, relationship);
+    List<ErrorMessage> errors = new ArrayList<>(canWrite(user, relationship));
+    if (!linksOnlySingleEvents(relationship)) {
+      checkDeleteAuthority(errors, user, TrackerType.RELATIONSHIP, relationship.getUid());
+    }
+    return errors;
+  }
+
+  private static boolean linksOnlySingleEvents(Relationship relationship) {
+    return relationship.getFrom().getSingleEvent() != null
+        && relationship.getTo().getSingleEvent() != null;
   }
 
   private List<ErrorMessage> canWrite(UserDetails user, Relationship relationship) {
@@ -689,6 +708,15 @@ public class DefaultTrackerAccessManager implements TrackerAccessManager {
         && !user.isAuthorized(Authorities.F_MANAGE_TRACKER_GRANULAR_ACCESS)) {
       errors.add(
           new ErrorMessage(E1328, user.getUid(), List.of(user.getUid(), trackedEntity.getUid())));
+    }
+  }
+
+  private void checkDeleteAuthority(
+      List<ErrorMessage> errors, UserDetails user, TrackerType type, String uid) {
+    if (TrackerPermissionTokens.isReadRestricted(user, config)
+        && !user.isAuthorized(Authorities.F_DELETE_TRACKER_RECORDS)) {
+      errors.add(
+          new ErrorMessage(E1333, user.getUid(), List.of(user.getUid(), type.getName(), uid)));
     }
   }
 

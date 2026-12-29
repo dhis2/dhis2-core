@@ -181,6 +181,7 @@ public enum ValidationCode {
       "The readPermission of TrackedEntity: `{0}` is ignored because granular access control is disabled."),
   E1332(
       "The readPermission of TrackedEntity: `{0}` cannot be public and also have users or user groups."),
+  E1333("User: `{0}` lacks `F_DELETE_TRACKER_RECORDS` authority to delete {1}: `{2}`."),
 
   /* Relationship */
   E4000("Relationship: `{0}` cannot link to itself."),
