@@ -64,6 +64,7 @@ import org.hisp.dhis.common.IdentifiableObjectUtils;
 import org.hisp.dhis.common.IllegalQueryException;
 import org.hisp.dhis.common.NoValueDimensionItem;
 import org.hisp.dhis.dxf2.datavalueset.DataValueSet;
+import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.system.grid.ListGrid;
 import org.hisp.dhis.visualization.Visualization;
@@ -88,6 +89,8 @@ public class DefaultAnalyticsService implements AnalyticsService {
   private final DataAggregator dataAggregator;
 
   private final SystemSettingsProvider settingsProvider;
+
+  private final I18nManager i18nManager;
 
   // -------------------------------------------------------------------------
   // AnalyticsService implementation
@@ -216,13 +219,14 @@ public class DefaultAnalyticsService implements AnalyticsService {
   }
 
   /** Returns the items of the given dimension, with "No value" if the response can contain it. */
-  private static List<DimensionalItemObject> getTableLayoutItems(
+  private List<DimensionalItemObject> getTableLayoutItems(
       DataQueryParams params, String dimension) {
     List<DimensionalItemObject> items =
         new ArrayList<>(params.getDimensionItemsExplodeCoc(dimension));
 
     if (params.hasNoValueItem(params.getDimension(dimension))) {
-      items.add(new NoValueDimensionItem());
+      items.add(
+          new NoValueDimensionItem(i18nManager.getI18n().getString(NoValueDimensionItem.I18N_KEY)));
     }
 
     return items;

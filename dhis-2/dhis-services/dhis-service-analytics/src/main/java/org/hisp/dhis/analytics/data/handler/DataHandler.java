@@ -133,6 +133,7 @@ import org.hisp.dhis.analytics.DataQueryGroups;
 import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.analytics.DataQueryParams.Builder;
 import org.hisp.dhis.analytics.DimensionItem;
+import org.hisp.dhis.analytics.QueryKey;
 import org.hisp.dhis.analytics.QueryPlanner;
 import org.hisp.dhis.analytics.QueryPlannerParams;
 import org.hisp.dhis.analytics.RawAnalyticsManager;
@@ -150,7 +151,6 @@ import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.ExecutionPlan;
 import org.hisp.dhis.common.Grid;
-import org.hisp.dhis.common.NoValueDimensionItem;
 import org.hisp.dhis.common.ReportingRateMetric;
 import org.hisp.dhis.constant.ConstantService;
 import org.hisp.dhis.dataelement.DataElementOperand;
@@ -817,16 +817,18 @@ public class DataHandler {
       DimensionalObject dimension = dimensions.get(i);
 
       if (isDisaggregation(dimension)) {
-        List<DimensionalItemObject> items =
+        List<String> items =
             params.isExpressionValues()
-                ? dimension.getItems()
-                : List.of(new NoValueDimensionItem());
+                ? dimension.getItems().stream()
+                    .map(DimensionalItemObject::getDimensionItem)
+                    .toList()
+                : List.of(QueryKey.NO_VALUE);
         List<List<String>> expanded = new ArrayList<>();
 
         for (List<String> row : rows) {
-          for (DimensionalItemObject item : items) {
+          for (String item : items) {
             List<String> expandedRow = new ArrayList<>(row);
-            expandedRow.add(i, item.getDimensionItem());
+            expandedRow.add(i, item);
             expanded.add(expandedRow);
           }
         }

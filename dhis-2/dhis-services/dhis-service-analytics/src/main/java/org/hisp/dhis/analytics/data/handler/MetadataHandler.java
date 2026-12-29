@@ -68,6 +68,7 @@ import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.MetadataItem;
 import org.hisp.dhis.common.NoValueDimensionItem;
+import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.user.CurrentUserUtil;
 import org.hisp.dhis.user.User;
@@ -84,6 +85,8 @@ public class MetadataHandler {
   private final SchemeIdResponseMapper schemeIdResponseMapper;
 
   private final UserService userService;
+
+  private final I18nManager i18nManager;
 
   /**
    * Adds meta data values to the given grid based on the given data query parameters.
@@ -171,7 +174,8 @@ public class MetadataHandler {
       DimensionalObject dimension,
       Map<String, Object> items,
       Map<String, Object> dimensionItems) {
-    NoValueDimensionItem noValue = new NoValueDimensionItem();
+    NoValueDimensionItem noValue =
+        new NoValueDimensionItem(i18nManager.getI18n().getString(NoValueDimensionItem.I18N_KEY));
     List<String> itemIds = new ArrayList<>(getDimensionalItemIds(dimension.getItems()));
     itemIds.add(noValue.getDimensionItem());
 

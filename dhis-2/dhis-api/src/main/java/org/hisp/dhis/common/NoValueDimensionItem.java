@@ -36,9 +36,13 @@ import org.hisp.dhis.analytics.QueryKey;
  * disaggregation category.
  */
 public class NoValueDimensionItem extends BaseDimensionalItemObject {
-  public static final String NO_VALUE_NAME = "No value";
+  /** The translation key for the name of the item. */
+  public static final String I18N_KEY = "no_value";
 
-  public NoValueDimensionItem() {
-    super(QueryKey.NO_VALUE, QueryKey.NO_VALUE, NO_VALUE_NAME);
+  /**
+   * @param name the translated name of the item.
+   */
+  public NoValueDimensionItem(String name) {
+    super(QueryKey.NO_VALUE, QueryKey.NO_VALUE, name);
   }
 }

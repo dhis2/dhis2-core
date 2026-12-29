@@ -49,7 +49,7 @@ class MetadataHandlerTest {
             .withOutputOrgUnitIdScheme(ID)
             .build();
 
-    Settings settings = new MetadataHandler(null, null, null).schemeSettings(params);
+    Settings settings = new MetadataHandler(null, null, null, null).schemeSettings(params);
 
     assertTrue(params.hasCustomIdSchemeSet());
     assertEquals(UID, settings.getOutputIdScheme());

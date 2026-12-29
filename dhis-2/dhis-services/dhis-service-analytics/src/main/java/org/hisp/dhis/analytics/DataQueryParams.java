@@ -129,6 +129,7 @@ import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramDataElementDimensionItem;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.program.ProgramTrackedEntityAttributeDimensionItem;
+import org.hisp.dhis.setting.UserSettings;
 import org.hisp.dhis.subexpression.SubexpressionDimensionItem;
 import org.hisp.dhis.system.util.MathUtils;
 import org.hisp.dhis.user.User;
@@ -613,6 +614,11 @@ public class DataQueryParams {
     measureCriteria.forEach((k, v) -> key.add("measureCriteria", (String.valueOf(k) + v)));
     preAggregateMeasureCriteria.forEach(
         (k, v) -> key.add("preAggregateMeasureCriteria", (String.valueOf(k) + v)));
+
+    // The name of the "No value" item is in the UI language of the user
+    if (dimensions.stream().anyMatch(this::hasNoValueItem)) {
+      key.add("uiLocale", UserSettings.getCurrentSettings().getUserUiLocale());
+    }
 
     return key.add("aggregationType", aggregationType)
         .add("skipMeta", skipMeta)

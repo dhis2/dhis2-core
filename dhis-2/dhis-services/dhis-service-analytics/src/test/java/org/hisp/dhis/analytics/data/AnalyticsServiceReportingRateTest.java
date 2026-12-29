@@ -50,8 +50,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.ListResourceBundle;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
@@ -67,14 +69,17 @@ import org.hisp.dhis.common.DimensionalItemObject;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.Grid;
 import org.hisp.dhis.common.GridHeader;
+import org.hisp.dhis.common.MetadataItem;
 import org.hisp.dhis.common.ReportingRate;
 import org.hisp.dhis.common.ReportingRateMetric;
 import org.hisp.dhis.dataset.DataSet;
+import org.hisp.dhis.i18n.I18n;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.period.MonthlyPeriodType;
 import org.hisp.dhis.period.PeriodDimension;
 import org.hisp.dhis.period.PeriodType;
 import org.hisp.dhis.period.PeriodTypeEnum;
+import org.hisp.dhis.setting.ThreadUserSettings;
 import org.hisp.dhis.user.SystemUser;
 import org.joda.time.DateTime;
 import org.junit.jupiter.api.BeforeEach;
@@ -88,6 +93,14 @@ class AnalyticsServiceReportingRateTest extends AnalyticsServiceBaseTest {
   @BeforeEach
   void setUp() {
     injectSecurityContextNoSettings(new SystemUser());
+    ResourceBundle french =
+        new ListResourceBundle() {
+          @Override
+          protected Object[][] getContents() {
+            return new Object[][] {{"no_value", "Pas de valeur"}};
+          }
+        };
+    when(i18nManager.getI18n()).thenReturn(new I18n(french, null));
   }
 
   @Test
@@ -237,7 +250,9 @@ class AnalyticsServiceReportingRateTest extends AnalyticsServiceBaseTest {
     assertEquals(
         List.of("femaleUid01", "maleUid0001", "D2__NOVALUE"),
         ((Map<?, ?>) grid.getMetaData().get("dimensions")).get(sex.getDimension()));
-    assertTrue(((Map<?, ?>) grid.getMetaData().get("items")).containsKey("D2__NOVALUE"));
+    MetadataItem noValue =
+        (MetadataItem) ((Map<?, ?>) grid.getMetaData().get("items")).get("D2__NOVALUE");
+    assertEquals("Pas de valeur", noValue.getName());
     assertCompletenessQueriesIgnore(sex);
   }
 
@@ -267,6 +282,31 @@ class AnalyticsServiceReportingRateTest extends AnalyticsServiceBaseTest {
             List.of(rateId, "maleUid0001", ou.getUid(), "50")),
         rowsAsStrings(grid));
     assertCompletenessQueriesIgnore(sex);
+  }
+
+  @Test
+  void verifyCacheKeyDependsOnUiLocaleOnlyWithNoValueItem() {
+    ReportingRate rate = new ReportingRate(createDataSet('A'));
+    rate.setMetric(ReportingRateMetric.REPORTING_RATE);
+    DataQueryParams withNoValue =
+        DataQueryParams.newBuilder()
+            .withDataElements(newArrayList(rate))
+            .addDimension(disaggregationCategory())
+            .build();
+    DataQueryParams withoutNoValue =
+        DataQueryParams.newBuilder().withDataElements(newArrayList(rate)).build();
+
+    assertNotEquals(getKey(withNoValue, "en"), getKey(withNoValue, "fr"));
+    assertEquals(getKey(withoutNoValue, "en"), getKey(withoutNoValue, "fr"));
+  }
+
+  private static String getKey(DataQueryParams params, String uiLocale) {
+    ThreadUserSettings.put(Map.of("keyUiLocale", uiLocale));
+    try {
+      return params.getKey();
+    } finally {
+      ThreadUserSettings.clear();
+    }
   }
 
   @Test
