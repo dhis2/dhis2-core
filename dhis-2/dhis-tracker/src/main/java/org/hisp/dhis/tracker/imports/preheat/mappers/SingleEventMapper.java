@@ -54,6 +54,7 @@ public interface SingleEventMapper extends PreheatMapper<SingleEvent> {
   @Mapping(target = "organisationUnit")
   @Mapping(target = "attributeOptionCombo")
   @Mapping(target = "created")
+  @Mapping(target = "createdAtClient")
   @Mapping(target = "eventDataValues")
   @Mapping(target = "notes")
   @Mapping(target = "occurredDate")

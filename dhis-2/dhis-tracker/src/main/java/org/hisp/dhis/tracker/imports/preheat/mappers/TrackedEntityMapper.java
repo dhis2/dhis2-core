@@ -51,6 +51,7 @@ public interface TrackedEntityMapper extends PreheatMapper<TrackedEntity> {
   @Mapping(target = "inactive")
   @Mapping(target = "enrollments")
   @Mapping(target = "created")
+  @Mapping(target = "createdAtClient")
   @Mapping(target = "trackedEntityAttributeValues")
   @Mapping(target = "deleted")
   @Mapping(target = "createdByUserInfo")

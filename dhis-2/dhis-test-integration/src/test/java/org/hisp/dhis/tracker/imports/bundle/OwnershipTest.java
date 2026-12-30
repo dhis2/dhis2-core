@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Date;
 import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.common.IdentifiableObjectManager;
@@ -178,6 +179,10 @@ class OwnershipTest extends PostgresIntegrationTestBase {
     Enrollment enrollment =
         enrollments.stream().filter(e -> e.getUid().equals("TvctPPhpD8u")).findAny().get();
     compareEnrollmentBasicProperties(enrollment, trackerObjects.getEnrollments().get(0));
+    Date createdAtClient = enrollment.getCreatedAtClient();
+    assertEquals(
+        DateUtils.fromInstant(trackerObjects.getEnrollments().get(0).getCreatedAtClient()),
+        createdAtClient);
     assertNull(enrollment.getCompletedBy());
     assertNull(enrollment.getCompletedDate());
 
@@ -197,6 +202,8 @@ class OwnershipTest extends PostgresIntegrationTestBase {
     assertEquals(1, enrollments.size());
     enrollment = enrollments.stream().filter(e -> e.getUid().equals("TvctPPhpD8u")).findAny().get();
     compareEnrollmentBasicProperties(enrollment, updatedEnrollment);
+    // createdAtClient is set on creation only
+    assertEquals(createdAtClient, enrollment.getCreatedAtClient());
     assertNotNull(enrollment.getCompletedBy());
     assertNotNull(enrollment.getCompletedDate());
   }
@@ -312,8 +319,6 @@ class OwnershipTest extends PostgresIntegrationTestBase {
     assertEquals(
         DateUtils.fromInstant(enrollment.getEnrolledAt()), dbEnrollment.getEnrollmentDate());
     assertEquals(DateUtils.fromInstant(enrollment.getOccurredAt()), dbEnrollment.getOccurredDate());
-    assertEquals(
-        DateUtils.fromInstant(enrollment.getCreatedAtClient()), dbEnrollment.getCreatedAtClient());
     assertEquals(
         DateUtils.fromInstant(enrollment.getUpdatedAtClient()),
         dbEnrollment.getLastUpdatedAtClient());

@@ -87,11 +87,11 @@ public class TrackerObjectsMapper {
       dbTrackedEntity.setUid(trackedEntity.getTrackedEntity().getValue());
       dbTrackedEntity.setCreated(now);
       dbTrackedEntity.setCreatedByUserInfo(UserInfoSnapshot.from(user));
+      dbTrackedEntity.setCreatedAtClient(DateUtils.fromInstant(trackedEntity.getCreatedAtClient()));
     }
 
     dbTrackedEntity.setLastUpdated(now);
     dbTrackedEntity.setLastUpdatedByUserInfo(UserInfoSnapshot.from(user));
-    dbTrackedEntity.setCreatedAtClient(DateUtils.fromInstant(trackedEntity.getCreatedAtClient()));
     dbTrackedEntity.setLastUpdatedAtClient(
         DateUtils.fromInstant(trackedEntity.getUpdatedAtClient()));
 
@@ -130,11 +130,11 @@ public class TrackerObjectsMapper {
       dbEnrollment.setUid(enrollment.getEnrollment().getValue());
       dbEnrollment.setCreated(now);
       dbEnrollment.setCreatedByUserInfo(UserInfoSnapshot.from(user));
+      dbEnrollment.setCreatedAtClient(DateUtils.fromInstant(enrollment.getCreatedAtClient()));
     }
 
     dbEnrollment.setLastUpdated(now);
     dbEnrollment.setLastUpdatedByUserInfo(UserInfoSnapshot.from(user));
-    dbEnrollment.setCreatedAtClient(DateUtils.fromInstant(enrollment.getCreatedAtClient()));
     dbEnrollment.setLastUpdatedAtClient(DateUtils.fromInstant(enrollment.getUpdatedAtClient()));
 
     OrganisationUnit organisationUnit = preheat.getOrganisationUnit(enrollment.getOrgUnit());
@@ -206,10 +206,10 @@ public class TrackerObjectsMapper {
       dbEvent.setUid(event.getEvent().getValue());
       dbEvent.setCreated(now);
       dbEvent.setCreatedByUserInfo(UserInfoSnapshot.from(user));
+      dbEvent.setCreatedAtClient(DateUtils.fromInstant(event.getCreatedAtClient()));
     }
     dbEvent.setLastUpdated(now);
     dbEvent.setLastUpdatedByUserInfo(UserInfoSnapshot.from(user));
-    dbEvent.setCreatedAtClient(DateUtils.fromInstant(event.getCreatedAtClient()));
     dbEvent.setLastUpdatedAtClient(DateUtils.fromInstant(event.getUpdatedAtClient()));
 
     OrganisationUnit organisationUnit = preheat.getOrganisationUnit(event.getOrgUnit());
@@ -277,10 +277,10 @@ public class TrackerObjectsMapper {
       dbEvent.setUid(event.getEvent().getValue());
       dbEvent.setCreated(now);
       dbEvent.setCreatedByUserInfo(UserInfoSnapshot.from(user));
+      dbEvent.setCreatedAtClient(DateUtils.fromInstant(event.getCreatedAtClient()));
     }
     dbEvent.setLastUpdated(now);
     dbEvent.setLastUpdatedByUserInfo(UserInfoSnapshot.from(user));
-    dbEvent.setCreatedAtClient(DateUtils.fromInstant(event.getCreatedAtClient()));
     dbEvent.setLastUpdatedAtClient(DateUtils.fromInstant(event.getUpdatedAtClient()));
 
     OrganisationUnit organisationUnit = preheat.getOrganisationUnit(event.getOrgUnit());

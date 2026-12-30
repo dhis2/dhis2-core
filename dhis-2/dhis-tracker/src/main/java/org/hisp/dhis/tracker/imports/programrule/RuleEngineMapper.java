@@ -35,6 +35,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.eventdatavalue.EventDataValue;
@@ -180,9 +181,11 @@ class RuleEngineMapper {
             ? getDate(eventToEvaluate.getOccurredAt())
             : getDate(eventToEvaluate.getScheduledAt()),
         createdDate,
-        eventToEvaluate.getCreatedAtClient() == null
-            ? null
-            : DateUtils.toRuleInstant(eventToEvaluate.getCreatedAtClient()),
+        // createdAtClient is set when the event is created and never changes, so a saved event
+        // keeps its stored value whatever the payload carries
+        event == null
+            ? toRuleInstant(eventToEvaluate.getCreatedAtClient())
+            : toRuleInstant(event.getCreatedAtClient()),
         eventToEvaluate.getScheduledAt() == null ? null : getDate(eventToEvaluate.getScheduledAt()),
         eventToEvaluate.getCompletedAt() == null ? null : getDate(eventToEvaluate.getCompletedAt()),
         organisationUnit.getUid(),
@@ -238,9 +241,11 @@ class RuleEngineMapper {
         RuleEventStatus.valueOf(eventToEvaluate.getStatus().toString()),
         getDate(eventToEvaluate.getOccurredAt()),
         createdDate,
-        eventToEvaluate.getCreatedAtClient() == null
-            ? null
-            : DateUtils.toRuleInstant(eventToEvaluate.getCreatedAtClient()),
+        // createdAtClient is set when the event is created and never changes, so a saved event
+        // keeps its stored value whatever the payload carries
+        event == null
+            ? toRuleInstant(eventToEvaluate.getCreatedAtClient())
+            : toRuleInstant(event.getCreatedAtClient()),
         null,
         eventToEvaluate.getCompletedAt() == null ? null : getDate(eventToEvaluate.getCompletedAt()),
         organisationUnit.getUid(),
@@ -249,6 +254,16 @@ class RuleEngineMapper {
             eventToEvaluate.getDataValues(),
             event == null ? Set.of() : event.getEventDataValues(),
             preheat));
+  }
+
+  @CheckForNull
+  private static RuleInstant toRuleInstant(@CheckForNull Date date) {
+    return date == null ? null : DateUtils.toRuleInstant(date);
+  }
+
+  @CheckForNull
+  private static RuleInstant toRuleInstant(@CheckForNull java.time.Instant instant) {
+    return instant == null ? null : DateUtils.toRuleInstant(instant);
   }
 
   private static RuleEvent mapSavedEvent(TrackerEvent eventToEvaluate) {
@@ -265,9 +280,7 @@ class RuleEngineMapper {
             ? getDate(eventToEvaluate.getOccurredDate())
             : getDate(eventToEvaluate.getScheduledDate()),
         DateUtils.toRuleInstant(eventToEvaluate.getCreated()),
-        eventToEvaluate.getCreatedAtClient() == null
-            ? null
-            : DateUtils.toRuleInstant(eventToEvaluate.getCreatedAtClient()),
+        toRuleInstant(eventToEvaluate.getCreatedAtClient()),
         eventToEvaluate.getScheduledDate() == null
             ? null
             : getDate(eventToEvaluate.getScheduledDate()),
