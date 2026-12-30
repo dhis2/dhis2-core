@@ -42,7 +42,11 @@ import org.hisp.dhis.dataset.DataSet;
 import org.hisp.dhis.dataset.DataSetService;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.test.integration.PostgresIntegrationTestBase;
+import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserGroup;
 import org.hisp.dhis.user.sharing.Sharing;
+import org.hisp.dhis.user.sharing.UserAccess;
+import org.hisp.dhis.user.sharing.UserGroupAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,8 +54,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Tests the user hierarchy filter of the org unit associations query against Postgres, for a
- * non-superuser. Org unit tree used by all tests:
+ * Tests the user hierarchy and sharing filters of the org unit associations query against Postgres.
+ * Org unit tree used by all tests:
  *
  * <pre>
  * A
@@ -142,19 +146,80 @@ class OrgUnitAssociationsHierarchyFilterTest extends PostgresIntegrationTestBase
         new HashSet<>(Arrays.asList((String) null)), associations.get(unassigned.getUid()));
   }
 
+  @Test
+  void omitsDataSetUserCannotRead() {
+    DataSet readable = addDataSet('X', ouC);
+    DataSet notReadable = addDataSet('Y', Sharing.builder().publicAccess("--------").build(), ouC);
+    loginAs(ouB);
+
+    SetValuedMap<String, String> associations = getAssociations(readable, notReadable);
+
+    assertEquals(Set.of(ouC.getUid()), associations.get(readable.getUid()));
+    assertFalse(associations.containsKey(notReadable.getUid()), associations::toString);
+  }
+
+  @Test
+  void includesDataSetSharedWithUser() {
+    User user = createAndAddUser(false, "user", Set.of(ouB), Set.of(ouB));
+    Sharing sharing = Sharing.builder().publicAccess("--------").build();
+    sharing.addUserAccess(new UserAccess("r-------", user.getUid()));
+    DataSet dataSet = addDataSet('X', sharing, ouC);
+    injectSecurityContextUser(user);
+
+    assertAssociations(Set.of(ouC.getUid()), dataSet);
+  }
+
+  @Test
+  void includesDataSetSharedWithUserGroup() {
+    User user = createAndAddUser(false, "user", Set.of(ouB), Set.of(ouB));
+    UserGroup group = createUserGroup('G', Set.of(user));
+    manager.save(group);
+    user.getGroups().add(group);
+    manager.update(user);
+    Sharing sharing = Sharing.builder().publicAccess("--------").build();
+    sharing.addUserGroupAccess(new UserGroupAccess("r-------", group.getUid()));
+    DataSet dataSet = addDataSet('X', sharing, ouC);
+    injectSecurityContextUser(user);
+
+    assertAssociations(Set.of(ouC.getUid()), dataSet);
+  }
+
+  @Test
+  void returnsAllOrgUnitsOfAllDataSetsForSuperuser() {
+    DataSet dataSet = addDataSet('X', Sharing.builder().publicAccess("--------").build(), ouC, ouD);
+    DataSet noOrgUnits = addDataSet('Y');
+    injectSecurityContextUser(createAndAddUser(true, "superuser", Set.of(ouB), Set.of(ouB)));
+
+    SetValuedMap<String, String> associations = getAssociations(dataSet, noOrgUnits);
+
+    assertEquals(Set.of(ouC.getUid(), ouD.getUid()), associations.get(dataSet.getUid()));
+    assertEquals(
+        new HashSet<>(Arrays.asList((String) null)), associations.get(noOrgUnits.getUid()));
+  }
+
   private DataSet addDataSet(char uniqueCharacter, OrganisationUnit... orgUnits) {
+    return addDataSet(
+        uniqueCharacter, Sharing.builder().publicAccess("rw------").build(), orgUnits);
+  }
+
+  private DataSet addDataSet(char uniqueCharacter, Sharing sharing, OrganisationUnit... orgUnits) {
     DataSet dataSet = createDataSet(uniqueCharacter);
-    dataSet.setSharing(Sharing.builder().publicAccess("rw------").build());
     for (OrganisationUnit orgUnit : orgUnits) {
       dataSet.addOrganisationUnit(orgUnit);
     }
     dataSetService.addDataSet(dataSet);
+    // saving applies the default sharing, so set the sharing to test afterwards
+    dataSet.setSharing(sharing);
+    manager.update(dataSet);
+    manager.flush();
     return dataSet;
   }
 
-  private void loginAs(OrganisationUnit... orgUnits) {
-    injectSecurityContextUser(createAndAddUser(false, "user", Set.of(orgUnits), Set.of(orgUnits)));
+  private User loginAs(OrganisationUnit... orgUnits) {
+    User user = createAndAddUser(false, "user", Set.of(orgUnits), Set.of(orgUnits));
+    injectSecurityContextUser(user);
     manager.flush();
+    return user;
   }
 
   private void assertAssociations(Set<String> expected, DataSet dataSet) {
