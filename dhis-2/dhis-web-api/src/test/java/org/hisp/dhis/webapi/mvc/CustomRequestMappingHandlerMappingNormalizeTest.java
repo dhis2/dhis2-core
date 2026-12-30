@@ -50,9 +50,11 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.accept.ContentNegotiationManager;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.util.UrlPathHelper;
 
 /**
@@ -122,6 +124,14 @@ class CustomRequestMappingHandlerMappingNormalizeTest {
         mapping.getMappingForMethod(onlyJson, AnalyticsStyleController.class),
         new AnalyticsStyleController(),
         onlyJson);
+
+    for (Method download : DownloadStyleController.class.getDeclaredMethods()) {
+      RequestMappingInfo info =
+          mapping.getMappingForMethod(download, DownloadStyleController.class);
+      if (info != null) {
+        mapping.registerMapping(info, new DownloadStyleController(), download);
+      }
+    }
   }
 
   @Test
@@ -158,7 +168,7 @@ class CustomRequestMappingHandlerMappingNormalizeTest {
   /**
    * Follow-up to #24479: RestAssured-style {@code basePath("analytics.xlsx") + get("")} produces
    * {@code /api/analytics.xlsx/}. Fully stripping both slash and extension hits the JSON produces
-   * handler (406); the literal download map must still win via a slash-only retry.
+   * handler (406); the literal download map must still win.
    */
   @Test
   void literalDownloadMappingWinsWithTrailingSlashAfterExtension() throws Exception {
@@ -183,6 +193,30 @@ class CustomRequestMappingHandlerMappingNormalizeTest {
         MediaType.parseMediaType("application/vnd.ms-excel"),
         request.getAttribute(
             SuffixMediaTypeContentNegotiationStrategy.SUFFIX_MEDIA_TYPE_ATTRIBUTE));
+  }
+
+  /**
+   * Regression for DHIS2-22742. Without the extension, {@code /{uid}/data.csv} is also matched by
+   * {@code /{uid}/{property}} or by a {@code /{uid}/data} that does not declare what it produces.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "GET, /api/sqlViews/nEenWmSyUEp/data.csv, viewCsv",
+    "GET, /api/sqlViews/nEenWmSyUEp/data.csv/, viewCsv",
+    "GET, /api/sqlViews/nEenWmSyUEp/data.json, viewJson",
+    "GET, /api/sqlViews/nEenWmSyUEp/data.xlsx, property",
+    "GET, /api/sqlViews/nEenWmSyUEp/name.json, property",
+    "GET, /api/visualizations/nEenWmSyUEp/data.csv, visualizationCsv",
+    "GET, /api/visualizations/nEenWmSyUEp/data.png, visualization",
+    "POST, /api/visualizations/nEenWmSyUEp/data.csv, visualizationPost",
+  })
+  void literalDownloadMappingWinsOverGenericMapping(String method, String path, String expected)
+      throws Exception {
+    MockHttpServletRequest request = request(path);
+    request.setMethod(method);
+    HandlerMethod handler = mapping.getHandlerInternal(request);
+    assertNotNull(handler);
+    assertEquals(expected, handler.getMethod().getName());
   }
 
   @Test
@@ -338,6 +372,41 @@ class CustomRequestMappingHandlerMappingNormalizeTest {
         produces = {APPLICATION_JSON_VALUE})
     public String onlyJson(String id) {
       return "json-only";
+    }
+  }
+
+  /** Mirrors the SQL view and visualization downloads. */
+  @Controller
+  @RequestMapping
+  static class DownloadStyleController {
+    @GetMapping("/api/sqlViews/{uid}/{property}")
+    public String property(String uid, String property) {
+      return "property";
+    }
+
+    @GetMapping(value = "/api/sqlViews/{uid}/data", produces = APPLICATION_JSON_VALUE)
+    public String viewJson(String uid) {
+      return "json";
+    }
+
+    @GetMapping("/api/sqlViews/{uid}/data.csv")
+    public String viewCsv(String uid) {
+      return "csv";
+    }
+
+    @GetMapping({"/api/visualizations/{uid}/data", "/api/visualizations/{uid}/data.png"})
+    public String visualization(String uid) {
+      return "png";
+    }
+
+    @GetMapping("/api/visualizations/{uid}/data.csv")
+    public String visualizationCsv(String uid) {
+      return "csv";
+    }
+
+    @PostMapping("/api/visualizations/{uid}/data")
+    public String visualizationPost(String uid) {
+      return "post";
     }
   }
 }
