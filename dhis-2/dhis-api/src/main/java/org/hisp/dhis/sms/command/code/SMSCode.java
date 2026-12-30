@@ -34,7 +34,18 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 import com.google.common.base.MoreObjects;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
 import java.io.Serializable;
+import org.hibernate.annotations.Type;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.common.BaseIdentifiableObject;
 import org.hisp.dhis.common.DxfNamespaces;
@@ -42,20 +53,41 @@ import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 
+@Entity
+@Table(name = "smscodes")
 @JacksonXmlRootElement(localName = "smscode", namespace = DxfNamespaces.DXF_2_0)
 public class SMSCode implements Serializable {
+  @Id
+  @GeneratedValue(strategy = GenerationType.SEQUENCE)
+  @Column(name = "smscodeid")
   private int id;
 
+  @Column(name = "code")
   private String code;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "dataelementid",
+      foreignKey = @ForeignKey(name = "fk_dataelement_dataelementid"))
   private DataElement dataElement;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "trackedentityattributeid",
+      foreignKey = @ForeignKey(name = "fk_trackedentityattribute_trackedentityattributeid"))
   private TrackedEntityAttribute trackedEntityAttribute;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "optionid",
+      foreignKey = @ForeignKey(name = "fk_categoryoptioncombo_categoryoptioncomboid"))
   private CategoryOptionCombo optionId;
 
+  @Column(name = "formula", columnDefinition = "text")
+  @Type(type = "text")
   private String formula;
 
+  @Column(name = "compulsory")
   private boolean compulsory = false;
 
   public SMSCode(String code, DataElement dataElement, CategoryOptionCombo optionId) {
