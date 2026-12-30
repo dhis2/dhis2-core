@@ -39,6 +39,8 @@ import org.hisp.dhis.external.conf.DhisConfigurationProvider;
 import org.hisp.dhis.setting.SystemSettingsService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -59,6 +61,34 @@ class SqlBuilderSettingsTest {
   @Test
   void testGetAndValidateInvalidDatabase() {
     assertThrows(IllegalArgumentException.class, () -> settings.getAndValidateDatabase("ORACLE"));
+  }
+
+  @Test
+  void testGetAnalyticsDatabaseBucketsDefault() {
+    when(config.getProperty(ConfigurationKey.ANALYTICS_DATABASE_BUCKETS))
+        .thenReturn(ConfigurationKey.ANALYTICS_DATABASE_BUCKETS.getDefaultValue());
+
+    assertEquals(10, settings.getAnalyticsDatabaseBuckets());
+  }
+
+  @Test
+  void testGetAnalyticsDatabaseBuckets() {
+    when(config.getProperty(ConfigurationKey.ANALYTICS_DATABASE_BUCKETS)).thenReturn(" 3 ");
+
+    assertEquals(3, settings.getAnalyticsDatabaseBuckets());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "-2", "three", "2.5", ""})
+  void testGetAndValidateInvalidBuckets(String value) {
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> settings.getAndValidateBuckets(value));
+
+    assertEquals(
+        "Property 'analytics.database.buckets' has illegal value: '"
+            + value
+            + "', must be a positive integer",
+        ex.getMessage());
   }
 
   @Test

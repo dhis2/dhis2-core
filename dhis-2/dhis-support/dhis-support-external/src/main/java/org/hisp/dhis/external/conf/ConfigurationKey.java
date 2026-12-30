@@ -95,6 +95,12 @@ public enum ConfigurationKey {
   /** Analytics database JDBC driver filename. Applies to Apache Doris. */
   ANALYTICS_DATABASE_DRIVER_FILENAME("analytics.database.driver_filename", "postgresql.jar", false),
 
+  /**
+   * Number of hash buckets for each analytics table partition. Applies to Apache Doris. Fewer
+   * buckets lower the memory use of analytics table generation on small servers.
+   */
+  ANALYTICS_DATABASE_BUCKETS("analytics.database.buckets", "10", false),
+
   /** JDBC driver class. */
   CONNECTION_DRIVER_CLASS("connection.driver_class", "org.postgresql.Driver", false),
 

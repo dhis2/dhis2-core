@@ -244,6 +244,23 @@ class DorisSqlBuilderTest {
   }
 
   @Test
+  void testCreateTableWithConfiguredBuckets() {
+    DorisSqlBuilder builder = new DorisSqlBuilder("pg_dhis", "postgresql.jar", 3);
+    String expected =
+        """
+        create table `immunization` (`id` bigint not null,`data` char(11) not null,\
+        `period` varchar(200) not null,`created` datetime(3) null,`user` json null,\
+        `value` double null) \
+        engine = olap \
+        unique key (`id`) \
+        distributed by hash(`id`) \
+        buckets 3 \
+        properties ("replication_num" = "1");""";
+
+    assertEquals(expected, builder.createTable(getTableA()));
+  }
+
+  @Test
   void testCreateTableB() {
     Table table = getTableB();
 
