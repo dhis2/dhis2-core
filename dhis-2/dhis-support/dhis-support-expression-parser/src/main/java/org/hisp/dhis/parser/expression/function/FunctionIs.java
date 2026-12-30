@@ -83,6 +83,7 @@ public class FunctionIs implements ExpressionItem {
 
     String others = String.join(",", args.subList(1, args.size()));
 
-    return arg0 + " in (" + others + ")";
+    // ClickHouse reads "not (x) in (y)" as "(not x) in (y)"
+    return "(" + arg0 + " in (" + others + "))";
   }
 }

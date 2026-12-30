@@ -31,6 +31,7 @@ package org.hisp.dhis.program;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 import static org.hisp.dhis.analytics.AnalyticsConstants.ANALYTICS_TBL_ALIAS;
+import static org.hisp.dhis.analytics.DataType.BOOLEAN;
 import static org.hisp.dhis.antlr.AntlrParserUtils.castClass;
 import static org.hisp.dhis.antlr.AntlrParserUtils.castString;
 import static org.hisp.dhis.expression.ExpressionParams.DEFAULT_EXPRESSION_PARAMS;
@@ -226,7 +227,7 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
             ITEM_GET_DESCRIPTIONS,
             DEFAULT_EXPRESSION_PARAMS,
             DEFAULT_PROGRAM_EXPRESSION_PARAMS,
-            false);
+            NullHandling.PRESERVE_NULLS);
 
     castClass(clazz, Parser.visit(expression, visitor));
 
@@ -302,6 +303,21 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
             .allowingNulls());
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public String getAnalyticsFilterSql(
+      String filter,
+      ProgramIndicator programIndicator,
+      Date startDate,
+      Date endDate,
+      String tableAlias) {
+    return getAnalyticsSqlCached(
+        ProgramIndicatorSqlContext.of(filter, BOOLEAN, programIndicator, startDate, endDate)
+            .withTableAlias(tableAlias)
+            .deferRelationshipCount()
+            .castPreservingNulls());
+  }
+
   /**
    * Returns the analytics SQL for a program indicator expression, using a cache entry scoped to all
    * inputs that affect the generated SQL.
@@ -309,7 +325,9 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
    * <p>The request captures both SQL rendering context (expression, type, program indicator,
    * reporting dates and table alias) and rendering modes. {@link NullHandling#REPLACE_NULLS}
    * substitutes data element and attribute nulls with type-specific defaults, while {@link
-   * NullHandling#PRESERVE_NULLS} leaves those nulls visible to null-sensitive expressions. {@link
+   * NullHandling#PRESERVE_NULLS} leaves those nulls visible to null-sensitive expressions and
+   * {@link NullHandling#CAST_PRESERVING_NULLS} leaves them visible while casting values to their
+   * type, so that they fail the comparisons of a filter. {@link
    * RelationshipCountRendering#EXPAND_CORRELATED} expands {@code d2:relationshipCount} placeholders
    * immediately to correlated subqueries, while {@link
    * RelationshipCountRendering#DEFER_PLACEHOLDER} leaves them for dialect-specific expansion by the
@@ -340,8 +358,8 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
    * @param startDate the reporting-period start date used by period-aware program indicator items.
    * @param endDate the reporting-period end date used by period-aware program indicator items.
    * @param tableAlias optional replacement for the default analytics table alias.
-   * @param nullHandling whether data element and attribute nulls are replaced with defaults or
-   *     preserved.
+   * @param nullHandling whether data element and attribute nulls are replaced with defaults,
+   *     preserved, or preserved while the values are cast to their type.
    * @param relationshipCountRendering whether {@code d2:relationshipCount} placeholders are
    *     expanded immediately or left for later analytics-layer expansion.
    */
@@ -384,6 +402,18 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
           relationshipCountRendering);
     }
 
+    private ProgramIndicatorSqlContext castPreservingNulls() {
+      return new ProgramIndicatorSqlContext(
+          expression,
+          dataType,
+          programIndicator,
+          startDate,
+          endDate,
+          tableAlias,
+          NullHandling.CAST_PRESERVING_NULLS,
+          relationshipCountRendering);
+    }
+
     private ProgramIndicatorSqlContext withTableAlias(String tableAlias) {
       return new ProgramIndicatorSqlContext(
           expression,
@@ -406,10 +436,6 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
           tableAlias,
           nullHandling,
           RelationshipCountRendering.DEFER_PLACEHOLDER);
-    }
-
-    private boolean shouldReplaceNulls() {
-      return nullHandling == NullHandling.REPLACE_NULLS;
     }
 
     private boolean shouldExpandRelationshipCount() {
@@ -446,7 +472,8 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
 
   private enum NullHandling {
     REPLACE_NULLS,
-    PRESERVE_NULLS
+    PRESERVE_NULLS,
+    CAST_PRESERVING_NULLS
   }
 
   private enum RelationshipCountRendering {
@@ -472,7 +499,7 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
             .build();
 
     CommonExpressionVisitor visitor =
-        newVisitor(ITEM_GET_SQL, params, progParams, request.shouldReplaceNulls());
+        newVisitor(ITEM_GET_SQL, params, progParams, request.nullHandling());
 
     visitor.setExpressionLiteral(new SqlLiteral(visitor.getSqlBuilder()));
 
@@ -565,7 +592,7 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
       ExpressionItemMethod itemMethod,
       ExpressionParams params,
       ProgramExpressionParams progParams,
-      boolean replaceNulls) {
+      NullHandling nullHandling) {
     return CommonExpressionVisitor.builder()
         .idObjectManager(idObjectManager)
         .dimensionService(dimensionService)
@@ -578,7 +605,11 @@ public class DefaultProgramIndicatorService implements ProgramIndicatorService {
         .params(params)
         .progParams(progParams)
         .sqlBuilder(sqlBuilder)
-        .state(ExpressionState.builder().replaceNulls(replaceNulls).build())
+        .state(
+            ExpressionState.builder()
+                .replaceNulls(nullHandling != NullHandling.PRESERVE_NULLS)
+                .keepMissingValues(nullHandling == NullHandling.CAST_PRESERVING_NULLS)
+                .build())
         .build();
   }
 

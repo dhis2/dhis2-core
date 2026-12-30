@@ -52,8 +52,19 @@ import org.hisp.dhis.system.util.ValidationUtils;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ExpressionState {
-  /** By default, replace nulls with a default value. */
+  /**
+   * By default, replace nulls with a default value. Generated SQL does so only if {@link
+   * #keepMissingValues} is false, see {@link #isReplaceMissingValues()}.
+   */
   @Builder.Default private boolean replaceNulls = true;
+
+  /**
+   * True if generated SQL casts a value to its type but keeps a missing value null, where {@link
+   * #replaceNulls} would otherwise replace it. This is the case in program indicator filters, where
+   * a missing value must fail every comparison. Applies to the whole expression: the argument of a
+   * null test, for which {@link #replaceNulls} is false, is still neither cast nor replaced.
+   */
+  @Builder.Default private boolean keepMissingValues = false;
 
   /** Item query modifiers, if any, in effect during parsing. */
   @Builder.Default private QueryModifiers queryMods = null;
@@ -76,6 +87,15 @@ public class ExpressionState {
   // -------------------------------------------------------------------------
   // Logic
   // -------------------------------------------------------------------------
+
+  /**
+   * Returns whether generated SQL replaces a missing value with the default value of its type.
+   *
+   * @return true if a missing value is replaced.
+   */
+  public boolean isReplaceMissingValues() {
+    return replaceNulls && !keepMissingValues;
+  }
 
   /**
    * Returns a {@see QueryModifiersBuilder} that can be used to add modifiers to be be applied while

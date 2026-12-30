@@ -72,7 +72,7 @@ class ProgramItemStageElementTest extends TestBase {
 
   @Mock private ProgramExpressionParams progParams;
 
-  @Mock private ExpressionState expressionState;
+  private final ExpressionState expressionState = new ExpressionState();
 
   private final String psUid = "PgmStgUid1";
   private final String deUid = "DataElmUid1";
@@ -106,7 +106,7 @@ class ProgramItemStageElementTest extends TestBase {
 
   @Test
   void getSql_whenNoOffsetAndNoBoundaries_thenReturnsCorrectPlaceholder() {
-    when(expressionState.getStageOffset()).thenReturn(Integer.MIN_VALUE); // No explicit offset
+    expressionState.setStageOffset(Integer.MIN_VALUE); // No explicit offset
 
     ProgramIndicator programIndicator = createProgramIndicator();
     when(progParams.getProgramIndicator()).thenReturn(programIndicator);
@@ -116,7 +116,7 @@ class ProgramItemStageElementTest extends TestBase {
             "__PSDE_CTE_PLACEHOLDER__(psUid='%s', deUid='%s', offset='0', boundaryHash='noboundaries', piUid='%s', replaceNulls='true')",
             psUid, deUid, programIndicator.getUid());
 
-    when(expressionState.isReplaceNulls()).thenReturn(true);
+    expressionState.setReplaceNulls(true);
 
     Object result = item.getSql(ctx, visitor);
 
@@ -125,7 +125,7 @@ class ProgramItemStageElementTest extends TestBase {
 
   @Test
   void getSql_whenNullsAreNotReplaced_thenPlaceholderCarriesTheFlag() {
-    when(expressionState.getStageOffset()).thenReturn(Integer.MIN_VALUE);
+    expressionState.setStageOffset(Integer.MIN_VALUE);
 
     ProgramIndicator programIndicator = createProgramIndicator();
     when(progParams.getProgramIndicator()).thenReturn(programIndicator);
@@ -135,7 +135,7 @@ class ProgramItemStageElementTest extends TestBase {
             "__PSDE_CTE_PLACEHOLDER__(psUid='%s', deUid='%s', offset='0', boundaryHash='noboundaries', piUid='%s', replaceNulls='false')",
             psUid, deUid, programIndicator.getUid());
 
-    when(expressionState.isReplaceNulls()).thenReturn(false);
+    expressionState.setReplaceNulls(false);
 
     Object result = item.getSql(ctx, visitor);
 
@@ -143,8 +143,23 @@ class ProgramItemStageElementTest extends TestBase {
   }
 
   @Test
+  void getSql_whenMissingValuesAreKept_thenPlaceholderDoesNotReplaceNulls() {
+    expressionState.setKeepMissingValues(true);
+
+    ProgramIndicator programIndicator = createProgramIndicator();
+    when(progParams.getProgramIndicator()).thenReturn(programIndicator);
+
+    String expectedPlaceholder =
+        String.format(
+            "__PSDE_CTE_PLACEHOLDER__(psUid='%s', deUid='%s', offset='0', boundaryHash='noboundaries', piUid='%s', replaceNulls='false')",
+            psUid, deUid, programIndicator.getUid());
+
+    assertEquals(expectedPlaceholder, item.getSql(ctx, visitor));
+  }
+
+  @Test
   void getSql_whenExplicitZeroOffsetAndNoBoundaries_thenReturnsCorrectPlaceholder() {
-    when(expressionState.getStageOffset()).thenReturn(0); // Explicit latest offset
+    expressionState.setStageOffset(0); // Explicit latest offset
     ProgramIndicator programIndicator = createProgramIndicator();
     when(progParams.getProgramIndicator()).thenReturn(programIndicator);
 
@@ -154,7 +169,7 @@ class ProgramItemStageElementTest extends TestBase {
             psUid, deUid, programIndicator.getUid());
 
     // method under test
-    when(expressionState.isReplaceNulls()).thenReturn(true);
+    expressionState.setReplaceNulls(true);
 
     Object result = item.getSql(ctx, visitor);
 
@@ -164,7 +179,7 @@ class ProgramItemStageElementTest extends TestBase {
   @Test
   void getSql_whenNegativeOffsetAndNoBoundaries_thenReturnsCorrectPlaceholder() {
     int offset = -2; // Third latest
-    when(expressionState.getStageOffset()).thenReturn(offset);
+    expressionState.setStageOffset(offset);
     ProgramIndicator programIndicator = createProgramIndicator();
     when(progParams.getProgramIndicator()).thenReturn(programIndicator);
 
@@ -174,7 +189,7 @@ class ProgramItemStageElementTest extends TestBase {
             psUid, deUid, offset, programIndicator.getUid());
 
     // method under test
-    when(expressionState.isReplaceNulls()).thenReturn(true);
+    expressionState.setReplaceNulls(true);
 
     Object result = item.getSql(ctx, visitor);
 
@@ -184,7 +199,7 @@ class ProgramItemStageElementTest extends TestBase {
   @Test
   void getSql_whenPositiveOffsetAndNoBoundaries_thenReturnsCorrectPlaceholder() {
     int offset = 3; // Third earliest
-    when(expressionState.getStageOffset()).thenReturn(offset);
+    expressionState.setStageOffset(offset);
     ProgramIndicator programIndicator = createProgramIndicator();
     when(progParams.getProgramIndicator()).thenReturn(programIndicator);
 
@@ -194,7 +209,7 @@ class ProgramItemStageElementTest extends TestBase {
             psUid, deUid, offset, programIndicator.getUid());
 
     // method under test
-    when(expressionState.isReplaceNulls()).thenReturn(true);
+    expressionState.setReplaceNulls(true);
 
     Object result = item.getSql(ctx, visitor);
 
@@ -204,7 +219,7 @@ class ProgramItemStageElementTest extends TestBase {
   @Test
   void getSql_whenNoOffsetWithBoundaries_thenReturnsCorrectPlaceholderAndHash()
       throws ParseException {
-    when(expressionState.getStageOffset()).thenReturn(Integer.MIN_VALUE);
+    expressionState.setStageOffset(Integer.MIN_VALUE);
     ProgramIndicator programIndicator = createProgramIndicator();
 
     AnalyticsPeriodBoundary boundary1 = mock(AnalyticsPeriodBoundary.class);
@@ -233,7 +248,7 @@ class ProgramItemStageElementTest extends TestBase {
             psUid, deUid, expectedHash, programIndicator.getUid());
 
     // method under test
-    when(expressionState.isReplaceNulls()).thenReturn(true);
+    expressionState.setReplaceNulls(true);
 
     Object result = item.getSql(ctx, visitor);
 
@@ -244,7 +259,7 @@ class ProgramItemStageElementTest extends TestBase {
   void getSql_whenNegativeOffsetWithBoundaries_thenReturnsCorrectPlaceholderAndHash()
       throws ParseException {
     int offset = -1;
-    when(expressionState.getStageOffset()).thenReturn(offset);
+    expressionState.setStageOffset(offset);
     ProgramIndicator programIndicator = createProgramIndicator();
     AnalyticsPeriodBoundary boundary1 = mock(AnalyticsPeriodBoundary.class);
     when(boundary1.getUid()).thenReturn("BoundUIDX");
@@ -263,7 +278,7 @@ class ProgramItemStageElementTest extends TestBase {
             psUid, deUid, offset, expectedHash, programIndicator.getUid());
 
     // method under test
-    when(expressionState.isReplaceNulls()).thenReturn(true);
+    expressionState.setReplaceNulls(true);
 
     Object result = item.getSql(ctx, visitor);
 
@@ -273,7 +288,7 @@ class ProgramItemStageElementTest extends TestBase {
   @Test
   void getSql_whenBoundariesAreUnordered_thenHashIsConsistent() throws ParseException {
     // Arrange (Same boundaries as test 5, but added in different order)
-    when(expressionState.getStageOffset()).thenReturn(Integer.MIN_VALUE);
+    expressionState.setStageOffset(Integer.MIN_VALUE);
     ProgramIndicator programIndicator = createProgramIndicator();
     AnalyticsPeriodBoundary boundary1 = mock(AnalyticsPeriodBoundary.class);
     AnalyticsPeriodBoundary boundary2 = mock(AnalyticsPeriodBoundary.class);
@@ -301,7 +316,7 @@ class ProgramItemStageElementTest extends TestBase {
             psUid, deUid, expectedHash, programIndicator.getUid());
 
     // Act
-    when(expressionState.isReplaceNulls()).thenReturn(true);
+    expressionState.setReplaceNulls(true);
 
     Object result = item.getSql(ctx, visitor);
 

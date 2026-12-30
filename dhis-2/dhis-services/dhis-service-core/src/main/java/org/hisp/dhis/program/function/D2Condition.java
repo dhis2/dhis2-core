@@ -37,6 +37,7 @@ import static org.hisp.dhis.parser.expression.antlr.ExpressionParser.ExprContext
 import org.hisp.dhis.parser.expression.CommonExpressionVisitor;
 import org.hisp.dhis.parser.expression.ProgramExpressionParams;
 import org.hisp.dhis.program.ProgramExpressionItem;
+import org.hisp.dhis.program.ProgramIndicatorService;
 
 /**
  * Program indicator function: d2 condition
@@ -66,10 +67,20 @@ public class D2Condition extends ProgramExpressionItem {
 
     ProgramExpressionParams params = visitor.getProgParams();
 
+    ProgramIndicatorService service = visitor.getProgramIndicatorService();
+
+    // The default table alias, which the enclosing expression replaces with its own
+    String tableAlias = null;
+
     String testSql =
-        visitor
-            .getProgramIndicatorService()
-            .getAnalyticsSql(
+        visitor.getState().isKeepMissingValues()
+            ? service.getAnalyticsFilterSql(
+                testExpression,
+                params.getProgramIndicator(),
+                params.getReportingStartDate(),
+                params.getReportingEndDate(),
+                tableAlias)
+            : service.getAnalyticsSql(
                 testExpression,
                 BOOLEAN,
                 params.getProgramIndicator(),

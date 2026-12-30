@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.hisp.dhis.cache.Cache;
@@ -110,13 +111,12 @@ class DefaultProgramIndicatorServiceTest {
     service.getAnalyticsSqlAllowingNulls(EXPRESSION, NUMERIC, programIndicator, null, null);
     service.getAnalyticsSqlDeferRelationshipCount(
         EXPRESSION, NUMERIC, programIndicator, null, null, "subax");
+    service.getAnalyticsFilterSql(EXPRESSION, programIndicator, null, null, "subax");
 
     List<String> keys = analyticsSqlCache.keysRequested();
 
-    assertEquals(3, keys.size());
-    assertNotEquals(keys.get(0), keys.get(1));
-    assertNotEquals(keys.get(0), keys.get(2));
-    assertNotEquals(keys.get(1), keys.get(2));
+    assertEquals(4, keys.size());
+    assertEquals(4, Set.copyOf(keys).size());
 
     assertTrue(keys.get(0).contains("|nullHandling=REPLACE_NULLS|"));
     assertTrue(keys.get(0).contains("|relationshipCountRendering=EXPAND_CORRELATED"));
@@ -127,6 +127,11 @@ class DefaultProgramIndicatorServiceTest {
     assertTrue(keys.get(2).contains("|tableAlias=subax|"));
     assertTrue(keys.get(2).contains("|nullHandling=REPLACE_NULLS|"));
     assertTrue(keys.get(2).contains("|relationshipCountRendering=DEFER_PLACEHOLDER"));
+
+    assertTrue(keys.get(3).contains("|dataType=BOOLEAN|"));
+    assertTrue(keys.get(3).contains("|tableAlias=subax|"));
+    assertTrue(keys.get(3).contains("|nullHandling=CAST_PRESERVING_NULLS|"));
+    assertTrue(keys.get(3).contains("|relationshipCountRendering=DEFER_PLACEHOLDER"));
   }
 
   @Test

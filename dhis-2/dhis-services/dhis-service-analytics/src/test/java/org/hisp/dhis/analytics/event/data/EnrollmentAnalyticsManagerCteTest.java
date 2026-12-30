@@ -38,6 +38,7 @@ import static org.hisp.dhis.analytics.DataType.BOOLEAN;
 import static org.hisp.dhis.analytics.DataType.NUMERIC;
 import static org.hisp.dhis.analytics.QueryKey.NV;
 import static org.hisp.dhis.analytics.common.CteDefinition.ENROLLMENT_AGGR_BASE;
+import static org.hisp.dhis.analytics.event.data.programindicator.ProgramIndicatorServiceFixture.createProgramIndicatorService;
 import static org.hisp.dhis.analytics.table.EventAnalyticsColumnName.EVENT_STATUS_COLUMN_NAME;
 import static org.hisp.dhis.analytics.table.EventAnalyticsColumnName.OCCURRED_DATE_COLUMN_NAME;
 import static org.hisp.dhis.analytics.table.EventAnalyticsColumnName.OU_CODE_COLUMN_NAME;
@@ -65,6 +66,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -97,6 +99,7 @@ import org.hisp.dhis.common.BaseDimensionalItemObject;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.GridHeader;
+import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.common.QueryFilter;
 import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.common.QueryOperator;
@@ -2273,7 +2276,8 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
             "A{w75KJ2mc4zz} == 'PIPPO' && #{%s.%s} == 'hello'"
                 .formatted(programStage.getUid(), dataElementA.getUid()));
     stubPiExpressionSql(pi, "enrollment");
-    stubPiFilterSql(pi, "\"w75KJ2mc4zz\" = 'PIPPO' and " + psdePlaceholder(pi) + " = 'hello'");
+    stubPiFilterSql(
+        pi, "\"w75KJ2mc4zz\" = 'PIPPO' and " + psdeFilterPlaceholder(pi) + " = 'hello'");
 
     subject.getAggregatedEventData(
         createAggregatePiParams(pi, AggregationType.COUNT), new ListGrid(), 200000);
@@ -2527,7 +2531,7 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     stubPiFilterSql(
         pi,
         "\"w75KJ2mc4zz\" = 'PIPPO' and "
-            + psdePlaceholder(pi)
+            + psdeFilterPlaceholder(pi)
             + " = 'hello' and ("
             + variablePlaceholder(pi)
             + " > '2021-01-01' or \"w75KJ2mc4zz\" = 'x')");
@@ -2741,9 +2745,44 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
         .build();
   }
 
+  @Test
+  void verifyEnrollmentQueryKeepsMissingValuesNullInEventProgramIndicatorFilter() {
+    dataElementA.setValueType(ValueType.NUMBER);
+    IdentifiableObjectManager manager = mock(IdentifiableObjectManager.class);
+    when(manager.get(DataElement.class, dataElementA.getUid())).thenReturn(dataElementA);
+    programIndicatorService = createProgramIndicatorService(manager, sqlBuilder);
+    subject = createEnrollmentAnalyticsManager(sqlBuilder, "postgresql");
+    ProgramIndicator pi = createEventProgramIndicator("V{event_count}");
+    pi.setAggregationType(AggregationType.COUNT);
+    pi.setFilter(stageDataElementExpression() + " < 11");
+
+    subject.getEnrollments(
+        createRequestParamsBuilder().addItem(programIndicatorItem(pi)).build(),
+        new ListGrid(),
+        10000);
+    verify(jdbcTemplate).queryForRowSet(sql.capture());
+
+    String generatedSql = sql.getValue();
+    assertNoCtePlaceholders(generatedSql);
+    assertThat(
+        cteBody(generatedSql, pi.getUid()),
+        containsString(
+            " where case when subax.\"ps\" = '%s' then \"%s\" else null end::numeric < 11::numeric"
+                .formatted(programStage.getUid(), dataElementA.getUid())));
+  }
+
   private String psdePlaceholder(ProgramIndicator pi) {
-    return "__PSDE_CTE_PLACEHOLDER__(psUid='%s', deUid='%s', offset='0', boundaryHash='noboundaries', piUid='%s', replaceNulls='true')"
-        .formatted(programStage.getUid(), dataElementA.getUid(), pi.getUid());
+    return psdePlaceholder(pi, true);
+  }
+
+  /** The placeholder of a stage data element in a filter, where a missing value stays null. */
+  private String psdeFilterPlaceholder(ProgramIndicator pi) {
+    return psdePlaceholder(pi, false);
+  }
+
+  private String psdePlaceholder(ProgramIndicator pi, boolean replaceNulls) {
+    return "__PSDE_CTE_PLACEHOLDER__(psUid='%s', deUid='%s', offset='0', boundaryHash='noboundaries', piUid='%s', replaceNulls='%b')"
+        .formatted(programStage.getUid(), dataElementA.getUid(), pi.getUid(), replaceNulls);
   }
 
   private String variablePlaceholder(ProgramIndicator pi) {
@@ -2774,8 +2813,8 @@ class EnrollmentAnalyticsManagerCteTest extends EventAnalyticsTest {
     when(programIndicatorService.getAnalyticsSqlAllowingNulls(
             anyString(), eq(BOOLEAN), eq(pi), any(), any()))
         .thenReturn(rawFilterSql);
-    when(programIndicatorService.getAnalyticsSqlDeferRelationshipCount(
-            anyString(), eq(BOOLEAN), eq(pi), any(), any(), anyString()))
+    when(programIndicatorService.getAnalyticsFilterSql(
+            anyString(), eq(pi), any(), any(), anyString()))
         .thenReturn(rawFilterSql);
   }
 
