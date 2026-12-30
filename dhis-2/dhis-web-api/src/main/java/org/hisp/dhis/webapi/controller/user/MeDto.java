@@ -32,7 +32,6 @@ package org.hisp.dhis.webapi.controller.user;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
@@ -105,7 +104,6 @@ public class MeDto {
     this.twitter = user.getTwitter();
 
     this.userRoles = filteredUserRoles;
-    this.authorities = new ArrayList<>(user.getAllAuthorities());
 
     this.settings = settings;
     this.programs = programs;
