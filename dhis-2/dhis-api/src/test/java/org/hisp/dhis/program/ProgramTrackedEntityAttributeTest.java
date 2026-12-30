@@ -30,16 +30,20 @@
 package org.hisp.dhis.program;
 
 import static org.hisp.dhis.program.ProgramTest.getNewProgram;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import org.hisp.dhis.attribute.AttributeValues;
+import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.security.acl.Access;
 import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
-import org.hisp.dhis.user.sharing.Sharing;
+import org.hisp.dhis.translation.Translation;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -64,6 +68,58 @@ class ProgramTrackedEntityAttributeTest {
     assertEquals("Copy of Program Name tracked entity attr 1", copy.getName());
   }
 
+  @Test
+  void testNameIsBuiltFromProgramAndAttribute() {
+    ProgramTrackedEntityAttribute programAttribute =
+        new ProgramTrackedEntityAttribute(program("Child"), attribute("First name"));
+
+    assertEquals("Child First name", programAttribute.getName());
+    assertEquals("Child First name", programAttribute.getDisplayName());
+    assertEquals(
+        "First name", new ProgramTrackedEntityAttribute(null, attribute("First name")).getName());
+  }
+
+  @Test
+  void testEqualsComparesClassUidCodeAndName() {
+    Program child = program("Child");
+    ProgramTrackedEntityAttribute programAttribute =
+        programAttribute("pteaUidAAA1", child, "First name");
+    ProgramTrackedEntityAttribute same = programAttribute("pteaUidAAA1", child, "First name");
+    ProgramTrackedEntityAttribute otherAttribute =
+        programAttribute("pteaUidAAA1", child, "Last name");
+    ProgramTrackedEntityAttribute otherUid = programAttribute("pteaUidBBB1", child, "First name");
+    ProgramTrackedEntityAttribute otherCode = programAttribute("pteaUidAAA1", child, "First name");
+    otherCode.setCode("OTHER");
+
+    assertEquals(programAttribute, same);
+    assertEquals(programAttribute.hashCode(), same.hashCode());
+    assertNotEquals(programAttribute, otherAttribute);
+    assertNotEquals(programAttribute, otherUid);
+    assertNotEquals(programAttribute, otherCode);
+    assertNotEquals(programAttribute, sameIdentityOtherType(programAttribute));
+  }
+
+  @Test
+  void testUnsetMandatoryIsFalse() {
+    ProgramTrackedEntityAttribute programAttribute = new ProgramTrackedEntityAttribute();
+    programAttribute.setMandatory(null);
+
+    assertFalse(programAttribute.isMandatory());
+  }
+
+  @Test
+  void testTranslationsAreNotKept() {
+    ProgramTrackedEntityAttribute programAttribute = new ProgramTrackedEntityAttribute();
+    Set<Translation> translations = new HashSet<>();
+    translations.add(new Translation(Locale.of("fr"), "NAME", "nom"));
+
+    programAttribute.setTranslations(translations);
+    programAttribute.getTranslations().add(new Translation(Locale.of("es"), "NAME", "nombre"));
+
+    assertTrue(programAttribute.getTranslations().isEmpty());
+    assertDoesNotThrow(() -> programAttribute.getTranslations().clear());
+  }
+
   private ProgramTrackedEntityAttribute getNewProgramAttribute(Program program) {
     ProgramTrackedEntityAttribute ptea = new ProgramTrackedEntityAttribute();
     TrackedEntityAttribute tea = new TrackedEntityAttribute();
@@ -73,16 +129,40 @@ class ProgramTrackedEntityAttributeTest {
     ptea.setAttribute(tea);
     ptea.setAutoFields();
     ptea.setProgram(program);
-    ptea.setName("indicator 1");
     ptea.setSortOrder(2);
     ptea.setMandatory(false);
     ptea.setAllowFutureDate(false);
     ptea.setSearchable(true);
     ptea.setAccess(new Access());
-    ptea.setPublicAccess("rw------");
-    ptea.setAttributeValues(AttributeValues.empty());
-    ptea.setSharing(new Sharing());
-    ptea.setTranslations(Set.of());
     return ptea;
+  }
+
+  private static ProgramTrackedEntityAttribute programAttribute(
+      String uid, Program program, String attributeName) {
+    ProgramTrackedEntityAttribute programAttribute =
+        new ProgramTrackedEntityAttribute(program, attribute(attributeName));
+    programAttribute.setUid(uid);
+    programAttribute.setCode("CODE");
+    return programAttribute;
+  }
+
+  /** A program with the same uid, code and name as the given program attribute. */
+  private static Program sameIdentityOtherType(ProgramTrackedEntityAttribute programAttribute) {
+    Program program = program(programAttribute.getName());
+    program.setUid(programAttribute.getUid());
+    program.setCode(programAttribute.getCode());
+    return program;
+  }
+
+  private static Program program(String name) {
+    Program program = new Program();
+    program.setName(name);
+    return program;
+  }
+
+  private static TrackedEntityAttribute attribute(String name) {
+    TrackedEntityAttribute attribute = new TrackedEntityAttribute();
+    attribute.setName(name);
+    return attribute;
   }
 }
