@@ -32,6 +32,7 @@ package org.hisp.dhis.user;
 import java.util.Collection;
 import java.util.Set;
 import javax.annotation.Nonnull;
+import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -56,6 +57,10 @@ public class UserDetailsImpl implements UserDetails {
   private final boolean externalAuth;
   private final boolean isTwoFactorEnabled;
   private final TwoFactorType twoFactorType;
+
+  @Getter(AccessLevel.NONE)
+  private final boolean hasPasskeys;
+
   private final String secret;
   private final String email;
   private final boolean isEmailVerified;
@@ -89,6 +94,11 @@ public class UserDetailsImpl implements UserDetails {
     }
 
     return auths.containsAll(other.getAllAuthorities());
+  }
+
+  @Override
+  public boolean hasPasskeys() {
+    return this.hasPasskeys;
   }
 
   @Override

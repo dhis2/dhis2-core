@@ -141,11 +141,11 @@ class OpenApiControllerTest extends H2ControllerIntegrationTestBase {
                 "/api/users/sharing"));
     assertLessOrEqual(151, doc.getObject("paths").size());
     assertLessOrEqual(
-        150,
+        160,
         doc.getObject("components.schemas")
             .size()); // 120 -> 130 (DataApprovalLevel JPA migration); -> 150 for the category JPA
     // migrations (Category / CategoryOptionGroupSet expose full DimensionalObject schemas reachable
-    // from the User entity scope via cat/cogs dimension constraints)
+    // from the User entity scope via cat/cogs dimension constraints); -> 160 for the passkey types
   }
 
   @Test

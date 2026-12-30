@@ -254,6 +254,11 @@ public class DhisOidcUser extends DefaultOAuth2User implements UserDetails, Oidc
   }
 
   @Override
+  public boolean hasPasskeys() {
+    return user.hasPasskeys();
+  }
+
+  @Override
   public boolean isEmailVerified() {
     return user.isEmailVerified();
   }

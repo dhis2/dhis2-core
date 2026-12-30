@@ -111,6 +111,11 @@ public class NoOpCache<V> implements Cache<V> {
   }
 
   @Override
+  public Optional<V> getAndInvalidate(String key) {
+    return Optional.empty();
+  }
+
+  @Override
   public void invalidate(String key) {
     // No operation
   }

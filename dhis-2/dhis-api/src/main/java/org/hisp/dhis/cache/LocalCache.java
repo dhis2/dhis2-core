@@ -141,6 +141,11 @@ public class LocalCache<V> implements Cache<V> {
   }
 
   @Override
+  public Optional<V> getAndInvalidate(String key) {
+    return Optional.ofNullable(cache2kInstance.peekAndRemove(key));
+  }
+
+  @Override
   public void invalidate(String key) {
     cache2kInstance.remove(key);
   }

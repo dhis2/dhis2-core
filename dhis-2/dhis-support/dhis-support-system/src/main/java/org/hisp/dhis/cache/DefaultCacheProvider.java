@@ -203,6 +203,20 @@ public class DefaultCacheProvider implements CacheProvider {
             .withDefaultValue(defaultValue));
   }
 
+  /**
+   * Challenges of started passkey ceremonies. Shared through Redis when it is enabled, so that a
+   * ceremony can be finished on another node than it was started on. Always limited in size, but
+   * never switched off in tests, because the ceremonies cannot work without it.
+   */
+  @Override
+  public <V> Cache<V> createWebauthnChallengeCache() {
+    return registerCache(
+        this.<V>newBuilder()
+            .forRegion(Region.webauthnChallenge.name())
+            .expireAfterWrite(5, MINUTES)
+            .withMaximumSize(getActualSize(SIZE_10K)));
+  }
+
   @Override
   public <V> Cache<V> createProgramOwnerCache() {
     return registerCache(

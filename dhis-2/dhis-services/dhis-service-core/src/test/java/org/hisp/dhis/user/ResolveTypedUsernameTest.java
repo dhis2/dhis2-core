@@ -42,6 +42,8 @@ import org.hisp.dhis.message.MessageSender;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.security.PasswordManager;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.security.passkey.PasskeyRelyingPartyConfig;
+import org.hisp.dhis.security.passkey.WebAuthnCredentialStore;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +80,8 @@ class ResolveTypedUsernameTest {
   @Mock private AclService aclService;
   @Mock private OrganisationUnitService organisationUnitService;
   @Mock private AttributeService attributeService;
+  @Mock private PasskeyRelyingPartyConfig passkeyRelyingParty;
+  @Mock private WebAuthnCredentialStore passkeyStore;
 
   @BeforeEach
   void setUp() {
@@ -97,7 +101,9 @@ class ResolveTypedUsernameTest {
             aclService,
             organisationUnitService,
             new SessionRegistryImpl(),
-            attributeService);
+            attributeService,
+            passkeyRelyingParty,
+            passkeyStore);
   }
 
   @ParameterizedTest

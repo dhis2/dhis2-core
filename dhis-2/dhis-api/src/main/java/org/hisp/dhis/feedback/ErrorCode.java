@@ -285,6 +285,15 @@ public enum ErrorCode {
   E3051("2FA code was sent to the user's email"),
   E3052("Email 2FA is enabled on user, can not change email. Disable 2FA first"),
   E3053("User `{0}` is not allowed to replicate a user lacking their dimension constraints"),
+  E3054("Confirm your identity again before you change your passkeys"),
+  E3055("Passkey registration failed"),
+  E3056("You already have a passkey with the name `{0}`"),
+  E3057("You can not have more than {0} passkeys"),
+  E3058("Passkeys are not available for users with external authentication"),
+  E3059(
+      "This is the last passkey you can sign in with. Add another passkey or enable two-factor authentication first"),
+  E3060("Your identity could not be confirmed"),
+  E3061("Your account requires that you confirm your identity with a passkey"),
 
   /* Metadata Validation */
   E4000("Missing required property `{0}`"),

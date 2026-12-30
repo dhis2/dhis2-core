@@ -134,6 +134,7 @@ public interface UserDetails
         user,
         accountNonLocked,
         credentialsNonExpired,
+        false,
         orgUnitUids,
         searchOrgUnitUids,
         dataViewUnitUids,
@@ -156,6 +157,7 @@ public interface UserDetails
       @CheckForNull User user,
       boolean accountNonLocked,
       boolean credentialsNonExpired,
+      boolean hasPasskeys,
       @CheckForNull Set<String> orgUnitUids,
       @CheckForNull Set<String> searchOrgUnitUids,
       @CheckForNull Set<String> dataViewUnitUids,
@@ -181,6 +183,7 @@ public interface UserDetails
             .externalAuth(user.isExternalAuth())
             .isTwoFactorEnabled(user.isTwoFactorEnabled())
             .twoFactorType(user.getTwoFactorType())
+            .hasPasskeys(hasPasskeys)
             .secret(user.getSecret())
             .email(user.getEmail())
             .isEmailVerified(user.isEmailVerified())
@@ -327,6 +330,12 @@ public interface UserDetails
   boolean isTwoFactorEnabled();
 
   TwoFactorType getTwoFactorType();
+
+  /**
+   * True if the user had a passkey to sign in with on this server when these details were created.
+   * Only {@link UserService} knows, details created from just a {@link User} always return false.
+   */
+  boolean hasPasskeys();
 
   boolean isEmailVerified();
 

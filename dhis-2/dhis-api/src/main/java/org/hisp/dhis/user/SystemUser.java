@@ -213,6 +213,11 @@ public class SystemUser implements UserDetails {
   }
 
   @Override
+  public boolean hasPasskeys() {
+    return false;
+  }
+
+  @Override
   public boolean isEmailVerified() {
     return true;
   }

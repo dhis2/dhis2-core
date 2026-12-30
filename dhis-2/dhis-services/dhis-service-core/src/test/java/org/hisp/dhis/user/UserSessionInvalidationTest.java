@@ -36,6 +36,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
 import org.hisp.dhis.attribute.AttributeService;
 import org.hisp.dhis.cache.Cache;
 import org.hisp.dhis.cache.CacheProvider;
@@ -44,6 +45,9 @@ import org.hisp.dhis.message.MessageSender;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.security.PasswordManager;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.security.passkey.PasskeyRelyingPartyConfig;
+import org.hisp.dhis.security.passkey.WebAuthnCredentialStore;
+import org.hisp.dhis.setting.SystemSettings;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,7 +60,8 @@ import org.springframework.web.client.RestTemplate;
 /**
  * Unit test of {@link DefaultUserService#invalidateUserSessions(String)}. Verifies that sessions
  * registered with a fully populated principal are expired when looked up with a thin username-only
- * principal, and that no user is loaded from the store in the process.
+ * principal, and that no user is loaded from the store in the process. Also verifies that building
+ * a principal needs no passkey lookup when passkeys are disabled.
  *
  * @author Morten Svanæs <msvanaes@dhis2.org>
  */
@@ -81,6 +86,8 @@ class UserSessionInvalidationTest {
   @Mock private AclService aclService;
   @Mock private OrganisationUnitService organisationUnitService;
   @Mock private AttributeService attributeService;
+  @Mock private PasskeyRelyingPartyConfig passkeyRelyingParty;
+  @Mock private WebAuthnCredentialStore passkeyStore;
   @Mock private Cache<String> userDisplayNameCache;
   @Mock private Cache<Integer> userFailedLoginAttemptCache;
   @Mock private Cache<Integer> userAccountRecoverAttemptCache;
@@ -112,7 +119,21 @@ class UserSessionInvalidationTest {
             aclService,
             organisationUnitService,
             sessionRegistry,
-            attributeService);
+            attributeService,
+            passkeyRelyingParty,
+            passkeyStore);
+  }
+
+  @Test
+  void principalIsBuiltWithoutPasskeyLookupWhenPasskeysAreDisabled() {
+    User user = new User();
+    user.setUsername("alice");
+    when(settingsProvider.getCurrentSettings()).thenReturn(SystemSettings.of(Map.of()));
+    when(passkeyRelyingParty.isEnabled()).thenReturn(false);
+
+    assertFalse(userService.createUserDetails(user).hasPasskeys());
+
+    verifyNoInteractions(passkeyStore);
   }
 
   @Test

@@ -54,6 +54,8 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.security.PasswordManager;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.security.passkey.PasskeyRelyingPartyConfig;
+import org.hisp.dhis.security.passkey.WebAuthnCredentialStore;
 import org.hisp.dhis.setting.SystemSettings;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +92,8 @@ class UserAuthorizationLookupTest {
   @Mock private AclService aclService;
   @Mock private OrganisationUnitService organisationUnitService;
   @Mock private AttributeService attributeService;
+  @Mock private PasskeyRelyingPartyConfig passkeyRelyingParty;
+  @Mock private WebAuthnCredentialStore passkeyStore;
   @Mock private UserDetails currentUser;
   @Mock private SystemSettings settings;
 
@@ -111,7 +115,9 @@ class UserAuthorizationLookupTest {
             aclService,
             organisationUnitService,
             new SessionRegistryImpl(),
-            attributeService);
+            attributeService,
+            passkeyRelyingParty,
+            passkeyStore);
   }
 
   @Test

@@ -53,6 +53,8 @@ import org.hisp.dhis.message.MessageSender;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.security.PasswordManager;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.security.passkey.PasskeyRelyingPartyConfig;
+import org.hisp.dhis.security.passkey.WebAuthnCredentialStore;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.setting.UserSettings;
 import org.junit.jupiter.api.AfterEach;
@@ -84,6 +86,8 @@ class UserReplicationServiceTest {
   @Mock private OrganisationUnitService organisationUnitService;
   @Mock private SessionRegistry sessionRegistry;
   @Mock private AttributeService attributeService;
+  @Mock private PasskeyRelyingPartyConfig passkeyRelyingParty;
+  @Mock private WebAuthnCredentialStore passkeyStore;
   @Mock private Cache<String> userDisplayNameCache;
   @Mock private Cache<Integer> userFailedLoginAttemptCache;
   @Mock private Cache<Integer> userAccountRecoverAttemptCache;
@@ -115,7 +119,9 @@ class UserReplicationServiceTest {
             aclService,
             organisationUnitService,
             sessionRegistry,
-            attributeService);
+            attributeService,
+            passkeyRelyingParty,
+            passkeyStore);
   }
 
   @AfterEach

@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import javax.annotation.CheckForNull;
 import lombok.RequiredArgsConstructor;
+import org.hisp.dhis.security.passkey.PasskeyRelyingPartyConfig;
 import org.hisp.dhis.security.twofa.TwoFactorType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -66,7 +67,17 @@ public class TwoFactorAuditQueryService {
   private static final String ACTIVE_ACCOUNT_FILTER =
       " AND disabled = false AND invitation = false";
 
+  /**
+   * A passkey needs the device and a PIN or biometrics, so it satisfies a two-factor requirement.
+   * Passkeys of another relying party ID can not be used, and none can when passkeys are off.
+   */
+  private static final String HAS_PASSKEY_SQL =
+      "EXISTS (SELECT 1 FROM webauthn_credential c"
+          + " WHERE c.userinfoid = userinfo.userinfoid AND c.rp_id = ?)";
+
   private final JdbcTemplate jdbcTemplate;
+
+  private final PasskeyRelyingPartyConfig relyingParty;
 
   /** Returns the row count of active users grouped by {@code twofactortype}. */
   public Map<TwoFactorType, Long> countByType() {
@@ -96,32 +107,49 @@ public class TwoFactorAuditQueryService {
 
   /**
    * Returns the count of active users holding the {@code ALL} authority and how many of them have
-   * no active 2FA.
+   * neither active 2FA nor a passkey.
    */
   public PrivilegedCounts countPrivileged() {
     String sql =
         "SELECT COUNT(DISTINCT urm.userid) AS with_all,"
             + " COUNT(DISTINCT urm.userid) FILTER ("
-            + "   WHERE COALESCE(u.twofactortype, 'NOT_ENABLED') NOT IN "
+            + "   WHERE COALESCE(userinfo.twofactortype, 'NOT_ENABLED') NOT IN "
             + ENABLED_TYPES_SQL_LIST
+            + " AND NOT "
+            + HAS_PASSKEY_SQL
             + " ) AS with_all_missing"
             + " FROM userrolemembers urm"
             + " JOIN userroleauthorities ura ON ura.userroleid = urm.userroleid"
-            + " JOIN userinfo u ON u.userinfoid = urm.userid"
+            + " JOIN userinfo ON userinfo.userinfoid = urm.userid"
             + " WHERE ura.authority = 'ALL'"
-            + " AND u.disabled = false AND u.invitation = false";
+            + ACTIVE_ACCOUNT_FILTER;
     PrivilegedCounts counts =
         jdbcTemplate.queryForObject(
-            sql, (rs, n) -> new PrivilegedCounts(rs.getLong(1), rs.getLong(2)));
+            sql,
+            (rs, n) -> new PrivilegedCounts(rs.getLong(1), rs.getLong(2)),
+            relyingParty.getRpId());
     return counts == null ? new PrivilegedCounts(0L, 0L) : counts;
   }
 
-  /** Returns the number of active users matching the given filter. */
+  /** Returns the number of active users with at least one passkey they can sign in with. */
+  public long countWithPasskeys() {
+    Long count =
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM userinfo WHERE " + HAS_PASSKEY_SQL + ACTIVE_ACCOUNT_FILTER,
+            Long.class,
+            relyingParty.getRpId());
+    return count == null ? 0 : count;
+  }
+
+  /**
+   * Returns the number of active users matching the given filter. Users with a passkey count as
+   * {@link TwoFactorAuditStatus#ENABLED}.
+   */
   public int count(TwoFactorAuditStatus status, @CheckForNull List<TwoFactorType> types) {
     StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM userinfo WHERE 1=1");
     sql.append(ACTIVE_ACCOUNT_FILTER);
     List<Object> params = new ArrayList<>();
-    appendStatusClause(sql, status);
+    appendStatusClause(sql, params, status);
     appendTypeClause(sql, params, types);
     Integer count = jdbcTemplate.queryForObject(sql.toString(), Integer.class, params.toArray());
     return count == null ? 0 : count;
@@ -137,10 +165,13 @@ public class TwoFactorAuditQueryService {
     StringBuilder sql =
         new StringBuilder(
             "SELECT uid, username, name, twofactortype, lastlogin,"
-                + " email, disabled, invitation FROM userinfo WHERE 1=1");
+                + " email, disabled, invitation, "
+                + HAS_PASSKEY_SQL
+                + " AS haspasskeys FROM userinfo WHERE 1=1");
     sql.append(ACTIVE_ACCOUNT_FILTER);
     List<Object> params = new ArrayList<>();
-    appendStatusClause(sql, status);
+    params.add(relyingParty.getRpId());
+    appendStatusClause(sql, params, status);
     appendTypeClause(sql, params, types);
     sql.append(" ORDER BY username");
     if (limit >= 0) {
@@ -160,25 +191,23 @@ public class TwoFactorAuditQueryService {
                 rs.getTimestamp("lastlogin"),
                 rs.getString("email"),
                 rs.getBoolean("disabled"),
-                rs.getBoolean("invitation")));
+                rs.getBoolean("invitation"),
+                rs.getBoolean("haspasskeys")));
   }
 
-  private static void appendStatusClause(StringBuilder sql, TwoFactorAuditStatus status) {
-    switch (status) {
-      case ENABLED ->
-          sql.append(" AND ")
-              .append(EFFECTIVE_TYPE_SQL)
-              .append(" IN ")
-              .append(ENABLED_TYPES_SQL_LIST);
-      case DISABLED ->
-          sql.append(" AND ")
-              .append(EFFECTIVE_TYPE_SQL)
-              .append(" NOT IN ")
-              .append(ENABLED_TYPES_SQL_LIST);
-      case ALL -> {
-        // no-op
-      }
+  private void appendStatusClause(
+      StringBuilder sql, List<Object> params, TwoFactorAuditStatus status) {
+    if (status == TwoFactorAuditStatus.ALL) {
+      return;
     }
+    sql.append(status == TwoFactorAuditStatus.ENABLED ? " AND (" : " AND NOT (")
+        .append(EFFECTIVE_TYPE_SQL)
+        .append(" IN ")
+        .append(ENABLED_TYPES_SQL_LIST)
+        .append(" OR ")
+        .append(HAS_PASSKEY_SQL)
+        .append(")");
+    params.add(relyingParty.getRpId());
   }
 
   private static void appendTypeClause(
@@ -211,5 +240,6 @@ public class TwoFactorAuditQueryService {
       Date lastLogin,
       String email,
       boolean disabled,
-      boolean invitation) {}
+      boolean invitation,
+      boolean hasPasskeys) {}
 }

@@ -1,0 +1,9 @@
+$object.i18n.getString( "email_passkey_greeting" ) ${object.fullName},
+
+${object.change}
+
+$object.i18n.getString( "email_passkey_warning" )
+
+
+$object.i18n.getString( "email_passkey_ending" )
+${object.applicationTitle}
