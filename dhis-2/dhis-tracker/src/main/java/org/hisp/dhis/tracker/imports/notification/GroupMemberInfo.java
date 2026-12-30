@@ -32,9 +32,9 @@ package org.hisp.dhis.tracker.imports.notification;
 /**
  * Pre-fetched user group member data for notification recipient resolution. A user with multiple
  * org units produces multiple entries (one per org unit). The hierarchy/parent filter checks all
- * entries and the results are deduplicated by userId before creating User references.
+ * entries and the results are deduplicated by userId before loading the users.
  *
- * @param userId database ID for entityManager.getReference()
+ * @param userId database ID for entityManager.find()
  * @param orgUnitUid UID of one of the user's org units (for hierarchy/parent filter)
  */
 public record GroupMemberInfo(long userId, String orgUnitUid) {}

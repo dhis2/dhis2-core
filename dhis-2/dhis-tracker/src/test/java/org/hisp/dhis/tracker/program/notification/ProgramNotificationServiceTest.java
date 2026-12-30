@@ -248,6 +248,34 @@ class ProgramNotificationServiceTest extends TrackerTestBase {
     MockMessage mockMessage = sentInternalMessages.iterator().next();
 
     assertTrue(mockMessage.users.contains(userB));
+    assertFalse(mockMessage.users.contains(userA));
+    assertTrue(
+        userGroup.getMembers().contains(userA),
+        "a disabled user must stay a member of the recipient user group");
+  }
+
+  @Test
+  void testUserGroupRecipientWithoutUserGroup() {
+    when(manager.get(eq(Enrollment.class), any(Long.class)))
+        .thenReturn(enrollments.iterator().next());
+
+    when(messageService.sendMessage(any()))
+        .thenAnswer(
+            invocation -> {
+              sentInternalMessages.add(new MockMessage(invocation.getArguments()));
+              return 40L;
+            });
+
+    when(programNotificationRenderer.render(any(Enrollment.class), any(NotificationTemplate.class)))
+        .thenReturn(notificationMessage);
+
+    programNotificationTemplate.setNotificationRecipient(ProgramNotificationRecipient.USER_GROUP);
+    programNotificationTemplate.setRecipientUserGroup(null);
+
+    programNotificationService.sendEnrollmentNotifications(enrollments.iterator().next().getId());
+
+    assertEquals(1, sentInternalMessages.size());
+    assertTrue(sentInternalMessages.iterator().next().users.isEmpty());
   }
 
   @Test
@@ -472,7 +500,7 @@ class ProgramNotificationServiceTest extends TrackerTestBase {
     programNotificationTemplate.setRecipientUserGroup(userGroup);
 
     Map<Long, Set<GroupMemberInfo>> context = userGroupContext(userGroup, userB);
-    when(entityManager.getReference(User.class, userB.getId())).thenReturn(userB);
+    when(entityManager.find(User.class, userB.getId())).thenReturn(userB);
 
     programNotificationService.sendNotification(programNotificationTemplate, trackerEvent, context);
 
@@ -496,10 +524,72 @@ class ProgramNotificationServiceTest extends TrackerTestBase {
     programNotificationTemplate.setNotificationRecipient(ProgramNotificationRecipient.USER_GROUP);
     programNotificationTemplate.setRecipientUserGroup(userGroup);
 
-    programNotificationService.sendNotification(programNotificationTemplate, singleEvent, Map.of());
+    Map<Long, Set<GroupMemberInfo>> context = userGroupContext(userGroup, userA, userB);
+    when(entityManager.find(User.class, userB.getId())).thenReturn(userB);
+
+    programNotificationService.sendNotification(programNotificationTemplate, singleEvent, context);
 
     assertEquals(1, sentInternalMessages.size());
-    assertTrue(sentInternalMessages.iterator().next().users.contains(userB));
+    assertEquals(Set.of(userB), sentInternalMessages.iterator().next().users);
+    assertTrue(
+        userGroup.getMembers().contains(userA),
+        "a disabled user must stay a member of the recipient user group");
+  }
+
+  @Test
+  void shouldNotNotifyUserDisabledAfterGroupMembersWereFetched() {
+    when(messageService.sendMessage(any()))
+        .thenAnswer(
+            invocation -> {
+              sentInternalMessages.add(new MockMessage(invocation.getArguments()));
+              return 40L;
+            });
+
+    when(singleEventNotificationRenderer.render(
+            any(SingleEvent.class), any(NotificationTemplate.class)))
+        .thenReturn(notificationMessage);
+
+    programNotificationTemplate.setNotificationRecipient(ProgramNotificationRecipient.USER_GROUP);
+    programNotificationTemplate.setRecipientUserGroup(userGroup);
+
+    Map<Long, Set<GroupMemberInfo>> context = userGroupContext(userGroup, userB);
+    userB.setDisabled(true);
+    when(entityManager.find(User.class, userB.getId())).thenReturn(userB);
+
+    programNotificationService.sendNotification(programNotificationTemplate, singleEvent, context);
+
+    assertEquals(1, sentInternalMessages.size());
+    assertEquals(Set.of(), sentInternalMessages.iterator().next().users);
+  }
+
+  @Test
+  void shouldNotNotifyUserWithoutOrgUnitForSingleEventAtRootWhenTemplateIsParentOnly() {
+    when(messageService.sendMessage(any()))
+        .thenAnswer(
+            invocation -> {
+              sentInternalMessages.add(new MockMessage(invocation.getArguments()));
+              return 40L;
+            });
+
+    when(singleEventNotificationRenderer.render(
+            any(SingleEvent.class), any(NotificationTemplate.class)))
+        .thenReturn(notificationMessage);
+
+    programNotificationTemplate.setNotificationRecipient(ProgramNotificationRecipient.USER_GROUP);
+    programNotificationTemplate.setRecipientUserGroup(userGroup);
+    lvlTwoLeftLeft.setPath("/" + lvlTwoLeftLeft.getUid());
+    userB.getOrganisationUnits().clear();
+    Map<Long, Set<GroupMemberInfo>> context = userGroupContext(userGroup, userB);
+    when(entityManager.find(User.class, userB.getId())).thenReturn(userB);
+
+    programNotificationTemplate.setNotifyParentOrganisationUnitOnly(false);
+    programNotificationService.sendNotification(programNotificationTemplate, singleEvent, context);
+    programNotificationTemplate.setNotifyParentOrganisationUnitOnly(true);
+    programNotificationService.sendNotification(programNotificationTemplate, singleEvent, context);
+
+    assertEquals(2, sentInternalMessages.size());
+    assertEquals(Set.of(userB), sentInternalMessages.get(0).users);
+    assertEquals(Set.of(), sentInternalMessages.get(1).users);
   }
 
   @Test
