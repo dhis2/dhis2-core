@@ -31,7 +31,6 @@ package org.hisp.dhis.common;
 
 import static org.hisp.dhis.analytics.QueryKey.NV;
 import static org.hisp.dhis.analytics.QueryKey.isNoValue;
-import static org.hisp.dhis.analytics.QueryKey.noValueKeyword;
 import static org.hisp.dhis.common.QueryOperator.EQ;
 import static org.hisp.dhis.common.QueryOperator.EW;
 import static org.hisp.dhis.common.QueryOperator.GE;
@@ -59,7 +58,6 @@ import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import lombok.Getter;
 import lombok.Setter;
-import org.apache.commons.lang3.StringUtils;
 
 /**
  * @author Lars Helge Overland
@@ -155,8 +153,7 @@ public class QueryFilter {
 
     if (operatorFunction != null) {
       return operatorFunction.apply(
-          StringUtils.trimToEmpty(filter).equalsIgnoreCase(noValueKeyword(isOptionSet))
-              && isOperatorSubstitutionAllowed);
+          isNoValue(operator, filter, isOptionSet) && isOperatorSubstitutionAllowed);
     }
 
     return null;
@@ -184,7 +181,7 @@ public class QueryFilter {
     if (operator.isLike()) {
       return "'%" + encodedFilter.replace("_", "\\_").replace("%", "\\%") + "%'";
     } else if (operator.isEqualTo()) {
-      if (isNoValue(encodedFilter, isOptionSet) && isNullValueSubstitutionAllowed) {
+      if (isNoValue(operator, encodedFilter, isOptionSet) && isNullValueSubstitutionAllowed) {
         return "null";
       }
     } else if (IN == operator) {
