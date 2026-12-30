@@ -181,6 +181,20 @@ public class Dhis2OAuth2AuthorizationServiceImpl
 
   @Transactional
   @Override
+  public void addAttributes(String authorizationCode, Map<String, Object> attributes) {
+    // Hibernate writes all columns, so without the lock a concurrent update of the row is lost
+    Dhis2OAuth2Authorization entity =
+        this.authorizationStore.getByAuthorizationCodeForUpdate(authorizationCode);
+    if (entity == null) {
+      return;
+    }
+    Map<String, Object> merged = new LinkedHashMap<>(parseMap(entity.getAttributes()));
+    merged.putAll(attributes);
+    entity.setAttributes(writeMap(merged));
+  }
+
+  @Transactional
+  @Override
   public void delete(String uid) {
     Assert.hasText(uid, "uid cannot be empty");
     this.authorizationStore.deleteByUID(uid);
@@ -245,7 +259,7 @@ public class Dhis2OAuth2AuthorizationServiceImpl
    */
   private OAuth2Authorization toObject(Dhis2OAuth2Authorization entity) {
     RegisteredClient registeredClient =
-        this.clientRepository.findByUID(entity.getRegisteredClientId());
+        this.clientRepository.findById(entity.getRegisteredClientId());
     if (registeredClient == null) {
       throw new DataRetrievalFailureException(
           "The RegisteredClient with id '"
@@ -487,7 +501,9 @@ public class Dhis2OAuth2AuthorizationServiceImpl
    * SAS 7 JwtGenerator requires a {@link FactorGrantedAuthority} to derive OIDC {@code auth_time}
    * when a SessionRegistry is present. Older persisted principals (and some login paths) may lack
    * one after JSON round-trip; re-attach a synthetic password factor so token exchange does not
-   * fail with "authenticationTime cannot be null".
+   * fail with "authenticationTime cannot be null". Its issue time is the time of this read, not the
+   * login time: the authorization server sets {@code auth_time} from the session that authorized
+   * the client, and uses this value only for authorizations stored without that session.
    */
   private static void ensureFactorGrantedAuthority(Map<String, Object> attributes) {
     Object principal = attributes.get(java.security.Principal.class.getName());

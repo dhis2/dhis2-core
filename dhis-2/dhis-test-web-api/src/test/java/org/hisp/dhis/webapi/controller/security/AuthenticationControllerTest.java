@@ -64,7 +64,6 @@ import org.hisp.dhis.test.webapi.AuthenticationApiTestBase;
 import org.hisp.dhis.test.webapi.json.domain.JsonLoginResponse;
 import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
 import org.hisp.dhis.user.User;
-import org.hisp.dhis.user.UserDetails;
 import org.jboss.aerogear.security.otp.Totp;
 import org.jboss.aerogear.security.otp.api.Base32;
 import org.junit.jupiter.api.AfterEach;
@@ -771,10 +770,7 @@ class AuthenticationControllerTest extends AuthenticationApiTestBase {
     assertNotNull(response);
 
     assertEquals(1, sessionRegistry.getAllPrincipals().size());
-    UserDetails actual = (UserDetails) sessionRegistry.getAllPrincipals().get(0);
-
-    assertNotNull(actual);
-    assertEquals("admin", actual.getUsername());
+    assertEquals("admin", sessionRegistry.getAllPrincipals().get(0));
   }
 
   private void loginWith2FACode(String code) {
