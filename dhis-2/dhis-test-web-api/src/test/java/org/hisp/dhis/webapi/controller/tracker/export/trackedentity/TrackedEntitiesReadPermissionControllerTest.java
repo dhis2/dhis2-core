@@ -29,7 +29,6 @@
  */
 package org.hisp.dhis.webapi.controller.tracker.export.trackedentity;
 
-import static org.hisp.dhis.test.utils.Assertions.assertContains;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -52,7 +51,6 @@ import org.hisp.dhis.tracker.model.RelationshipItem;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserRole;
-import org.hisp.dhis.webapi.controller.tracker.JsonImportReport;
 import org.hisp.dhis.webapi.controller.tracker.TestSetup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -327,44 +325,6 @@ class TrackedEntitiesReadPermissionControllerTest extends PostgresControllerInte
             .content(HttpStatus.OK);
 
     assertFalse(trackedEntity.has("readPermission"));
-  }
-
-  @Test
-  void shouldFailToImportRelationshipToTrackedEntityWhenGranularAccessIsEnabledAndUserHasNoToken() {
-    RelationshipType relationshipType =
-        manager.get(RelationshipType.class, TE_TO_TE_RELATIONSHIP_TYPE);
-    relationshipType.setBidirectional(false);
-    relationshipType.getSharing().setPublicAccess("rwrw----");
-    manager.update(relationshipType);
-    setReadPermission(TE, "u_" + USER);
-    enableGranularAccess();
-    switchContextToUser(user);
-
-    JsonImportReport report =
-        POST(
-                "/tracker?async=false",
-                """
-                {
-                  "relationships": [
-                    {
-                      "relationshipType": "%s",
-                      "from": {"trackedEntity": {"trackedEntity": "%s"}},
-                      "to": {"trackedEntity": {"trackedEntity": "%s"}}
-                    }
-                  ]
-                }
-                """
-                    .formatted(TE_TO_TE_RELATIONSHIP_TYPE, TE, OTHER_TE))
-            .content(HttpStatus.CONFLICT)
-            .as(JsonImportReport.class);
-
-    String message =
-        report.getList("validationReport.errorReports", JsonObject.class).stream()
-            .filter(e -> "E1327".equals(e.getString("errorCode").string()))
-            .map(e -> e.getString("message").string())
-            .findFirst()
-            .orElseThrow(() -> new AssertionError("expected E1327 in " + report));
-    assertContains(OTHER_TE, message);
   }
 
   @Test

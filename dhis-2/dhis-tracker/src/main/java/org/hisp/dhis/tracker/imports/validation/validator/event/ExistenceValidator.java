@@ -32,6 +32,7 @@ package org.hisp.dhis.tracker.imports.validation.validator.event;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1030;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1032;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1082;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.isHidden;
 
 import org.hisp.dhis.common.SoftDeletableEntity;
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
@@ -52,6 +53,13 @@ class ExistenceValidator implements Validator<org.hisp.dhis.tracker.imports.doma
     TrackerImportStrategy importStrategy = bundle.getStrategy(event);
 
     SoftDeletableEntity existingEvent = getExistingEvent(event, bundle.getPreheat());
+
+    if (importStrategy.isUpdateOrDelete()
+        && existingEvent instanceof org.hisp.dhis.tracker.model.TrackerEvent trackerEvent
+        && isHidden(bundle, trackerEvent)) {
+      reporter.addError(event, E1032, event.getEvent());
+      return;
+    }
 
     // If the event is soft-deleted no operation is allowed
     if (existingEvent != null && existingEvent.isDeleted()) {

@@ -30,12 +30,13 @@
 package org.hisp.dhis.webapi.controller.tracker.view;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import java.util.List;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hisp.dhis.common.OpenApi;
+import org.hisp.dhis.common.UID;
 
 @OpenApi.Shared(name = "TrackerReadPermission")
 @Data
@@ -46,7 +47,7 @@ public class ReadPermission {
   @JsonProperty("public")
   private boolean publicAccess;
 
-  @JsonProperty private List<String> users;
+  @JsonProperty private Set<UID> users;
 
-  @JsonProperty private List<String> userGroups;
+  @JsonProperty private Set<UID> userGroups;
 }

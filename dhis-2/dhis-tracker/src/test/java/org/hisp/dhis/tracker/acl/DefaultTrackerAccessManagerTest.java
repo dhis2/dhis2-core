@@ -29,19 +29,37 @@
  */
 package org.hisp.dhis.tracker.acl;
 
+import static org.hisp.dhis.test.TestBase.createOrganisationUnit;
 import static org.hisp.dhis.test.TestBase.createPersonToPersonRelationshipType;
 import static org.hisp.dhis.test.TestBase.createProgram;
+import static org.hisp.dhis.test.TestBase.createProgramStage;
 import static org.hisp.dhis.test.TestBase.createTrackedEntityType;
 import static org.hisp.dhis.test.utils.Assertions.assertIsEmpty;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1063;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4019;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
+import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.external.conf.ConfigurationKey;
+import org.hisp.dhis.external.conf.DhisConfigurationProvider;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
+import org.hisp.dhis.program.Program;
+import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.relationship.RelationshipType;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.trackedentity.TrackedEntityType;
+import org.hisp.dhis.tracker.imports.validation.ValidationCode;
+import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.Relationship;
 import org.hisp.dhis.tracker.model.RelationshipItem;
+import org.hisp.dhis.tracker.model.TrackedEntity;
+import org.hisp.dhis.tracker.model.TrackerEvent;
 import org.hisp.dhis.user.SystemUser;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.user.UserDetails;
@@ -58,6 +76,7 @@ class DefaultTrackerAccessManagerTest {
   @Mock private AclService aclService;
   @Mock private TrackerOwnershipManager ownershipAccessManager;
   @Mock private TrackerProgramService trackerProgramService;
+  @Mock private DhisConfigurationProvider config;
 
   @InjectMocks private DefaultTrackerAccessManager trackerAccessManager;
 
@@ -98,6 +117,69 @@ class DefaultTrackerAccessManagerTest {
 
     assertEquals(1, errors.size());
     assertEquals(E4019, errors.get(0).validationCode());
+  }
+
+  @Test
+  void shouldReturnE1063WhenUserHasNoReadPermissionToTrackedEntity() {
+    when(config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED)).thenReturn(true);
+
+    assertAll(
+        writeErrors("u_otherUser").entrySet().stream()
+            .map(e -> () -> assertTrue(e.getValue().contains(E1063), e.toString())));
+  }
+
+  @Test
+  void shouldNotReturnE1063WhenUserHasReadPermissionToTrackedEntity() {
+    when(config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED)).thenReturn(true);
+
+    assertAll(
+        writeErrors("u_userA").entrySet().stream()
+            .map(e -> () -> assertFalse(e.getValue().contains(E1063), e.toString())));
+  }
+
+  /**
+   * Returns the error codes of updating a tracked entity with the given read permission, and its
+   * enrollment, event and relationship, as user {@code userA}.
+   */
+  private Map<String, List<ValidationCode>> writeErrors(String readPermission) {
+    UserDetails user = userDetails("userA");
+    OrganisationUnit orgUnit = createOrganisationUnit('A');
+    CategoryOptionCombo aoc = new CategoryOptionCombo();
+    aoc.setUid("aocUid00001");
+    TrackedEntityType trackedEntityType = createTrackedEntityType('A');
+    Program program = createProgram('A');
+    program.setTrackedEntityType(trackedEntityType);
+    ProgramStage programStage = createProgramStage('A', program);
+
+    TrackedEntity trackedEntity = new TrackedEntity();
+    trackedEntity.setUid("teUid000001");
+    trackedEntity.setTrackedEntityType(trackedEntityType);
+    trackedEntity.setOrganisationUnit(orgUnit);
+    trackedEntity.setReadPermission(new String[] {readPermission});
+
+    Enrollment enrollment = new Enrollment();
+    enrollment.setTrackedEntity(trackedEntity);
+    enrollment.setProgram(program);
+    enrollment.setOrganisationUnit(orgUnit);
+    enrollment.setAttributeOptionCombo(aoc);
+
+    TrackerEvent event = new TrackerEvent();
+    event.setEnrollment(enrollment);
+    event.setProgramStage(programStage);
+    event.setOrganisationUnit(orgUnit);
+    event.setAttributeOptionCombo(aoc);
+
+    relationship.getFrom().setTrackedEntity(trackedEntity);
+
+    return Map.of(
+        "trackedEntity", codes(trackerAccessManager.canUpdate(user, trackedEntity, orgUnit, null)),
+        "enrollment", codes(trackerAccessManager.canUpdate(user, enrollment, orgUnit, aoc)),
+        "event", codes(trackerAccessManager.canUpdate(user, event, orgUnit, aoc)),
+        "relationship", codes(trackerAccessManager.canDelete(user, relationship)));
+  }
+
+  private static List<ValidationCode> codes(List<ErrorMessage> errors) {
+    return errors.stream().map(ErrorMessage::validationCode).toList();
   }
 
   private static UserDetails userDetails(String uid) {

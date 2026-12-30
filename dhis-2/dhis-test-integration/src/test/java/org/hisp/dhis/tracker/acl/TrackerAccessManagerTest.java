@@ -330,7 +330,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     assertNoErrors(trackerAccessManager.canRead(userDetails, te));
     // can write te
     assertNoErrorMessages(
-        trackerAccessManager.canUpdate(userDetails, te, te.getOrganisationUnit()));
+        trackerAccessManager.canUpdate(userDetails, te, te.getOrganisationUnit(), null));
   }
 
   @Test
@@ -349,7 +349,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     assertNoErrors(trackerAccessManager.canRead(userDetails, te));
     // Can write
     assertNoErrorMessages(
-        trackerAccessManager.canUpdate(userDetails, te, te.getOrganisationUnit()));
+        trackerAccessManager.canUpdate(userDetails, te, te.getOrganisationUnit(), null));
   }
 
   @Test
@@ -367,7 +367,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     assertHasErrorMessage(trackerAccessManager.canRead(userDetails, te), E1324);
     // Cannot write
     assertHasErrorMessage(
-        trackerAccessManager.canUpdate(userDetails, te, te.getOrganisationUnit()), E1324);
+        trackerAccessManager.canUpdate(userDetails, te, te.getOrganisationUnit(), null), E1324);
   }
 
   @Test
@@ -384,7 +384,7 @@ class TrackerAccessManagerTest extends PostgresIntegrationTestBase {
     assertNoErrors(trackerAccessManager.canRead(userDetails, trackedEntityA));
     assertHasErrorMessage(
         trackerAccessManager.canUpdate(
-            userDetails, trackedEntityA, trackedEntityA.getOrganisationUnit()),
+            userDetails, trackedEntityA, trackedEntityA.getOrganisationUnit(), null),
         ValidationCode.E1001);
   }
 

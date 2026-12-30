@@ -32,6 +32,7 @@ package org.hisp.dhis.tracker.imports.validation.validator.trackedentity;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1002;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1063;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1114;
+import static org.hisp.dhis.tracker.imports.validation.validator.ValidationUtils.isHidden;
 
 import org.hisp.dhis.tracker.imports.TrackerImportStrategy;
 import org.hisp.dhis.tracker.imports.bundle.TrackerBundle;
@@ -52,6 +53,11 @@ class ExistenceValidator implements Validator<org.hisp.dhis.tracker.imports.doma
 
     TrackedEntity existingTe =
         bundle.getPreheat().getTrackedEntity(trackedEntity.getTrackedEntity());
+
+    if (isHidden(bundle, existingTe) && importStrategy.isUpdate()) {
+      reporter.addError(trackedEntity, E1063, trackedEntity.getTrackedEntity());
+      return;
+    }
 
     // If the tracked entity is soft-deleted no operation is allowed
     if (existingTe != null && existingTe.isDeleted()) {
