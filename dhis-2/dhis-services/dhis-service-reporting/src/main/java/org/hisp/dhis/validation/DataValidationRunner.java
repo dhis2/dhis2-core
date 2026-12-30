@@ -351,7 +351,7 @@ public class DataValidationRunner {
       if (!results.isEmpty()) {
         // the results are collected for this thread first and now
         // copied to the concurrent "global" results list
-        context.getValidationResults().addAll(results);
+        context.addValidationResults(results);
       }
     }
 

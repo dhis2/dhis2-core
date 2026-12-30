@@ -31,12 +31,16 @@ package org.hisp.dhis.validation;
 
 import static java.util.Objects.requireNonNull;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.hisp.dhis.category.CategoryOption;
@@ -64,7 +68,15 @@ import org.hisp.dhis.period.Period;
 public class ValidationRunContext {
   public static final int ORG_UNITS_PER_TASK = 500;
 
+  @Getter(AccessLevel.NONE)
   private final Queue<ValidationResult> validationResults = new ConcurrentLinkedQueue<>();
+
+  /**
+   * The number of results in {@link #validationResults}. {@link ConcurrentLinkedQueue#size()} walks
+   * the whole queue, and {@link #isAnalysisComplete()} runs for every rule and org unit.
+   */
+  @Getter(AccessLevel.NONE)
+  private final AtomicInteger validationResultCount = new AtomicInteger();
 
   private final List<OrganisationUnit> orgUnits;
 
@@ -160,8 +172,21 @@ public class ValidationRunContext {
     return (orgUnits.size() + ORG_UNITS_PER_TASK - 1) / ORG_UNITS_PER_TASK;
   }
 
+  /**
+   * @return the results found so far, read-only: add results with {@link
+   *     #addValidationResults(Collection)} so that the count stays right
+   */
+  public Collection<ValidationResult> getValidationResults() {
+    return Collections.unmodifiableCollection(validationResults);
+  }
+
+  public void addValidationResults(Collection<ValidationResult> results) {
+    validationResults.addAll(results);
+    validationResultCount.addAndGet(results.size());
+  }
+
   public boolean isAnalysisComplete() {
-    return validationResults.size() >= maxResults;
+    return validationResultCount.get() >= maxResults;
   }
 
   public boolean processExpressionDetails() {
