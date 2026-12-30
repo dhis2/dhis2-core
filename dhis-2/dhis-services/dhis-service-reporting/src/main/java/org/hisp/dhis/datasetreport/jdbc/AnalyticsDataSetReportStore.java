@@ -78,6 +78,7 @@ public class AnalyticsDataSetReportStore implements DataSetReportStore {
     List<DataElement> dataElements = new ArrayList<>(dataSet.getDataElements());
 
     FilterUtils.filter(dataElements, AggregatableDataElementFilter.INSTANCE);
+    dataElements.removeIf(de -> de.getValueType().isText());
 
     if (dataElements.isEmpty()) {
       return new HashMap<>();
@@ -124,6 +125,7 @@ public class AnalyticsDataSetReportStore implements DataSetReportStore {
       }
 
       FilterUtils.filter(dataElements, AggregatableDataElementFilter.INSTANCE);
+      dataElements.removeIf(de -> de.getValueType().isText());
 
       if (dataElements.isEmpty() || categories == null || categories.isEmpty()) {
         continue;
@@ -177,6 +179,7 @@ public class AnalyticsDataSetReportStore implements DataSetReportStore {
     List<DataElement> dataElements = new ArrayList<>(dataSet.getDataElements());
 
     FilterUtils.filter(dataElements, AggregatableDataElementFilter.INSTANCE);
+    dataElements.removeIf(de -> de.getValueType().isText());
 
     if (dataElements.isEmpty()) {
       return new HashMap<>();
