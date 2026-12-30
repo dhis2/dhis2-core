@@ -30,6 +30,7 @@
 package org.hisp.dhis.db.sql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -144,6 +145,11 @@ class PostgreSqlBuilderTest {
   @Test
   void testSupportsVacuum() {
     assertTrue(sqlBuilder.supportsVacuum());
+  }
+
+  @Test
+  void testRequiresPivotedAttributeJoin() {
+    assertFalse(sqlBuilder.requiresPivotedAttributeJoin());
   }
 
   // Utilities

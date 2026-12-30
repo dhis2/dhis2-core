@@ -129,6 +129,11 @@ class ClickHouseSqlBuilderTest {
     assertFalse(sqlBuilder.supportsVacuum());
   }
 
+  @Test
+  void testRequiresPivotedAttributeJoin() {
+    assertFalse(sqlBuilder.requiresPivotedAttributeJoin());
+  }
+
   // Utilities
 
   @Test

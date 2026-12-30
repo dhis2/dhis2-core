@@ -62,6 +62,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.commons.lang3.StringUtils;
 import org.hisp.dhis.analytics.AggregationType;
 import org.hisp.dhis.analytics.AnalyticsTableType;
 import org.hisp.dhis.analytics.AnalyticsTableUpdateParams;
@@ -345,6 +346,70 @@ class JdbcEventAnalyticsTableManagerDorisTest {
     verify(jdbcTemplate).execute(populateSql.capture());
     assertTrue(
         populateSql.getValue().contains("and ev.programstageid in (9,12)"), populateSql.getValue());
+  }
+
+  @Test
+  @DisplayName("Attribute values are read with one pivoted join, not with one join per attribute")
+  void testTrackerEventPopulateUsesPivotedAttributeJoin() {
+    Program program = createProgram('A');
+    program.setProgramType(ProgramType.WITH_REGISTRATION);
+    TrackedEntityAttribute teaA = createTrackedEntityAttribute('A', ValueType.TEXT);
+    teaA.setId(31);
+    TrackedEntityAttribute teaB = createTrackedEntityAttribute('B', ValueType.ORGANISATION_UNIT);
+    teaB.setId(32);
+    program.setProgramAttributes(
+        List.of(
+            createProgramTrackedEntityAttribute(program, teaA),
+            createProgramTrackedEntityAttribute(program, teaB)));
+
+    String sql = getPopulateSql(program);
+
+    assertTrue(
+        sql.contains(
+            "left join (select trackedentityid,"
+                + " max(case when trackedentityattributeid = 31 then value end) as `%s`,"
+                    .formatted(teaA.getUid())
+                + " max(case when trackedentityattributeid = 32 then value end) as `%s`"
+                    .formatted(teaB.getUid())
+                + " from trackedentityattributevalue"
+                + " where trackedentityattributeid in (31,32) group by trackedentityid) teav"
+                + " on en.trackedentityid=teav.trackedentityid "),
+        sql);
+    assertEquals(1, StringUtils.countMatches(sql, "trackedentityattributevalue"), sql);
+    assertTrue(sql.contains("teav.`" + teaA.getUid() + "`"), sql);
+    assertTrue(sql.contains("where ou.uid = teav.`" + teaB.getUid() + "`"), sql);
+    assertFalse(sql.contains("`.value"), sql);
+  }
+
+  @Test
+  @DisplayName("A program without attributes has no attribute value join")
+  void testTrackerEventPopulateWithoutAttributesHasNoAttributeJoin() {
+    Program program = createProgram('A');
+    program.setProgramType(ProgramType.WITH_REGISTRATION);
+
+    String sql = getPopulateSql(program);
+
+    assertFalse(sql.contains("trackedentityattributevalue"), sql);
+    assertFalse(sql.contains("teav"), sql);
+  }
+
+  private String getPopulateSql(Program program) {
+    when(configurationService.getConfiguration()).thenReturn(configuration);
+    when(configuration.getDataOutputPeriodTypes())
+        .thenReturn(PERIOD_TYPES.stream().collect(toUnmodifiableSet()));
+    when(idObjectManager.getAllNoAcl(Program.class)).thenReturn(List.of(program));
+    when(periodDataProvider.getAvailableYears(DATABASE)).thenReturn(List.of(2018, 2019));
+    when(jdbcTemplate.queryForList(Mockito.anyString(), Mockito.eq(Integer.class)))
+        .thenReturn(List.of(2018, 2019));
+
+    AnalyticsTableUpdateParams params =
+        AnalyticsTableUpdateParams.newBuilder().startTime(START_TIME).today(today).build();
+    List<AnalyticsTable> tables = subject.getAnalyticsTables(params);
+    subject.populateTable(params, new AnalyticsTablePartition(tables.get(0)));
+
+    ArgumentCaptor<String> populateSql = ArgumentCaptor.forClass(String.class);
+    verify(jdbcTemplate).execute(populateSql.capture());
+    return populateSql.getValue();
   }
 
   @Test
