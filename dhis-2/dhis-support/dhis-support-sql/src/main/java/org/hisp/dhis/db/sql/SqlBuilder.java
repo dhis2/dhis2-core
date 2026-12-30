@@ -234,6 +234,12 @@ public interface SqlBuilder {
    */
   boolean supportsPercentileCont();
 
+  /**
+   * @return true if the DBMS returns null, and not an error, when a cast to a numeric data type
+   *     gets a value which is not numeric.
+   */
+  boolean supportsSafeNumericCast();
+
   // Utilities
 
   /**

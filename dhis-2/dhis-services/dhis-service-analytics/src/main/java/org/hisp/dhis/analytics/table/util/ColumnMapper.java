@@ -201,9 +201,9 @@ public class ColumnMapper {
    */
   public String getColumnExpression(ValueType valueType, String columnExpression) {
     if (valueType.isDecimal()) {
-      return getCastExpression(columnExpression, NUMERIC_REGEXP, sqlBuilder.dataTypeDouble());
+      return getNumericCastExpression(columnExpression, sqlBuilder.dataTypeDouble());
     } else if (valueType.isInteger()) {
-      return getCastExpression(columnExpression, NUMERIC_REGEXP, sqlBuilder.dataTypeBigInt());
+      return getNumericCastExpression(columnExpression, sqlBuilder.dataTypeBigInt());
     } else if (valueType.isBoolean()) {
       return sqlBuilder.ifThenElse(
           columnExpression + " = 'true'", "1", columnExpression + " = 'false'", "0", "null");
@@ -218,6 +218,21 @@ public class ColumnMapper {
     } else {
       return columnExpression;
     }
+  }
+
+  /**
+   * Returns a cast expression to a numeric data type which gives null for values that are not
+   * numeric. The value filter is left out if the DBMS already does this in the cast. The column
+   * expression, which can be an expensive JSON extraction, is then evaluated only once.
+   *
+   * @param columnExpression the column expression.
+   * @param dataType the numeric SQL data type.
+   * @return a cast expression.
+   */
+  private String getNumericCastExpression(String columnExpression, String dataType) {
+    return sqlBuilder.supportsSafeNumericCast()
+        ? String.format("cast(%s as %s)", columnExpression, dataType)
+        : getCastExpression(columnExpression, NUMERIC_REGEXP, dataType);
   }
 
   /**

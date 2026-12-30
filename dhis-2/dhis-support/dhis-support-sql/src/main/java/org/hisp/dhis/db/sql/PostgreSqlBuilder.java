@@ -237,6 +237,11 @@ public class PostgreSqlBuilder extends AbstractSqlBuilder {
     return true;
   }
 
+  @Override
+  public boolean supportsSafeNumericCast() {
+    return false;
+  }
+
   // Utilities
 
   @Override

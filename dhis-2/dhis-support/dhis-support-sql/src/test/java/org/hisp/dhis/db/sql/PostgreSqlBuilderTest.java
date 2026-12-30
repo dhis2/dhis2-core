@@ -30,6 +30,7 @@
 package org.hisp.dhis.db.sql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -135,6 +136,11 @@ class PostgreSqlBuilderTest {
   }
 
   // Capabilities
+
+  @Test
+  void testSupportsSafeNumericCast() {
+    assertFalse(sqlBuilder.supportsSafeNumericCast());
+  }
 
   @Test
   void testSupportsAnalyze() {

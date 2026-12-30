@@ -120,6 +120,11 @@ class ClickHouseSqlBuilderTest {
   // Capabilities
 
   @Test
+  void testSupportsSafeNumericCast() {
+    assertFalse(sqlBuilder.supportsSafeNumericCast());
+  }
+
+  @Test
   void testSupportsAnalyze() {
     assertFalse(sqlBuilder.supportsAnalyze());
   }

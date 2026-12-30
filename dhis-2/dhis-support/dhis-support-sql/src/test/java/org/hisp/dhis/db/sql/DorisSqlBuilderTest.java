@@ -183,6 +183,11 @@ class DorisSqlBuilderTest {
   // Capabilities
 
   @Test
+  void testSupportsSafeNumericCast() {
+    assertTrue(sqlBuilder.supportsSafeNumericCast());
+  }
+
+  @Test
   void testSupportsAnalyze() {
     assertFalse(sqlBuilder.supportsAnalyze());
   }

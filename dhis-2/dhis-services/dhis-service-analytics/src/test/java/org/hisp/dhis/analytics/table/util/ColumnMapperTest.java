@@ -43,6 +43,7 @@ import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.db.model.DataType;
 import org.hisp.dhis.db.model.IndexType;
+import org.hisp.dhis.db.sql.DorisSqlBuilder;
 import org.hisp.dhis.db.sql.PostgreSqlBuilder;
 import org.hisp.dhis.db.sql.SqlBuilder;
 import org.hisp.dhis.option.OptionSet;
@@ -55,6 +56,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 class ColumnMapperTest extends TestBase {
@@ -382,6 +384,43 @@ class ColumnMapperTest extends TestBase {
 
       // Then
       assertEquals("\"" + customUid + "\".value", result);
+    }
+  }
+
+  @Nested
+  @DisplayName("getColumnExpression Tests")
+  class GetColumnExpressionTests {
+
+    @ParameterizedTest
+    @CsvSource({"NUMBER,double", "PERCENTAGE,double", "INTEGER,bigint", "INTEGER_NEGATIVE,bigint"})
+    @DisplayName("Should cast numeric value without a filter on Doris")
+    void shouldCastNumericValueWithoutFilterOnDoris(ValueType valueType, String dataType) {
+      columnMapper.setSqlBuilder(new DorisSqlBuilder("dhis2", "driver"));
+
+      assertEquals(
+          "cast(av.value as " + dataType + ")",
+          columnMapper.getColumnExpression(valueType, "av.value"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"NUMBER,double precision", "INTEGER,bigint"})
+    @DisplayName("Should filter numeric value before the cast on PostgreSQL")
+    void shouldFilterNumericValueOnPostgreSql(ValueType valueType, String dataType) {
+      assertEquals(
+          "case when av.value ~* '^(-?[0-9]+)(\\.[0-9]+)?$' then cast(av.value as "
+              + dataType
+              + ") end",
+          columnMapper.getColumnExpression(valueType, "av.value"));
+    }
+
+    @Test
+    @DisplayName("Should keep the filter for date values on Doris")
+    void shouldFilterDateValueOnDoris() {
+      columnMapper.setSqlBuilder(new DorisSqlBuilder("dhis2", "driver"));
+
+      String expression = columnMapper.getColumnExpression(ValueType.DATE, "av.value");
+
+      assertTrue(expression.startsWith("case when av.value regexp"), expression);
     }
   }
 
