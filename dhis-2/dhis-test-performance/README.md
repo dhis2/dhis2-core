@@ -332,6 +332,56 @@ Available properties:
 | `fields` | `id,name,users[id,name,userRoles[id,name]]` | `fields` query param (the DHIS2-21867 repro) |
 | `iterations` | `3` | Requests to run |
 
+### DataEntryMetadataPerformanceTest
+
+Tests `GET /api/dataEntry/metadata`, the request with which the aggregate Data Entry app loads all
+data sets, data elements, category combos, categories, category options and option sets the user
+can enter data for. Two scenarios run one after the other: a superuser, and a data entry user
+whose data capture org unit is one district (created in `before()`). HTTP caching is off, so
+every request computes the document.
+
+The platform-perf DB has ~250k org units and ~250k users, but no data sets.
+`scripts/populate-dataentry-metadata.sh` adds synthetic aggregate metadata shaped like real
+systems (measured on two national HMIS and a national school census): data sets of different
+sizes and period types, sections, indicators, disaggregations of mostly 1 to 6 category option
+combos, option sets, and data sets assigned to the facilities of some districts. Pass it as
+`POPULATE_SCRIPT`:
+
+```sh
+POPULATE_SCRIPT=scripts/populate-dataentry-metadata.sh POPULATE_PROFILE=typical \
+DB_DIR=dev DB_TYPE=platform-perf DB_VERSION=44-2026-06-30 \
+DHIS2_IMAGE=dhis2/core-dev:latest \
+SIMULATION_CLASS=org.hisp.dhis.test.platform.DataEntryMetadataPerformanceTest \
+./run-simulation.sh
+```
+
+| Profile | Shape |
+|:---|:---|
+| `typical` (default) | HMIS-like: 60 data sets of 4 to 300 data elements, indicators on a few data sets. Every 3rd data set has a partner attribute combo with 40 options; 3 options are restricted to 5 facilities each. ~1M data set org unit links (4 per facility) |
+| `asc` | School census-like: 10 big data sets (~175 data elements, 10 sections, up to 261 indicators), Yearly, no attribute combo, ~300k data set org unit links |
+| `worst-case` | `typical`, but all 40 partner options are restricted to 6250 facilities each (250k restrictions). Not seen in real systems; it measures the cost of the restrictions |
+
+| Variable | Default | Description |
+|:---|:---|:---|
+| `POPULATE_PROFILE` | `typical` | `typical`, `asc` or `worst-case` |
+| `POPULATE_DATA_SETS` | from profile | Number of data sets; sizes cycle through the profile's lists |
+| `POPULATE_PARTNERS` | from profile | Options of the partner attribute category |
+| `POPULATE_RESTRICTED_PARTNERS` | from profile | Partner options restricted to org units |
+| `POPULATE_FACILITIES_PER_RESTRICTED_PARTNER` | from profile | Facilities each restricted partner option is restricted to |
+
+The data entry user can write data for partner 1 only, and every second data set includes the
+user's district.
+
+Available properties:
+
+| Property | Default | Description |
+|:---|:---|:---|
+| `baseUrl` | `http://localhost:8080` | DHIS2 base URL |
+| `username` | `admin` | Superuser username |
+| `password` | `district` | Superuser password |
+| `dataEntryOrgUnit` | first level 3 org unit by name | Data capture org unit of the data entry user |
+| `iterations` | `5` | Requests per scenario |
+
 ## Tracker Tests
 
 The `tracker` package (`org.hisp.dhis.test.tracker`) tests the Tracker API using three Sierra Leone
