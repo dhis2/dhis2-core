@@ -60,6 +60,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.hisp.dhis.analytics.AnalyticsMetaDataKey;
 import org.hisp.dhis.analytics.AnalyticsSecurityManager;
@@ -652,6 +653,53 @@ class EventAggregateServiceTest {
 
     assertEquals(
         List.of(List.of("Kailahun", registrationRows ? "Bo" : "2022", 1d)), result.getRows());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"NAME", "UID"})
+  void shouldMatchExportValuesOfOptionSetsThatShareCodes(String scheme) {
+    DataElement gender = createDataElement('G');
+    gender.setOptionSet(createOptionSet('G', new Option("Male", "1"), new Option("Female", "2")));
+    DataElement outcome = createDataElement('O');
+    outcome.setOptionSet(
+        createOptionSet('O', new Option("Recovered", "1"), new Option("Died", "2")));
+    DataElement vaccinated = createDataElement('V');
+    vaccinated.setValueType(ValueType.BOOLEAN);
+    EventQueryParams.Builder builder =
+        new EventQueryParams.Builder()
+            .withPeriods(List.of(PeriodDimension.of("2022")), "yearly")
+            .withOutputIdScheme(IdScheme.from(scheme))
+            .withDisplayProperty(DisplayProperty.NAME);
+    Grid grid = new ListGrid();
+    for (DataElement item : List.of(gender, outcome, vaccinated)) {
+      builder.addItem(new QueryItem(item, null, item.getValueType(), null, item.getOptionSet()));
+      grid.addHeader(
+          new GridHeader(
+              item.getUid(),
+              item.getName(),
+              item.getValueType(),
+              false,
+              true,
+              item.getOptionSet(),
+              null));
+    }
+    grid.addHeader(new GridHeader("pe", "Period", ValueType.TEXT, false, true))
+        .addHeader(new GridHeader("value"));
+    grid.addRow().addValue("1").addValue("2").addValue("1").addValue("2022").addValue(5d);
+    grid.addRow().addValue("2").addValue("1").addValue("0").addValue("2022").addValue(7d);
+    EventQueryParams params = builder.build();
+    schemeHandler().applyScheme(grid, params);
+
+    Grid result =
+        exportGrid(
+            params,
+            grid,
+            List.of("pe"),
+            List.of(gender.getUid(), outcome.getUid(), vaccinated.getUid()));
+
+    assertEquals(
+        Set.of(List.of("Male", "Died", "Yes", 5d), List.of("Female", "Recovered", "No", 7d)),
+        Set.copyOf(result.getRows()));
   }
 
   private SchemeIdHandler schemeHandler() {

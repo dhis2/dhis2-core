@@ -117,7 +117,6 @@ public class GridAdaptor {
         .dataElements(delegator.getAllDataElements())
         .dimensionalItemObjects(delegator.getAllDimensionalItemObjects())
         .dataElementOperands(null)
-        .options(delegator.getItemsOptions())
         .organizationUnits(delegator.getOrgUnitsInDimensionOrFilterItems())
         .programs(parsedParams.getPrograms())
         .programStages(delegator.getProgramStages())

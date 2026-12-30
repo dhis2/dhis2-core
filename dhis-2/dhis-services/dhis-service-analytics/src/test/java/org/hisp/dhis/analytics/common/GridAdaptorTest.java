@@ -38,6 +38,7 @@ import static org.hisp.dhis.analytics.common.params.dimension.ElementWithOffset.
 import static org.hisp.dhis.analytics.common.query.Field.ofUnquoted;
 import static org.hisp.dhis.common.DimensionType.DATA_X;
 import static org.hisp.dhis.common.IdScheme.UID;
+import static org.hisp.dhis.common.ValueType.INTEGER;
 import static org.hisp.dhis.common.ValueType.TEXT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -72,16 +73,22 @@ import org.hisp.dhis.common.BaseDimensionalItemObject;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.Grid;
+import org.hisp.dhis.common.IdScheme;
+import org.hisp.dhis.common.QueryItem;
 import org.hisp.dhis.i18n.I18n;
 import org.hisp.dhis.i18n.I18nManager;
+import org.hisp.dhis.option.Option;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.test.TestBase;
+import org.hisp.dhis.trackedentity.TrackedEntityAttribute;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.trackedentity.TrackedEntityTypeAttribute;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.support.rowset.ResultSetWrappingSqlRowSet;
@@ -259,6 +266,49 @@ class GridAdaptorTest extends TestBase {
     assertTrue(((Map<?, ?>) grid.getMetaData().get(ITEMS_KEY)).containsKey("2017"));
   }
 
+  @ParameterizedTest
+  @CsvSource({"NAME, NAME, 2", "UID, NAME, 2", "NAME, CODE, 1"})
+  void testCreateGridConvertsOptionCodesOnceAndOnlyInTheirOwnColumn(
+      String outputIdScheme, String dataIdScheme, String expectedVisits) {
+    // Given
+    // The name of the first option is the code of the second one, and the age is also a code.
+    TrackedEntityAttribute visits = createTrackedEntityAttribute('V');
+    visits.setOptionSet(createOptionSet('V', new Option("2", "1"), new Option("3", "2")));
+    TrackedEntityAttribute age = createTrackedEntityAttribute('W', INTEGER);
+
+    ContextParams<TrackedEntityRequestParams, TrackedEntityQueryParams> contextParams =
+        ContextParams.<TrackedEntityRequestParams, TrackedEntityQueryParams>builder()
+            .commonParsed(
+                CommonParsedParams.builder()
+                    .dimensionIdentifiers(
+                        List.of(stubAttributeIdentifier(visits), stubAttributeIdentifier(age)))
+                    .build())
+            .commonRaw(
+                new CommonRequestParams()
+                    .withOutputIdScheme(IdScheme.from(outputIdScheme))
+                    .withDataIdScheme(IdScheme.from(dataIdScheme)))
+            .build();
+
+    List<Field> fields =
+        List.of(ofUnquoted("t_1", null, visits.getUid()), ofUnquoted("t_1", null, age.getUid()));
+
+    SqlRowSetJsonExtractorDelegator rowSet = mock(SqlRowSetJsonExtractorDelegator.class);
+    when(rowSet.next()).thenReturn(true).thenReturn(false);
+    when(rowSet.getObject(visits.getUid())).thenReturn("1");
+    when(rowSet.getObject(age.getUid())).thenReturn("1");
+
+    GridAdaptor adaptor =
+        new GridAdaptor(
+            headerParamsHandler, mock(MetadataParamsHandler.class), schemeIdResponseMapper);
+
+    // When
+    Grid grid =
+        adaptor.createGrid(Optional.of(new SqlQueryResult(rowSet)), 0, contextParams, fields, null);
+
+    // Then
+    assertEquals(List.of(List.of(expectedVisits, "1")), grid.getRows());
+  }
+
   @Test
   void testCreateGridWithNullTrackedEntityQueryParams() {
     // Given
@@ -275,6 +325,17 @@ class GridAdaptorTest extends TestBase {
 
     // Then
     assertTrue(ex.getMessage().contains("The 'contextParams' must not be null"));
+  }
+
+  private DimensionIdentifier<DimensionParam> stubAttributeIdentifier(
+      TrackedEntityAttribute attribute) {
+    QueryItem queryItem =
+        new QueryItem(attribute, null, attribute.getValueType(), null, attribute.getOptionSet());
+
+    return DimensionIdentifier.of(
+        emptyElementWithOffset(),
+        emptyElementWithOffset(),
+        DimensionParam.ofObject(queryItem, DIMENSIONS, UID, List.of()));
   }
 
   private TrackedEntityType stubTrackedEntityType() {

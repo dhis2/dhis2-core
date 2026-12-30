@@ -34,6 +34,7 @@ import static org.hisp.dhis.common.IdScheme.CODE;
 import static org.hisp.dhis.common.IdScheme.ID;
 import static org.hisp.dhis.common.IdScheme.NAME;
 import static org.hisp.dhis.common.IdScheme.UID;
+import static org.hisp.dhis.common.ValueType.INTEGER;
 import static org.hisp.dhis.common.ValueType.ORGANISATION_UNIT;
 import static org.hisp.dhis.common.ValueType.TEXT;
 import static org.hisp.dhis.test.TestBase.createOrganisationUnit;
@@ -61,6 +62,7 @@ import org.hisp.dhis.option.Option;
 import org.hisp.dhis.option.OptionSet;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
+import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.system.grid.ListGrid;
 import org.junit.jupiter.api.Test;
@@ -377,13 +379,15 @@ class SchemeIdHandlerTest {
   }
 
   @Test
-  void convertsReturnedOrgUnitsOnceWhenTheNameMatchesAnOptionCode() {
+  void convertsReturnedOrgUnitsOnceWhenTheNameMatchesTheProgramUid() {
     OrganisationUnit facility = registrationOu();
+    Program program = new Program("Bo programme");
+    program.setUid(facility.getName());
     QueryItem stageOu = stageOuItem();
     EventQueryParams params =
         new EventQueryParams.Builder()
             .addItem(stageOu)
-            .addItemFilter(optionItemWithCode(facility.getName()))
+            .withProgram(program)
             .withRegistrationOuDimension(List.of())
             .withOutputIdScheme(NAME)
             .build();
@@ -397,10 +401,40 @@ class SchemeIdHandlerTest {
     assertEquals(List.of(List.of("Bo", "Bo")), grid.getRows());
   }
 
-  private QueryItem optionItemWithCode(String code) {
+  /** The name of the first option is the code of the second one, and the age is also a code. */
+  @ParameterizedTest
+  @MethodSource("optionSchemes")
+  void convertsOptionCodesOnceAndOnlyInTheirOwnColumn(IdScheme output, IdScheme data) {
     OptionSet optionSet =
-        new OptionSet("Districts", TEXT, List.of(new Option("Bo district", code)));
-    return new QueryItem(new BaseDimensionalItemObject("districtDe1"), null, TEXT, null, optionSet);
+        new OptionSet("Visits", TEXT, List.of(new Option("2", "1"), new Option("3", "2")));
+    EventQueryParams params =
+        new EventQueryParams.Builder()
+            .addItem(
+                new QueryItem(
+                    new BaseDimensionalItemObject("visitsDe001"), null, TEXT, null, optionSet))
+            .addItem(
+                new QueryItem(
+                    new BaseDimensionalItemObject("ageDe000001"), null, INTEGER, null, null))
+            .withOutputIdScheme(output)
+            .withDataIdScheme(data)
+            .build();
+    Grid grid =
+        new ListGrid()
+            .addHeader(new GridHeader("visitsDe001", "Visits", TEXT, false, true, optionSet, null))
+            .addHeader(new GridHeader("ageDe000001", "Age in years", INTEGER, false, true));
+    grid.addRow().addValue("1").addValue("1");
+
+    handler.applyScheme(grid, params);
+
+    assertEquals(List.of(List.of("2", "1")), grid.getRows());
+  }
+
+  static Stream<Arguments> optionSchemes() {
+    return Stream.of(
+        Arguments.of(NAME, null),
+        Arguments.of(NAME, NAME),
+        Arguments.of(UID, NAME),
+        Arguments.of(null, NAME));
   }
 
   /**
