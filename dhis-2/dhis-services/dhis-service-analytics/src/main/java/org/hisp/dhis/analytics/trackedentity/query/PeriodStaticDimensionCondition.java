@@ -32,9 +32,11 @@ package org.hisp.dhis.analytics.trackedentity.query;
 import static java.time.temporal.ChronoUnit.DAYS;
 import static org.hisp.dhis.analytics.QueryKey.NV;
 import static org.hisp.dhis.analytics.common.ValueTypeMapping.DATE;
+import static org.hisp.dhis.analytics.trackedentity.query.SqlSnippets.allOf;
+import static org.hisp.dhis.analytics.trackedentity.query.SqlSnippets.anyOf;
+import static org.hisp.dhis.analytics.trackedentity.query.SqlSnippets.bind;
 import static org.hisp.dhis.util.DateUtils.toMediumDate;
 
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,12 +46,8 @@ import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParamItem;
-import org.hisp.dhis.analytics.common.query.AndCondition;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
 import org.hisp.dhis.analytics.common.query.BinaryConditionRenderer;
-import org.hisp.dhis.analytics.common.query.ConstantValuesRenderer;
-import org.hisp.dhis.analytics.common.query.OrCondition;
-import org.hisp.dhis.analytics.common.query.Renderable;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.QueryContext;
 import org.hisp.dhis.common.QueryOperator;
 import org.hisp.dhis.period.DateField;
@@ -87,53 +85,44 @@ public class PeriodStaticDimensionCondition extends BaseRenderable {
 
   @Override
   public String render() {
-    List<Renderable> conditions = new ArrayList<>();
-    String columnName = dimensionIdentifier.getDimension().getStaticDimension().getColumnName();
+    DimensionParam dimension = dimensionIdentifier.getDimension();
+    String column = columnResolver.resolve(dimension.getStaticDimension().getColumnName());
 
-    for (DimensionParamItem item : dimensionIdentifier.getDimension().getItems()) {
-      List<Renderable> itemConditions = processItem(item, columnName);
-      conditions.addAll(itemConditions);
-    }
-
-    return AndCondition.of(conditions).render();
+    return allOf(dimension.getItems().stream().map(item -> itemCondition(item, column)).toList());
   }
 
   /**
-   * Returns the conditions of the given item. An item compared with an operator is a single
+   * Returns the condition of the given item. An item compared with an operator is a single
    * condition over all its values. Otherwise each value selects a period, a date range or a date of
    * its own, and a row matches when it falls in any of them.
    */
-  private List<Renderable> processItem(DimensionParamItem item, String columnName) {
+  private String itemCondition(DimensionParamItem item, String column) {
     List<String> values = item.getValues();
 
     if (values.isEmpty()) {
-      return List.of();
+      return "";
     }
 
     if (isOperatorFormat(item)) {
-      return List.of(createOperatorCondition(item, values, columnName));
+      return operatorCondition(item, values, column);
     }
 
-    List<AndCondition> valueConditions =
-        values.stream()
-            .map(value -> AndCondition.of(processValue(item, value, columnName)))
-            .toList();
-
-    return List.of(OrCondition.ofList(valueConditions));
+    return anyOf(values.stream().map(value -> valueCondition(item, value, column)).toList());
   }
 
-  private List<Renderable> processValue(DimensionParamItem item, String value, String columnName) {
+  private String valueCondition(DimensionParamItem item, String value, String column) {
     if (isDateRange(value)) {
-      return createDateRangeConditions(value, columnName);
+      String[] dates = value.split("_");
+      return dateCondition(dates[0], nextDay(dates[1]), column);
     }
 
     List<PeriodDimension> periods = periodsOf(value);
 
     if (periods.isEmpty() && !RelativePeriodEnum.contains(value)) {
-      return List.of(createOperatorCondition(item, List.of(value), columnName));
+      return operatorCondition(item, List.of(value), column);
     }
 
-    return createPeriodConditions(periods, columnName);
+    return periodCondition(periods, column);
   }
 
   private boolean isOperatorFormat(DimensionParamItem item) {
@@ -149,29 +138,17 @@ public class PeriodStaticDimensionCondition extends BaseRenderable {
     return DATE_RANGE_PATTERN.matcher(value).matches();
   }
 
-  private Renderable createOperatorCondition(
-      DimensionParamItem item, List<String> values, String columnName) {
-    return BinaryConditionRenderer.of(
-        columnResolver.resolve(columnName), item.getOperator(), values, DATE, queryContext);
+  private String operatorCondition(DimensionParamItem item, List<String> values, String column) {
+    return BinaryConditionRenderer.of(() -> column, item.getOperator(), values, DATE, queryContext)
+        .render();
   }
 
-  private List<Renderable> createDateRangeConditions(String value, String columnName) {
-    String[] dates = value.split("_");
-    List<Renderable> conditions = new ArrayList<>();
+  /** Matches the dates from the given start, inclusive, to the given end, exclusive. */
+  private String dateCondition(String startDate, String endDate, String column) {
+    String start = bind(startDate, DATE, queryContext);
+    String end = bind(endDate, DATE, queryContext);
 
-    conditions.add(
-        BinaryConditionRenderer.of(
-            columnResolver.resolve(columnName),
-            QueryOperator.GE,
-            ConstantValuesRenderer.of(dates[0], DATE, queryContext)));
-
-    conditions.add(
-        BinaryConditionRenderer.of(
-            columnResolver.resolve(columnName),
-            QueryOperator.LT,
-            ConstantValuesRenderer.of(nextDay(dates[1]), DATE, queryContext)));
-
-    return conditions;
+    return column + " >= " + start + " and " + column + " < " + end;
   }
 
   /**
@@ -226,37 +203,18 @@ public class PeriodStaticDimensionCondition extends BaseRenderable {
   }
 
   /**
-   * Returns the conditions matching a date from the start of the first given period to the end of
-   * the last one, or none when there is no period.
+   * Returns the condition matching a date from the start of the first given period to the end of
+   * the last one, or empty when there is no period.
    */
-  private List<Renderable> createPeriodConditions(
-      List<PeriodDimension> periods, String columnName) {
+  private String periodCondition(List<PeriodDimension> periods, String column) {
     if (periods.isEmpty()) {
-      return List.of();
+      return "";
     }
 
     Date startDate = periods.get(0).getStartDate();
     Date endDate = periods.get(periods.size() - 1).getEndDate();
 
-    return createDateConditions(startDate, endDate, columnName);
-  }
-
-  private List<Renderable> createDateConditions(Date startDate, Date endDate, String columnName) {
-    List<Renderable> conditions = new ArrayList<>();
-
-    conditions.add(
-        BinaryConditionRenderer.of(
-            columnResolver.resolve(columnName),
-            QueryOperator.GE,
-            ConstantValuesRenderer.of(toMediumDate(startDate), DATE, queryContext)));
-
-    conditions.add(
-        BinaryConditionRenderer.of(
-            columnResolver.resolve(columnName),
-            QueryOperator.LT,
-            ConstantValuesRenderer.of(toMediumDate(nextDay(endDate)), DATE, queryContext)));
-
-    return conditions;
+    return dateCondition(toMediumDate(startDate), toMediumDate(nextDay(endDate)), column);
   }
 
   private String nextDay(String date) {

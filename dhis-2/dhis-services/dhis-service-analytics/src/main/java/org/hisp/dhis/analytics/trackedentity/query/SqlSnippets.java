@@ -29,27 +29,45 @@
  */
 package org.hisp.dhis.analytics.trackedentity.query;
 
-import static org.hisp.dhis.commons.util.TextUtils.doubleQuote;
+import static java.util.function.Predicate.not;
+import static lombok.AccessLevel.PRIVATE;
 
-import javax.annotation.Nonnull;
-import lombok.RequiredArgsConstructor;
-import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
-import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
-import org.hisp.dhis.analytics.common.query.AndCondition;
-import org.hisp.dhis.analytics.common.query.BaseRenderable;
+import java.util.List;
+import lombok.NoArgsConstructor;
+import org.hisp.dhis.analytics.common.ValueTypeMapping;
+import org.hisp.dhis.analytics.common.query.ConstantValuesRenderer;
+import org.hisp.dhis.analytics.trackedentity.query.context.sql.QueryContext;
 
-@RequiredArgsConstructor(staticName = "of")
-public class StageExistsRenderable extends BaseRenderable {
+/** The few SQL fragments shared by the conditions of this package, as plain strings. */
+@NoArgsConstructor(access = PRIVATE)
+class SqlSnippets {
 
-  private static final String VARCHAR = "::varchar";
-  private final DimensionIdentifier<DimensionParam> dimId;
+  /**
+   * Binds the given value, or list of values, as a single query parameter.
+   *
+   * @return the placeholder of the parameter, for example {@code :1}.
+   */
+  static String bind(Object value, ValueTypeMapping valueTypeMapping, QueryContext queryContext) {
+    return ConstantValuesRenderer.of(value, valueTypeMapping, queryContext).render();
+  }
 
-  @Override
-  @Nonnull
-  public String render() {
-    return AndCondition.of(
-            IsNotNullCondition.of(() -> doubleQuote(dimId.getProgram().toString()) + VARCHAR),
-            IsNotNullCondition.of(() -> doubleQuote(dimId.getPrefix()) + VARCHAR))
-        .render();
+  /** Joins the given conditions by "and", ignoring the blank ones. Empty when there are none. */
+  static String allOf(List<String> conditions) {
+    return String.join(" and ", withoutBlanks(conditions));
+  }
+
+  /**
+   * Joins the given conditions by "or", ignoring the blank ones. The result is in parentheses when
+   * there is more than one condition, and empty when there are none.
+   */
+  static String anyOf(List<String> conditions) {
+    List<String> alternatives = withoutBlanks(conditions);
+    String joined = String.join(" or ", alternatives);
+
+    return alternatives.size() > 1 ? "(" + joined + ")" : joined;
+  }
+
+  private static List<String> withoutBlanks(List<String> conditions) {
+    return conditions.stream().filter(not(String::isBlank)).toList();
   }
 }

@@ -652,14 +652,37 @@ class AggregateQueryBuilderTest {
         query.getSelectFields().stream().map(Field::render).toList());
   }
 
-  private DimensionIdentifier<DimensionParam> stageDataElementDimension() {
+  /**
+   * The restriction of a grouped data element compares the very expression it is grouped on, so
+   * that the query does not filter on one event and group on another.
+   */
+  @Test
+  void groupedStageDataElementIsRestrictedOnTheGroupedExpression() {
+    DimensionIdentifier<DimensionParam> dataElement = stageDataElementDimension("EQ:yes");
+    QueryContext queryContext =
+        QueryContext.of(contextParams(dataElement), new SqlParameterManager());
+
+    RenderableSqlQuery query =
+        builder.buildSqlQuery(queryContext, List.of(), List.of(dataElement), List.of());
+
+    String groupedExpression = query.getGroupByFields().get(0).render();
+
+    assertEquals(
+        List.of(groupedExpression + " = :1"),
+        query.getGroupableConditions().stream()
+            .map(condition -> condition.getRenderable().render())
+            .toList());
+    assertEquals("yes", queryContext.getParametersPlaceHolder().get("1"));
+  }
+
+  private DimensionIdentifier<DimensionParam> stageDataElementDimension(String... items) {
     DataElement dataElement = new DataElement();
     dataElement.setUid(DATA_ELEMENT_UID);
     dataElement.setValueType(ValueType.TEXT);
 
     DimensionParam dimensionParam =
         DimensionParam.ofObject(
-            new QueryItem(dataElement), DimensionParamType.DIMENSIONS, UID, List.of());
+            new QueryItem(dataElement), DimensionParamType.DIMENSIONS, UID, List.of(items));
 
     Program program = new Program();
     program.setUid(PROGRAM_UID);

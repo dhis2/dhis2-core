@@ -29,16 +29,17 @@
  */
 package org.hisp.dhis.analytics.trackedentity.query;
 
+import static org.hisp.dhis.analytics.common.ValueTypeMapping.TEXT;
+import static org.hisp.dhis.analytics.trackedentity.query.SqlSnippets.bind;
+
 import java.util.Collection;
+import java.util.List;
 import javax.annotation.Nonnull;
 import lombok.RequiredArgsConstructor;
-import org.hisp.dhis.analytics.common.ValueTypeMapping;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParam;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionParamItem;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
-import org.hisp.dhis.analytics.common.query.ConstantValuesRenderer;
-import org.hisp.dhis.analytics.common.query.InConditionRenderer;
 import org.hisp.dhis.analytics.trackedentity.query.context.sql.QueryContext;
 
 /**
@@ -68,16 +69,14 @@ public class StatusCondition extends BaseRenderable {
   @Nonnull
   @Override
   public String render() {
-    return InConditionRenderer.of(
-            columnResolver.resolve(
-                dimensionIdentifier.getDimension().getStaticDimension().getColumnName()),
-            ConstantValuesRenderer.of(
-                dimensionIdentifier.getDimension().getItems().stream()
-                    .map(DimensionParamItem::getValues)
-                    .flatMap(Collection::stream)
-                    .toList(),
-                ValueTypeMapping.TEXT,
-                queryContext))
-        .render();
+    DimensionParam dimension = dimensionIdentifier.getDimension();
+    String column = columnResolver.resolve(dimension.getStaticDimension().getColumnName());
+    List<String> statuses =
+        dimension.getItems().stream()
+            .map(DimensionParamItem::getValues)
+            .flatMap(Collection::stream)
+            .toList();
+
+    return column + " in (" + bind(statuses, TEXT, queryContext) + ")";
   }
 }

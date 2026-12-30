@@ -308,6 +308,57 @@ class PeriodStaticDimensionConditionTest {
     assertDateParameter(queryContext, "4", "2023-04-01");
   }
 
+  @Test
+  void testMultipleValuesRenderAsAlternatives() {
+    assertEquals(
+        "(\"programUid[0]\".\"enrollmentdate\" >= :1 and \"programUid[0]\".\"enrollmentdate\" < :2"
+            + " or \"programUid[0]\".\"enrollmentdate\" >= :3 and \"programUid[0]\".\"enrollmentdate\" < :4"
+            + " or \"programUid[0]\".\"enrollmentdate\" is null)",
+        renderEnrollmentDate(List.of("2025", "2023-03-01_2023-03-31", "NV")));
+  }
+
+  @Test
+  void testMultipleOperatorsRenderAsRestrictions() {
+    assertEquals(
+        "\"programUid[0]\".\"enrollmentdate\" >= :1 and \"programUid[0]\".\"enrollmentdate\" <= :2",
+        renderEnrollmentDate(List.of("GE:2025-01-01", "LE:2025-12-31")));
+  }
+
+  @Test
+  void testNoValueRendersWithoutParameters() {
+    assertEquals(
+        "\"programUid[0]\".\"enrollmentdate\" is null", renderEnrollmentDate(List.of("EQ:NV")));
+  }
+
+  @Test
+  void testWithoutValuesThereIsNoCondition() {
+    assertEquals("", renderEnrollmentDate(List.of()));
+    assertEquals("", renderEnrollmentDate(List.of("EQ:")));
+  }
+
+  @Test
+  void testColumnIsReadFromTheGivenResolver() {
+    String rendered =
+        PeriodStaticDimensionCondition.of(
+                enrollmentDate(List.of("2025")),
+                QueryContext.of(null, new SqlParameterManager()),
+                columnName -> "resolved_" + columnName)
+            .render();
+
+    assertEquals("resolved_enrollmentdate >= :1 and resolved_enrollmentdate < :2", rendered);
+  }
+
+  private String renderEnrollmentDate(List<String> values) {
+    return PeriodStaticDimensionCondition.of(
+            enrollmentDate(values), QueryContext.of(null, new SqlParameterManager()))
+        .render();
+  }
+
+  private DimensionIdentifier<DimensionParam> enrollmentDate(List<String> values) {
+    return getProgramDimensionIdentifier(
+        "programUid", StringUtils.EMPTY, DimensionParam.StaticDimension.ENROLLMENTDATE, values);
+  }
+
   private void assertDateParameter(
       QueryContext queryContext, String paramKey, String expectedDate) {
     Object param = queryContext.getParametersPlaceHolder().get(paramKey);

@@ -31,12 +31,12 @@ package org.hisp.dhis.analytics.trackedentity.query;
 
 import static java.util.stream.Collectors.joining;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 
 import java.util.function.UnaryOperator;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.common.ValueTypeMapping;
 import org.hisp.dhis.analytics.common.query.BaseRenderable;
-import org.hisp.dhis.analytics.common.query.Field;
 import org.hisp.dhis.analytics.common.query.Renderable;
 import org.hisp.dhis.legend.LegendSet;
 
@@ -81,20 +81,21 @@ public class RenderableDataValue extends BaseRenderable {
   }
 
   public Renderable transformedIfNecessary(UnaryOperator<String> dataValueTransformer) {
-    RenderableDataValue withoutAsAlias = RenderableDataValue.of(alias, dataValue, valueTypeMapping);
-
-    return Field.ofUnquoted(
-        EMPTY, () -> dataValueTransformer.apply(withoutAsAlias.render()), EMPTY);
+    return () -> dataValueTransformer.apply(render());
   }
 
   @Override
   public String render() {
-    return String.format(
-        "(%s -> '%s' ->> 'value%s')::%s",
-        Field.of(alias, () -> "eventdatavalues", EMPTY).render(),
-        dataValue,
-        getValueSuffix(),
-        valueTypeMapping.getPostgresCast());
+    String table = isBlank(alias) ? "" : alias + ".";
+
+    return "("
+        + table
+        + "\"eventdatavalues\" -> '"
+        + dataValue
+        + "' ->> 'value"
+        + getValueSuffix()
+        + "')::"
+        + valueTypeMapping.getPostgresCast();
   }
 
   protected String getValueSuffix() {

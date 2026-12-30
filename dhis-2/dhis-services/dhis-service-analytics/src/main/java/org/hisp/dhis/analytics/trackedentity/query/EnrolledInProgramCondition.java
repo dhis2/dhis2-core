@@ -29,7 +29,6 @@
  */
 package org.hisp.dhis.analytics.trackedentity.query;
 
-import static org.hisp.dhis.analytics.trackedentity.query.context.QueryContextConstants.DOT;
 import static org.hisp.dhis.analytics.trackedentity.query.context.QueryContextConstants.TRACKED_ENTITY_ALIAS;
 import static org.hisp.dhis.commons.util.TextUtils.doubleQuote;
 
@@ -42,6 +41,6 @@ public class EnrolledInProgramCondition extends BaseRenderable {
 
   @Override
   public String render() {
-    return TRACKED_ENTITY_ALIAS + DOT + doubleQuote(program);
+    return TRACKED_ENTITY_ALIAS + "." + doubleQuote(program);
   }
 }

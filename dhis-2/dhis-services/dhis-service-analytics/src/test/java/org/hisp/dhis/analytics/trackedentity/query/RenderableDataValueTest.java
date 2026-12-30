@@ -33,6 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import org.hisp.dhis.analytics.common.ValueTypeMapping;
 import org.hisp.dhis.analytics.common.query.Renderable;
@@ -83,5 +85,51 @@ class RenderableDataValueTest {
     assertEquals(
         "CASE WHEN (alias.\"eventdatavalues\" -> 'dataValue' ->> 'value')::STRING BETWEEN '1.0' AND '2.0' THEN 'null' END",
         result);
+  }
+
+  @Test
+  void testRenderWithoutAlias() {
+    String expected = "(\"eventdatavalues\" -> 'dataValue' ->> 'value')::TEXT";
+
+    assertEquals(expected, RenderableDataValue.of("", "dataValue", ValueTypeMapping.TEXT).render());
+    assertEquals(
+        expected, RenderableDataValue.of(null, "dataValue", ValueTypeMapping.TEXT).render());
+  }
+
+  @Test
+  void testRenderWithSuffix() {
+    assertEquals(
+        "(alias.\"eventdatavalues\" -> 'dataValue' ->> 'value_name')::TEXT",
+        SuffixedRenderableDataValue.of("alias", "dataValue", ValueTypeMapping.TEXT, "_name")
+            .render());
+  }
+
+  @Test
+  void testTransformationKeepsTheSuffix() {
+    assertEquals(
+        "(alias.\"eventdatavalues\" -> 'dataValue' ->> 'value_name')::TEXT",
+        SuffixedRenderableDataValue.of("alias", "dataValue", ValueTypeMapping.TEXT, "_name")
+            .transformedIfNecessary()
+            .render());
+  }
+
+  @Test
+  void testRenderWithSeveralLegends() {
+    LegendSet legendSet = mock(LegendSet.class);
+    Legend low = new Legend("Low", 0.0, 10.0, null, null);
+    Legend high = new Legend("High", 10.0, 20.5, null, null);
+    when(legendSet.getLegends()).thenReturn(new LinkedHashSet<>(List.of(low, high)));
+
+    String value = "(\"eventdatavalues\" -> 'dataValue' ->> 'value')::DECIMAL";
+
+    assertEquals(
+        "CASE WHEN "
+            + value
+            + " BETWEEN '0.0' AND '10.0' THEN 'Low' WHEN "
+            + value
+            + " BETWEEN '10.0' AND '20.5' THEN 'High' END",
+        RenderableDataValue.withLegendSet(
+                RenderableDataValue.of("", "dataValue", ValueTypeMapping.DECIMAL), legendSet)
+            .render());
   }
 }

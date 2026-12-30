@@ -29,9 +29,6 @@
  */
 package org.hisp.dhis.analytics.trackedentity.query.context.sql;
 
-import static org.apache.commons.text.StringSubstitutor.replace;
-
-import java.util.Map;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.hisp.dhis.analytics.common.params.dimension.DimensionIdentifier;
@@ -42,7 +39,7 @@ import org.hisp.dhis.analytics.common.params.dimension.DimensionParamObjectType;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class SqlQueryBuilders {
 
-  private static final String EVENT_QUERY =
+  private static final String EVENTS_SELECT =
       """
       select json_agg(json_build_object(
           'programStageUid', ev.programstage,
@@ -54,38 +51,27 @@ public class SqlQueryBuilders {
           'orgUnitCode', ev.oucode,
           'orgUnitNameHierarchy', ev.ounamehierarchy,
           'eventStatus', ev.status,
-          'eventDataValues', ev.eventdatavalues))
-      from analytics_te_event_${trackedEntityType} ev
-      where ev.enrollment = en.enrollment""";
+          'eventDataValues', ev.eventdatavalues))\
+      """;
 
-  private static final String ENROLLMENT_QUERY =
-      replace(
-          // incidentDate is kept to support a deprecated field, will be removed when FE will only
-          // use occurreddate
-          """
-          select json_agg(
-               json_build_object(
-                   'programUid', en.program,
-                   'enrollmentUid', en.enrollment,
-                   'enrollmentDate', en.enrollmentdate,
-                   'incidentDate', en.occurreddate,
-                   'occurredDate', en.occurreddate,
-                   'completedDate', en.completeddate,
-                   'orgUnitUid', en.ou,
-                   'orgUnitName', en.ouname,
-                   'orgUnitCode', en.oucode,
-                   'orgUnitNameHierarchy', en.ounamehierarchy,
-                   'enrollmentStatus', en.enrollmentstatus,
-                   'events', ${eventQuery}))
-          from analytics_te_enrollment_${trackedEntityType} en
-          where en.trackedentity = t_1.trackedentity""",
-          Map.of("eventQuery", coalesceToEmptyArray(EVENT_QUERY)));
-
-  private static final String JSON_AGGREGATION_QUERY = coalesceToEmptyArray(ENROLLMENT_QUERY);
-
-  private static String coalesceToEmptyArray(String query) {
-    return replace("coalesce((${query}), '[]'::json)", Map.of("query", query));
-  }
+  // incidentDate is kept to support a deprecated field, will be removed when FE will only
+  // use occurreddate
+  private static final String ENROLLMENTS_SELECT =
+      """
+      select json_agg(
+           json_build_object(
+               'programUid', en.program,
+               'enrollmentUid', en.enrollment,
+               'enrollmentDate', en.enrollmentdate,
+               'incidentDate', en.occurreddate,
+               'occurredDate', en.occurreddate,
+               'completedDate', en.completeddate,
+               'orgUnitUid', en.ou,
+               'orgUnitName', en.ouname,
+               'orgUnitCode', en.oucode,
+               'orgUnitNameHierarchy', en.ounamehierarchy,
+               'enrollmentStatus', en.enrollmentstatus,\
+      """;
 
   public static boolean isNotPeriodDimension(
       DimensionIdentifier<DimensionParam> dimensionIdentifier) {
@@ -103,6 +89,27 @@ public class SqlQueryBuilders {
   }
 
   public static String getJsonAggregationQuery(String tetTableSuffix) {
-    return replace(JSON_AGGREGATION_QUERY, Map.of("trackedEntityType", tetTableSuffix));
+    String events =
+        EVENTS_SELECT
+            + "\nfrom analytics_te_event_"
+            + tetTableSuffix
+            + " ev"
+            + "\nwhere ev.enrollment = en.enrollment";
+
+    String enrollments =
+        ENROLLMENTS_SELECT
+            + "\n         'events', "
+            + coalesceToEmptyArray(events)
+            + "))"
+            + "\nfrom analytics_te_enrollment_"
+            + tetTableSuffix
+            + " en"
+            + "\nwhere en.trackedentity = t_1.trackedentity";
+
+    return coalesceToEmptyArray(enrollments);
+  }
+
+  private static String coalesceToEmptyArray(String query) {
+    return "coalesce((" + query + "), '[]'::json)";
   }
 }
