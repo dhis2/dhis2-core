@@ -65,12 +65,15 @@ import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.analytics.AnalyticsSecurityManager;
 import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.analytics.DataQueryService;
 import org.hisp.dhis.analytics.OrgUnitField;
+import org.hisp.dhis.analytics.OrgUnitLevelSelection;
 import org.hisp.dhis.category.Category;
 import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.category.CategoryOptionGroupSet;
@@ -115,22 +118,23 @@ public class DefaultDataQueryService implements DataQueryService {
   public DataQueryParams getFromRequest(DataQueryRequest request) {
     DataQueryParams.Builder params = DataQueryParams.newBuilder();
 
-    IdScheme inputIdScheme = firstNonNull(request.getInputIdScheme(), UID);
-
     Locale locale = UserSettings.getCurrentSettings().getUserDbLocale();
 
+    List<OrgUnitLevelSelection> levelSelections = new ArrayList<>();
+
     if (isNotEmpty(request.getDimension())) {
-      params.addDimensions(getDimensionalObjects(request));
+      params.addDimensions(
+          getDimensionalObjects(
+              request.getDimension(), request, request.isGeometryOnly(), levelSelections::add));
     }
 
     if (isNotEmpty(request.getFilter())) {
       params.addFilters(
-          getDimensionalObjects(
-              request.getFilter(),
-              request.getRelativePeriodDate(),
-              request.getUserOrgUnit(),
-              request.getDisplayProperty(),
-              inputIdScheme));
+          getDimensionalObjects(request.getFilter(), request, false, levelSelections::add));
+    }
+
+    if (levelSelections.size() == 1) {
+      params.withOrgUnitLevelSelection(levelSelections.get(0));
     }
 
     if (isNotEmpty(request.getMeasureCriteria())) {
@@ -316,29 +320,56 @@ public class DefaultDataQueryService implements DataQueryService {
     return units;
   }
 
-  private List<DimensionalObject> getDimensionalObjects(DataQueryRequest request) {
+  /**
+   * Returns the dimensional objects for the given dimension or filter parameters of the request.
+   * Passes the {@link OrgUnitLevelSelection} of an org unit dimension which selects org units by
+   * level to the given consumer.
+   *
+   * @param dimensionParams the dimension or filter parameters.
+   * @param request the {@link DataQueryRequest}.
+   * @param geometryOnly whether to include only org units with geometry.
+   * @param levelSelectionConsumer the consumer of an {@link OrgUnitLevelSelection}.
+   */
+  private List<DimensionalObject> getDimensionalObjects(
+      Set<String> dimensionParams,
+      DataQueryRequest request,
+      boolean geometryOnly,
+      Consumer<OrgUnitLevelSelection> levelSelectionConsumer) {
     List<DimensionalObject> list = new ArrayList<>();
     List<OrganisationUnit> userOrgUnits = getUserOrgUnits(null, request.getUserOrgUnit());
+    IdScheme inputIdScheme = firstNonNull(request.getInputIdScheme(), UID);
 
-    if (request.getDimension() != null) {
-      for (String param : request.getDimension()) {
-        String dimension = getDimensionFromParam(param);
-        List<String> items = getDimensionItemsFromParam(param);
+    for (String param : dimensionParams) {
+      String dimension = getDimensionFromParam(param);
+      List<String> items = getDimensionItemsFromParam(param);
 
-        if (dimension != null && items != null) {
-          addIgnoreNull(
-              list,
-              getDimension(
-                  dimension,
-                  items,
-                  userOrgUnits,
-                  new DimensionResolveOptions(
-                      request.getRelativePeriodDate(),
-                      request.getDisplayProperty(),
-                      false,
-                      firstNonNull(request.getInputIdScheme(), UID),
-                      request.isGeometryOnly())));
+      if (dimension == null || items == null) {
+        continue;
+      }
+
+      if (ORGUNIT_DIM_ID.equals(dimension) && !geometryOnly) {
+        DimensionalObjectProvider.OrgUnitDimension orgUnitDimension =
+            dimensionalObjectProducer.getOrgUnitDimensionWithLevelSelection(
+                items, request.getDisplayProperty(), userOrgUnits, inputIdScheme);
+
+        if (orgUnitDimension.levelSelection() != null) {
+          levelSelectionConsumer.accept(orgUnitDimension.levelSelection());
         }
+
+        list.add(orgUnitDimension.dimension());
+      } else {
+        addIgnoreNull(
+            list,
+            getDimension(
+                dimension,
+                items,
+                userOrgUnits,
+                new DimensionResolveOptions(
+                    request.getRelativePeriodDate(),
+                    request.getDisplayProperty(),
+                    false,
+                    inputIdScheme,
+                    geometryOnly)));
       }
     }
 

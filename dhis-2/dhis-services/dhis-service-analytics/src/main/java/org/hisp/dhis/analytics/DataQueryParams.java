@@ -440,6 +440,12 @@ public class DataQueryParams {
 
   protected List<AnalyticsMetaDataKey> userOrganisationUnitsCriteria;
 
+  /**
+   * Org units of the org unit dimension or filter which were selected by level, if any. Lets the
+   * query select a complete level with its boundaries instead of a list of all uids.
+   */
+  protected OrgUnitLevelSelection orgUnitLevelSelection;
+
   /** Mapping of organisation unit sub-hierarchy roots and lowest available data approval levels. */
   protected transient Map<OrganisationUnit, Integer> dataApprovalLevels = new HashMap<>();
 
@@ -566,12 +572,53 @@ public class DataQueryParams {
     params.serverBaseUrl = this.serverBaseUrl;
     params.download = this.download;
     params.userOrganisationUnitsCriteria = this.userOrganisationUnitsCriteria;
+    params.orgUnitLevelSelection = this.orgUnitLevelSelection;
 
     return params;
   }
 
   public List<AnalyticsMetaDataKey> getUserOrganisationUnitsCriteria() {
     return userOrganisationUnitsCriteria;
+  }
+
+  public OrgUnitLevelSelection getOrgUnitLevelSelection() {
+    return orgUnitLevelSelection;
+  }
+
+  /**
+   * Returns true if the given org unit dimension or filter of this query holds all org units at its
+   * level below the boundaries of the {@link OrgUnitLevelSelection}.
+   *
+   * @param orgUnitDimension the org unit dimension or filter, with a dimension name such as {@code
+   *     uidlevel5}.
+   */
+  public boolean isCompleteOrgUnitLevel(DimensionalObject orgUnitDimension) {
+    Integer level = getOrgUnitLevel(orgUnitDimension);
+
+    return level != null
+        && orgUnitLevelSelection != null
+        && orgUnitLevelSelection.isCompleteLevel(level, orgUnitDimension.getItems());
+  }
+
+  /**
+   * Returns the org unit level of the given org unit dimension or filter, from a dimension name
+   * such as {@code uidlevel5}, or null.
+   *
+   * @param dimension the dimension or filter.
+   */
+  public static Integer getOrgUnitLevel(DimensionalObject dimension) {
+    if (dimension == null
+        || !ORGUNIT_DIM_ID.equals(dimension.getDimension())
+        || dimension.getDimensionName() == null
+        || !dimension.getDimensionName().startsWith(LEVEL_PREFIX)) {
+      return null;
+    }
+
+    try {
+      return Integer.valueOf(dimension.getDimensionName().substring(LEVEL_PREFIX.length()));
+    } catch (NumberFormatException ex) {
+      return null;
+    }
   }
 
   public String getExplainOrderId() {
@@ -3193,6 +3240,11 @@ public class DataQueryParams {
 
     public Builder withUserOrgUnitType(UserOrgUnitType userOrgUnitType) {
       this.params.userOrgUnitType = userOrgUnitType;
+      return this;
+    }
+
+    public Builder withOrgUnitLevelSelection(OrgUnitLevelSelection orgUnitLevelSelection) {
+      this.params.orgUnitLevelSelection = orgUnitLevelSelection;
       return this;
     }
 
