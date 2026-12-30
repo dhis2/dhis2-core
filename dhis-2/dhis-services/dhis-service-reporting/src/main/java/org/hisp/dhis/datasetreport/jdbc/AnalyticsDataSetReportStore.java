@@ -91,6 +91,7 @@ public class AnalyticsDataSetReportStore implements DataSetReportStore {
             .withDataElements(dataElements)
             .withPeriods(periodDimensions)
             .withOrganisationUnit(unit)
+            .withSkipRounding(true)
             .withCategoryOptionCombos(Lists.newArrayList());
 
     if (filters != null) {
@@ -152,6 +153,7 @@ public class AnalyticsDataSetReportStore implements DataSetReportStore {
                 .withDataElements(dataElements)
                 .withPeriods(periodDimensions)
                 .withOrganisationUnit(unit)
+                .withSkipRounding(true)
                 .withCategory(category);
 
         if (filters != null) {
@@ -189,7 +191,8 @@ public class AnalyticsDataSetReportStore implements DataSetReportStore {
         DataQueryParams.newBuilder()
             .withDataElements(dataElements)
             .withPeriods(periodDimensions)
-            .withOrganisationUnit(unit);
+            .withOrganisationUnit(unit)
+            .withSkipRounding(true);
 
     if (filters != null) {
       params.addFilters(
@@ -224,7 +227,8 @@ public class AnalyticsDataSetReportStore implements DataSetReportStore {
         DataQueryParams.newBuilder()
             .withIndicators(indicators)
             .withPeriods(periodDimensions)
-            .withOrganisationUnit(unit);
+            .withOrganisationUnit(unit)
+            .withSkipRounding(true);
 
     if (filters != null) {
       params.addFilters(
