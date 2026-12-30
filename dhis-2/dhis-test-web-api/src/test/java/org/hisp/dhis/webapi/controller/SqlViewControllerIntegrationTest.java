@@ -49,6 +49,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests the {@link SqlViewController} using (mocked) REST requests. Using Postgres DB to test
@@ -144,6 +145,12 @@ class SqlViewControllerIntegrationTest extends PostgresControllerIntegrationTest
     HttpResponse response =
         GET(VIEW_PATH + "?fields=uid&filter=uid:ilike:uid&criteria=sort_order:2");
     assertFilterResponse(response.content(HttpStatus.OK), 2, Set.of("optionUidz3", "optionUidz2"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {".csv", ".xls", ".xml", ".pdf"})
+  void downloadTest(String extension) {
+    assertEquals(HttpStatus.OK, GET(QUERY_PATH + extension).status());
   }
 
   @ParameterizedTest
