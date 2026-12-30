@@ -35,16 +35,25 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
+import javax.annotation.CheckForNull;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.LineIterator;
 import org.hisp.dhis.appmanager.App;
 
+/**
+ * Rewrites an app HTML page per request: replaces the base URL placeholders and inserts, right
+ * after {@code <head>}, the base URL meta tag and the optional head HTML (for example the CSP
+ * violation notice script).
+ */
 @RequiredArgsConstructor
 public class AppHtmlTemplate {
 
   private final String contextPath;
   private final App app;
+
+  /** Trusted HTML inserted after the base URL meta tag, or {@code null} for none. */
+  @CheckForNull private final String headHtml;
 
   public void apply(InputStream inputStream, OutputStream outputStream) throws IOException {
     PrintWriter output = new PrintWriter(outputStream, true, StandardCharsets.UTF_8);
@@ -59,7 +68,10 @@ public class AppHtmlTemplate {
           line =
               line.replace(
                   "<head>",
-                  "<head><meta name=\"dhis2-base-url\" content=\"" + this.contextPath + "\" />");
+                  "<head><meta name=\"dhis2-base-url\" content=\""
+                      + this.contextPath
+                      + "\" />"
+                      + Strings.nullToEmpty(this.headHtml));
         }
         output.println(line);
       }
