@@ -502,14 +502,30 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
   }
 
   /**
-   * Returns a partition definition string.
+   * Returns a partition definition string. A range partition holds the values less than its bound,
+   * so the partition for year 2025 has the bound 2026.
    *
    * @param partition the {@link TablePartition}.
    * @return a partition definition string.
    */
   private String toPartitionString(TablePartition partition) {
-    String condition = "values less than(\"" + partition.getValue() + "\")";
+    String condition = "values less than(\"" + getUpperBound(partition.getValue()) + "\")";
     return "partition " + quote(partition.getName()) + " " + condition;
+  }
+
+  /**
+   * Returns the exclusive upper bound of the range partition for the given value. Returns the value
+   * itself if it is not an integer.
+   *
+   * @param value the partition value.
+   * @return the exclusive upper bound.
+   */
+  private String getUpperBound(Object value) {
+    try {
+      return String.valueOf(Integer.parseInt(value.toString()) + 1);
+    } catch (NumberFormatException e) {
+      return value.toString();
+    }
   }
 
   /**
