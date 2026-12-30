@@ -36,11 +36,13 @@ import static org.hisp.dhis.test.TestBase.createProgramStage;
 import static org.hisp.dhis.test.TestBase.createTrackedEntityType;
 import static org.hisp.dhis.test.utils.Assertions.assertIsEmpty;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1063;
+import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E1333;
 import static org.hisp.dhis.tracker.imports.validation.ValidationCode.E4019;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -58,6 +60,7 @@ import org.hisp.dhis.tracker.imports.validation.ValidationCode;
 import org.hisp.dhis.tracker.model.Enrollment;
 import org.hisp.dhis.tracker.model.Relationship;
 import org.hisp.dhis.tracker.model.RelationshipItem;
+import org.hisp.dhis.tracker.model.SingleEvent;
 import org.hisp.dhis.tracker.model.TrackedEntity;
 import org.hisp.dhis.tracker.model.TrackerEvent;
 import org.hisp.dhis.user.SystemUser;
@@ -90,6 +93,7 @@ class DefaultTrackerAccessManagerTest {
             'A', createProgram('A'), createTrackedEntityType('A'), false);
 
     relationship = new Relationship();
+    relationship.setUid("relUid00001");
     relationship.setRelationshipType(relationshipType);
     relationship.setFrom(new RelationshipItem());
     relationship.setTo(new RelationshipItem());
@@ -137,9 +141,36 @@ class DefaultTrackerAccessManagerTest {
             .map(e -> () -> assertFalse(e.getValue().contains(E1063), e.toString())));
   }
 
+  @Test
+  void shouldNotReturnE1333WhenUserDeletesRelationshipBetweenSingleEventsWithoutDeleteAuthority() {
+    // lenient as the setting is not read when only single events are involved
+    lenient()
+        .when(config.isEnabled(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED))
+        .thenReturn(true);
+    relationship.getFrom().setSingleEvent(createSingleEvent());
+    relationship.getTo().setSingleEvent(createSingleEvent());
+
+    List<ValidationCode> errors =
+        codes(trackerAccessManager.canDelete(userDetails("userA"), relationship));
+
+    assertFalse(errors.contains(E1333), errors.toString());
+  }
+
+  private static SingleEvent createSingleEvent() {
+    CategoryOptionCombo aoc = new CategoryOptionCombo();
+    aoc.setUid("aocUid00001");
+    SingleEvent event = new SingleEvent();
+    event.setUid("evUid000001");
+    event.setProgramStage(createProgramStage('A', createProgram('A')));
+    event.setOrganisationUnit(createOrganisationUnit('A'));
+    event.setAttributeOptionCombo(aoc);
+    return event;
+  }
+
   /**
-   * Returns the error codes of updating a tracked entity with the given read permission, and its
-   * enrollment, event and relationship, as user {@code userA}.
+   * Returns the error codes of updating and deleting a tracked entity with the given read
+   * permission, updating its enrollment and event, and deleting its relationship, as user {@code
+   * userA}.
    */
   private Map<String, List<ValidationCode>> writeErrors(String readPermission) {
     UserDetails user = userDetails("userA");
@@ -173,6 +204,7 @@ class DefaultTrackerAccessManagerTest {
 
     return Map.of(
         "trackedEntity", codes(trackerAccessManager.canUpdate(user, trackedEntity, orgUnit, null)),
+        "deletedTrackedEntity", codes(trackerAccessManager.canDelete(user, trackedEntity)),
         "enrollment", codes(trackerAccessManager.canUpdate(user, enrollment, orgUnit, aoc)),
         "event", codes(trackerAccessManager.canUpdate(user, event, orgUnit, aoc)),
         "relationship", codes(trackerAccessManager.canDelete(user, relationship)));

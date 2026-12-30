@@ -87,7 +87,8 @@ public interface TrackerAccessManager {
 
   /**
    * Like {@link #canUpdate(UserDetails, TrackedEntity, OrganisationUnit, String[])}, but also
-   * requires capture scope access and does not require granular read permission.
+   * requires capture scope access. If granular access control is enabled, the {@code
+   * F_DELETE_TRACKER_RECORDS} authority is also required.
    */
   List<ErrorMessage> canDelete(UserDetails user, @Nonnull TrackedEntity trackedEntity);
 
@@ -130,7 +131,10 @@ public interface TrackerAccessManager {
       @Nonnull OrganisationUnit orgUnit,
       @Nonnull CategoryOptionCombo categoryOptionCombo);
 
-  /** Like {@link #canCreate(UserDetails, Enrollment)}. */
+  /**
+   * Like {@link #canCreate(UserDetails, Enrollment)}. If granular access control is enabled, the
+   * {@code F_DELETE_TRACKER_RECORDS} authority is also required.
+   */
   List<ErrorMessage> canDelete(@Nonnull UserDetails user, @Nonnull Enrollment enrollment);
 
   /**
@@ -176,7 +180,10 @@ public interface TrackerAccessManager {
       @Nonnull OrganisationUnit orgUnit,
       @Nonnull CategoryOptionCombo attributeOptionCombo);
 
-  /** Like {@link #canCreate(UserDetails, TrackerEvent)}. */
+  /**
+   * Like {@link #canCreate(UserDetails, TrackerEvent)}. If granular access control is enabled, the
+   * {@code F_DELETE_TRACKER_RECORDS} authority is also required.
+   */
   List<ErrorMessage> canDelete(@Nonnull UserDetails user, @Nonnull TrackerEvent event);
 
   /**
@@ -217,7 +224,10 @@ public interface TrackerAccessManager {
       @Nonnull OrganisationUnit orgUnit,
       @Nonnull CategoryOptionCombo categoryOptionCombo);
 
-  /** Like {@link #canCreate(UserDetails, SingleEvent)}. */
+  /**
+   * Like {@link #canCreate(UserDetails, SingleEvent)}. The {@code F_DELETE_TRACKER_RECORDS}
+   * authority is not required, as a single event does not belong to a tracked entity.
+   */
   List<ErrorMessage> canDelete(@Nonnull UserDetails user, @Nonnull SingleEvent event);
 
   /**
@@ -243,7 +253,8 @@ public interface TrackerAccessManager {
    * Checks data write access to the relationship type and data write access to the {@code from}
    * item. For bidirectional relationship types, also checks data write access to the {@code to}
    * item. If granular access control is enabled, read permission to the tracked entities of the
-   * checked items is also required.
+   * checked items is also required, and so is the {@code F_DELETE_TRACKER_RECORDS} authority,
+   * unless both items are single events.
    *
    * @return No errors if the user has all required access rights to delete the relationship.
    */

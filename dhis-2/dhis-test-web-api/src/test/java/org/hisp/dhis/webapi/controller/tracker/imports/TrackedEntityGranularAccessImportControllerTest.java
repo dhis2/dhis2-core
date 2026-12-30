@@ -105,6 +105,10 @@ class TrackedEntityGranularAccessImportControllerTest
   /** Bidirectional relationship type from a tracked entity of {@link #TE_TYPE} to an event. */
   private static final String TE_TO_EVENT_TYPE = "TV9oB9LT3sh";
 
+  private static final String EVENT_PROGRAM = "BFcipDERJne";
+
+  private static final String EVENT_PROGRAM_STAGE = "NpsdDv6kKSe";
+
   private static final String SUPERUSER = "tTgjgobT1oS";
 
   private static final String USER = "Z7870757a75";
@@ -235,6 +239,12 @@ class TrackedEntityGranularAccessImportControllerTest
                 uid -> trackedEntities(trackedEntity(uid, null).replace(TE_TYPE, OTHER_TE_TYPE))),
         () ->
             assertReportedAsMissing(
+                Set.of("E1063"),
+                "DELETE",
+                TE,
+                uid -> uidOnly("trackedEntities", "trackedEntity", uid)),
+        () ->
+            assertReportedAsMissing(
                 Set.of("E1068"),
                 "CREATE_AND_UPDATE",
                 TE,
@@ -308,6 +318,7 @@ class TrackedEntityGranularAccessImportControllerTest
     RelationshipType relationshipType = manager.get(RelationshipType.class, RELATIONSHIP_TYPE);
     relationshipType.setBidirectional(false);
     manager.update(relationshipType);
+    grantAuthority(Authorities.F_DELETE_TRACKER_RECORDS);
     setReadPermission(TE, "u_" + USER);
     setReadPermission(OTHER_TE, "u_" + USER);
     switchContextToUser(user);
@@ -407,12 +418,70 @@ class TrackedEntityGranularAccessImportControllerTest
   }
 
   @Test
-  void shouldDeleteTrackedEntityWhenUserHasNoReadPermission() {
-    switchContextToUser(user);
-    String uid = CodeGenerator.generateUid();
-    assertImported(trackedEntities(trackedEntity(uid, null)));
+  void shouldFailToDeleteWhenUserHasReadPermissionButNoDeleteAuthority() {
+    DeletableObjects objects = createDeletableObjects();
 
-    delete("trackedEntities", "trackedEntity", uid).content(HttpStatus.OK);
+    assertAll(
+        () ->
+            assertDeleteErrors(
+                Set.of("E1333"), "relationships", "relationship", objects.relationship()),
+        () -> assertDeleteErrors(Set.of("E1333"), "events", "event", objects.event()),
+        () ->
+            assertDeleteErrors(Set.of("E1333"), "enrollments", "enrollment", objects.enrollment()),
+        () ->
+            assertDeleteErrors(
+                Set.of("E1333"), "trackedEntities", "trackedEntity", objects.trackedEntity()));
+  }
+
+  @Test
+  void shouldDeleteWhenUserHasReadPermissionAndDeleteAuthority() {
+    grantAuthority(Authorities.F_DELETE_TRACKER_RECORDS);
+
+    assertDeleted(createDeletableObjects());
+  }
+
+  @Test
+  void shouldDeleteWhenUserHasNoDeleteAuthorityAndGranularAccessIsDisabled() {
+    DeletableObjects objects = createDeletableObjects();
+    config.getProperties().remove(ConfigurationKey.TRACKER_GRANULAR_ACCESS_ENABLED.getKey());
+
+    assertDeleted(objects);
+  }
+
+  @Test
+  void shouldDeleteRelationshipUserCannotDeleteWhenUserDeletesItsTrackedEntity() {
+    grantAuthority(Authorities.F_DELETE_TRACKER_RECORDS);
+    setReadPermission(TE, "u_" + USER);
+    switchContextToUser(user);
+    String trackedEntity = CodeGenerator.generateUid();
+    String relationship = CodeGenerator.generateUid();
+    assertImported(trackedEntities(trackedEntity(trackedEntity, ONLY_USER)));
+    assertImported(relationships(relationship(relationship, trackedEntity, TE)));
+    hide(TE);
+    assertRelationshipDeleteReportedAsMissing(relationship);
+
+    delete("trackedEntities", "trackedEntity", trackedEntity).content(HttpStatus.OK);
+
+    assertRelationshipIsDeleted(relationship);
+  }
+
+  @Test
+  void shouldDeleteRelationshipUserCannotDeleteWhenUserDeletesItsSingleEvent() {
+    shareRelationshipType(TE_TO_EVENT_TYPE);
+    Program program = manager.get(Program.class, EVENT_PROGRAM);
+    program.getSharing().setPublicAccess("rwrw----");
+    manager.update(program);
+    setReadPermission(OTHER_TE, "u_" + USER);
+    switchContextToUser(user);
+    String event = CodeGenerator.generateUid();
+    String relationship = CodeGenerator.generateUid();
+    assertImported(events(singleEvent(event)));
+    assertImported(relationships(relationshipToEvent(relationship, event)));
+    assertDeleteErrors(Set.of("E1333"), "relationships", "relationship", relationship);
+
+    delete("events", "event", event).content(HttpStatus.OK);
+
+    assertRelationshipIsDeleted(relationship);
   }
 
   @Test
@@ -581,6 +650,14 @@ class TrackedEntityGranularAccessImportControllerTest
         uid -> uidOnly("relationships", "relationship", uid));
   }
 
+  /**
+   * Checks as superuser, who is told that the relationship is deleted and not that it is missing.
+   */
+  private void assertRelationshipIsDeleted(String relationship) {
+    switchContextToUser(userService.getUser(SUPERUSER));
+    assertDeleteErrors(Set.of("E4017"), "relationships", "relationship", relationship);
+  }
+
   /** Takes away the read permission of {@link #user}, who stays the current user. */
   private void hide(String trackedEntity) {
     switchContextToUser(userService.getUser(SUPERUSER));
@@ -648,11 +725,58 @@ class TrackedEntityGranularAccessImportControllerTest
     manager.clear();
   }
 
+  private void assertDeleteErrors(
+      Set<String> expected, String collection, String uidField, String uid) {
+    HttpResponse response = delete(collection, uidField, uid);
+    assertEquals(expected, errorCodes(response.content(HttpStatus.CONFLICT).as(JsonObject.class)));
+  }
+
+  /** A tracked entity with an enrollment, an event of the enrollment, and a relationship. */
+  private record DeletableObjects(
+      String trackedEntity, String enrollment, String event, String relationship) {}
+
+  /**
+   * Creates objects {@link #user}, who becomes the current user, can read and write. The user also
+   * gets the cascade delete authorities, as {@link #PROGRAM} auto-generates events.
+   */
+  private DeletableObjects createDeletableObjects() {
+    grantAuthority(Authorities.F_TEI_CASCADE_DELETE);
+    grantAuthority(Authorities.F_ENROLLMENT_CASCADE_DELETE);
+    setReadPermission(TE, "u_" + USER);
+    switchContextToUser(user);
+    DeletableObjects objects =
+        new DeletableObjects(
+            CodeGenerator.generateUid(),
+            CodeGenerator.generateUid(),
+            CodeGenerator.generateUid(),
+            CodeGenerator.generateUid());
+    assertImported(
+        "{\"trackedEntities\": [%s], \"enrollments\": [%s], \"events\": [%s]}"
+            .formatted(
+                trackedEntity(objects.trackedEntity(), ONLY_USER),
+                enrollment(objects.enrollment(), objects.trackedEntity()),
+                event(objects.event(), objects.enrollment())));
+    assertImported(
+        relationships(relationship(objects.relationship(), objects.trackedEntity(), TE)));
+    return objects;
+  }
+
+  /** Deletes the objects one by one, so that each type is deleted directly and not by a cascade. */
+  private void assertDeleted(DeletableObjects objects) {
+    delete("relationships", "relationship", objects.relationship()).content(HttpStatus.OK);
+    delete("events", "event", objects.event()).content(HttpStatus.OK);
+    delete("enrollments", "enrollment", objects.enrollment()).content(HttpStatus.OK);
+    delete("trackedEntities", "trackedEntity", objects.trackedEntity()).content(HttpStatus.OK);
+  }
+
   private void grantManageAuthority() {
+    grantAuthority(Authorities.F_MANAGE_TRACKER_GRANULAR_ACCESS);
+  }
+
+  private void grantAuthority(Authorities authority) {
     UserRole role = new UserRole();
-    role.setName("Manage tracker granular access");
-    role.setAuthorities(
-        new HashSet<>(List.of(Authorities.F_MANAGE_TRACKER_GRANULAR_ACCESS.name())));
+    role.setName(authority.name());
+    role.setAuthorities(new HashSet<>(List.of(authority.name())));
     manager.save(role);
     User managed = manager.get(User.class, USER);
     managed.getUserRoles().add(role);
@@ -731,6 +855,20 @@ class TrackedEntityGranularAccessImportControllerTest
         }
         """
         .formatted(uid, enrollment, PROGRAM, PROGRAM_STAGE, ENROLLMENT_ORG_UNIT, EVENT_AOC);
+  }
+
+  private static String singleEvent(String uid) {
+    return """
+        {
+          "event": "%s",
+          "program": "%s",
+          "programStage": "%s",
+          "orgUnit": "%s",
+          "status": "ACTIVE",
+          "occurredAt": "2021-03-01"
+        }
+        """
+        .formatted(uid, EVENT_PROGRAM, EVENT_PROGRAM_STAGE, ORG_UNIT);
   }
 
   private static String relationship(String from, String to) {
