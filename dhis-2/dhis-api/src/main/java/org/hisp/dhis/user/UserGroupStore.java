@@ -30,6 +30,7 @@
 package org.hisp.dhis.user;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.common.IdentifiableObjectStore;
@@ -64,6 +65,15 @@ public interface UserGroupStore extends IdentifiableObjectStore<UserGroup> {
       @Nonnull UID userGroupUid, @Nonnull UID userUid, @Nonnull UID lastUpdatedByUid);
 
   void updateLastUpdated(@Nonnull UID userGroupUid, @Nonnull UID lastUpdatedByUid);
+
+  /**
+   * Returns the user groups that manage the given one, without access control, with the values that
+   * the database has now. Locks the rows of all user groups that a delete of the given one changes,
+   * until the end of the transaction. So an update of them does not overwrite a change of another
+   * transaction. The locks have a fixed order, which makes a deadlock of two deletes less likely.
+   */
+  @Nonnull
+  List<UserGroup> getManagingGroupsForUpdate(@Nonnull UserGroup userGroup);
 
   /**
    * Removes all group memberships for a user directly via SQL, without loading any members

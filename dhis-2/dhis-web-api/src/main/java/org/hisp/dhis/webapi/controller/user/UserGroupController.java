@@ -59,7 +59,6 @@ public class UserGroupController extends AbstractCrudController<UserGroup, GetOb
 
   @Override
   protected void postDeleteEntity(UID entityUid) {
-    manager.removeUserGroupFromSharing(entityUid.getValue());
     aclService.invalidateCurrentUserGroupInfoCache();
   }
 }

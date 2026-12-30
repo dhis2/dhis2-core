@@ -69,6 +69,21 @@ class SharingJsonBinaryTypeTest {
   }
 
   @Test
+  void missingSharingIsEqualToEmptySharing() {
+    assertTrue(type.equals(null, new Sharing()));
+    assertTrue(type.equals(new Sharing(), null));
+  }
+
+  @Test
+  void missingSharingIsNotEqualToSharing() {
+    Sharing onlyOwner = new Sharing();
+    onlyOwner.setOwner("otherOwner1");
+
+    assertFalse(type.equals(null, onlyOwner));
+    assertFalse(type.equals(sharing(), null));
+  }
+
+  @Test
   void differentOwnerIsNotEqual() {
     Sharing other = sharing();
     other.setOwner("otherOwner1");

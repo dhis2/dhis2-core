@@ -33,6 +33,7 @@ import jakarta.persistence.EntityManager;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import javax.annotation.Nonnull;
 import org.hisp.dhis.common.UID;
@@ -145,6 +146,47 @@ public class HibernateUserGroupStore extends HibernateIdentifiableObjectStore<Us
       updateLastUpdated(userGroupUid, lastUpdatedByUid);
     }
     return changed;
+  }
+
+  @Nonnull
+  @Override
+  public List<UserGroup> getManagingGroupsForUpdate(@Nonnull UserGroup userGroup) {
+    // The refresh drops changes that are not flushed
+    getSession().flush();
+    // The order is the one of removeFromSharing, which makes a deadlock less likely
+    String sql =
+        """
+        select count(*) from (
+          select uid from usergroup
+          where usergroupid = :id
+          or usergroupid in (select managedbygroupid from usergroupmanaged where managedgroupid = :id)
+          or jsonb_exists(jsonb_extract_path(sharing, 'userGroups'), :uid)
+          order by uid
+          for update
+        ) locked
+        """;
+    getSession()
+        .createNativeQuery(sql)
+        .setParameter("id", userGroup.getId())
+        .setParameter("uid", userGroup.getUid())
+        .getSingleResult();
+
+    // Not the collection of the entity: another transaction can have changed the links
+    @SuppressWarnings("unchecked")
+    List<String> managingGroupUids =
+        getSession()
+            .createNativeQuery(
+                """
+                select uid from usergroup
+                where usergroupid in (select managedbygroupid from usergroupmanaged where managedgroupid = :id)
+                order by uid
+                for update
+                """)
+            .setParameter("id", userGroup.getId())
+            .getResultList();
+    List<UserGroup> managingGroups = getByUidNoAcl(managingGroupUids);
+    managingGroups.forEach(getSession()::refresh);
+    return managingGroups;
   }
 
   @Override

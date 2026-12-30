@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.common;
 
+import static java.util.stream.Collectors.toSet;
 import static org.hisp.dhis.test.utils.Assertions.assertIsEmpty;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,6 +45,7 @@ import com.google.common.collect.Sets;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,6 +63,8 @@ import org.hisp.dhis.dbms.DbmsManager;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.indicator.Indicator;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
+import org.hisp.dhis.schema.Schema;
+import org.hisp.dhis.schema.SchemaService;
 import org.hisp.dhis.security.acl.AccessStringHelper;
 import org.hisp.dhis.test.integration.PostgresIntegrationTestBase;
 import org.hisp.dhis.user.User;
@@ -68,8 +72,10 @@ import org.hisp.dhis.user.UserGroup;
 import org.hisp.dhis.user.sharing.Sharing;
 import org.hisp.dhis.user.sharing.UserGroupAccess;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -89,6 +95,10 @@ class IdentifiableObjectManagerTest extends PostgresIntegrationTestBase {
   @Autowired private IdentifiableObjectManager idObjectManager;
 
   @Autowired private DbmsManager dbmsManager;
+
+  @Autowired private SchemaService schemaService;
+
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   @BeforeEach
   void setUp() {
@@ -710,11 +720,29 @@ class IdentifiableObjectManagerTest extends PostgresIntegrationTestBase {
     idObjectManager.save(de, false);
     de = idObjectManager.get(DataElement.class, de.getUid());
     assertEquals(1, de.getSharing().getUserGroups().size());
-    idObjectManager.delete(userGroupA);
     idObjectManager.removeUserGroupFromSharing(userGroupUid);
     dbmsManager.clearSession();
     de = idObjectManager.get(DataElement.class, de.getUid());
     assertEquals(0, de.getSharing().getUserGroups().size());
+  }
+
+  @Test
+  @DisplayName("Each table with sharing belongs to a type that removeUserFromSharing goes through")
+  void testRemoveFromSharing_AllTables() {
+    Set<String> tables =
+        new HashSet<>(
+            jdbcTemplate.queryForList(
+                "select table_name from information_schema.columns where column_name = 'sharing' and table_schema = 'public'",
+                String.class));
+    // not in use any more, the objects of these types are in the table eventvisualization
+    tables.removeAll(Set.of("eventchart", "eventreport"));
+
+    assertEquals(
+        tables,
+        schemaService.getSchemas().stream()
+            .filter(schema -> schema.isShareable() && schema.isPersisted())
+            .map(Schema::getTableName)
+            .collect(toSet()));
   }
 
   @Test

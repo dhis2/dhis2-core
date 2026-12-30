@@ -32,6 +32,7 @@ package org.hisp.dhis.common;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
@@ -404,8 +405,17 @@ public interface IdentifiableObjectStore<T> extends GenericStore<T> {
   @Nonnull
   List<T> getDataWriteAll(@CheckForNull UserDetails userDetails);
 
-  /** Remove given UserGroup UID from all sharing records in database */
-  void removeUserGroupFromSharing(@Nonnull String userGroupUID, @Nonnull String tableName);
+  /**
+   * Remove a user or user group from the sharing of all objects of the given types. This also
+   * changes loaded objects that have the entry, after pending changes are flushed. Locks the rows
+   * in the order of the map and of their UIDs.
+   *
+   * @param uid of the user or user group
+   * @param isUser true for a user, false for a user group
+   * @param typesByTable a type for each table, does not need to be the type of this store
+   */
+  void removeFromSharing(
+      @Nonnull String uid, boolean isUser, @Nonnull Map<String, Class<?>> typesByTable);
 
   /**
    * Look up list objects which have property createdBy or lastUpdatedBy linked to given {@link

@@ -35,13 +35,18 @@ import static org.hisp.dhis.schema.DefaultSchemaService.safeInvoke;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.common.EmbeddedObject;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.collection.CollectionUtils;
 import org.hisp.dhis.dxf2.metadata.AtomicMode;
 import org.hisp.dhis.dxf2.metadata.objectbundle.ObjectBundle;
+import org.hisp.dhis.dxf2.metadata.objectbundle.StaleSharing;
 import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.feedback.ObjectReport;
 import org.hisp.dhis.feedback.TypeReport;
@@ -58,6 +63,7 @@ import org.hisp.dhis.schema.PropertyType;
 import org.hisp.dhis.schema.Schema;
 import org.hisp.dhis.system.util.ReflectionUtils;
 import org.hisp.dhis.user.User;
+import org.hisp.dhis.user.UserGroup;
 import org.hisp.dhis.user.sharing.Sharing;
 import org.springframework.stereotype.Component;
 
@@ -80,8 +86,16 @@ public class ReferencesCheck implements ValidationCheck {
 
     TypeReport typeReport = new TypeReport(klass);
 
+    // A stale reference is only accepted when the update can go ahead. Otherwise the errors would
+    // depend on the stored sharing, which the user might not have access to.
+    boolean isUpdate = importStrategy.isUpdate() || importStrategy.isCreateAndUpdate();
+    Set<IdentifiableObject> rejected = Collections.newSetFromMap(new IdentityHashMap<>());
+    rejected.addAll(ctx.getMarkedForRemoval());
+
     for (IdentifiableObject object : joinObjects(persistedObjects, nonPersistedObjects)) {
-      List<PreheatErrorReport> errorReports = checkReferences(bundle, object, ctx);
+      boolean acceptStaleSharing = isUpdate && !rejected.contains(object);
+      List<PreheatErrorReport> errorReports =
+          checkReferences(bundle, object, acceptStaleSharing, ctx);
 
       if (!errorReports.isEmpty() && object != null) {
         ObjectReport objectReport = new ObjectReport(object, bundle);
@@ -99,7 +113,10 @@ public class ReferencesCheck implements ValidationCheck {
   }
 
   private List<PreheatErrorReport> checkReferences(
-      ObjectBundle bundle, IdentifiableObject object, ValidationContext ctx) {
+      ObjectBundle bundle,
+      IdentifiableObject object,
+      boolean acceptStaleSharing,
+      ValidationContext ctx) {
     if (object == null) {
       return emptyList();
     }
@@ -138,10 +155,8 @@ public class ReferencesCheck implements ValidationCheck {
           object, bundle.getPreheat(), bundle.getPreheatIdentifier(), preheatErrorReports);
     }
 
-    if (schema.hasPersistedProperty("sharing")
-        && !bundle.isSkipSharing()
-        && object.getSharing() != null) {
-      checkSharing(object, bundle.getPreheat(), preheatErrorReports);
+    if (schema.hasPersistedProperty("sharing") && !bundle.isSkipSharing()) {
+      checkSharing(bundle, object, acceptStaleSharing, preheatErrorReports);
     }
 
     return preheatErrorReports;
@@ -283,13 +298,26 @@ public class ReferencesCheck implements ValidationCheck {
   }
 
   private void checkSharing(
-      IdentifiableObject object, Preheat preheat, List<PreheatErrorReport> preheatErrorReports) {
+      ObjectBundle bundle,
+      IdentifiableObject object,
+      boolean acceptStaleSharing,
+      List<PreheatErrorReport> preheatErrorReports) {
     Sharing sharing = object.getSharing();
+    if (sharing == null || (!sharing.hasUserAccesses() && !sharing.hasUserGroupAccesses())) return;
+
+    Preheat preheat = bundle.getPreheat();
+    StaleSharing staleSharing =
+        acceptStaleSharing
+            ? StaleSharing.of(object, preheat.get(bundle.getPreheatIdentifier(), object), bundle)
+            : StaleSharing.none(bundle);
     if (sharing.hasUserGroupAccesses()) {
-      sharing.getUserGroups().values().stream()
+      sharing.getUserGroups().entrySet().stream()
           .filter(
-              userGroupAccess ->
-                  preheat.get(PreheatIdentifier.UID, userGroupAccess.getUserGroup()) == null)
+              entry ->
+                  preheat.get(PreheatIdentifier.UID, UserGroup.class, entry.getValue().getId())
+                      == null)
+          .filter(entry -> !staleSharing.isStaleUserGroup(entry))
+          .map(Map.Entry::getValue)
           .forEach(
               userGroupAccess ->
                   preheatErrorReports.add(
@@ -304,8 +332,12 @@ public class ReferencesCheck implements ValidationCheck {
     }
 
     if (sharing.hasUserAccesses()) {
-      sharing.getUsers().values().stream()
-          .filter(userAccess -> preheat.get(PreheatIdentifier.UID, userAccess.getUser()) == null)
+      sharing.getUsers().entrySet().stream()
+          .filter(
+              entry ->
+                  preheat.get(PreheatIdentifier.UID, User.class, entry.getValue().getId()) == null)
+          .filter(entry -> !staleSharing.isStaleUser(entry))
+          .map(Map.Entry::getValue)
           .forEach(
               userAccesses ->
                   preheatErrorReports.add(
