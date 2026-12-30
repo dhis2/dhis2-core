@@ -338,6 +338,45 @@ class DefaultAnalyticsSecurityManagerTest extends TestBase {
     assertDoesNotThrow(() -> validator.validate(constrained));
   }
 
+  @Test
+  void shouldRejectConstrainedCategoryRequestedWithoutValidItems() {
+    Category category = createCategory('E', createCategoryOption('E'));
+    EventQueryParams params = enrollmentQueryWithEmptyCategory(category, false);
+
+    IllegalQueryException ex =
+        assertThrows(
+            IllegalQueryException.class, () -> securityManager.withUserConstraints(params));
+
+    assertEquals(ErrorCode.E7124, ex.getErrorCode());
+  }
+
+  @Test
+  void shouldConstrainCategoryRequestedWithAllItems() {
+    CategoryOption option = createCategoryOption('E');
+    Category category = createCategory('E', option);
+    EventQueryParams params = enrollmentQueryWithEmptyCategory(category, true);
+    when(dimensionService.getCanReadDimensionItems(category.getUid())).thenReturn(List.of(option));
+
+    EventQueryParams constrained = securityManager.withUserConstraints(params);
+
+    assertEquals(List.of(option), constrained.getDimensionOrFilterItems(category.getUid()));
+  }
+
+  private EventQueryParams enrollmentQueryWithEmptyCategory(Category category, boolean allItems) {
+    when(currentUser.isSuper()).thenReturn(false);
+    Program program =
+        programWithCategoryCombos(createCategory('A', createCategoryOption('A')), category);
+
+    return new EventQueryParams.Builder()
+        .withEndpointItem(EndpointItem.ENROLLMENT)
+        .withProgram(program)
+        .withOrganisationUnits(List.of(ouB))
+        .addDimension(
+            new BaseDimensionalObject(
+                category.getUid(), DimensionType.CATEGORY, null, "Category", List.of(), allItems))
+        .build();
+  }
+
   private Program programWithCategoryCombos(Category eventCategory, Category enrollmentCategory) {
     eventCategory.setDataDimensionType(DataDimensionType.ATTRIBUTE);
     enrollmentCategory.setDataDimensionType(DataDimensionType.ATTRIBUTE);

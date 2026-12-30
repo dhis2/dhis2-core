@@ -29,7 +29,6 @@
  */
 package org.hisp.dhis.analytics.aggregate;
 
-import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hisp.dhis.analytics.ValidationHelper.validateHeaderPropertiesByName;
 import static org.hisp.dhis.analytics.ValidationHelper.validateResponseStructure;
@@ -222,7 +221,7 @@ public class AnalyticsQueryDv17AutoTest extends AnalyticsApiTest {
     // Then
     assertErrorResponse(
         response,
-        "Invalid reference. Analytics tables may be outdated (full export might be required), or the column is invalid. Ask your administrator");
+        "Dimension is present in query without any valid dimension options: `MMMu9s5a52V`");
   }
 
   @Test
@@ -526,8 +525,7 @@ public class AnalyticsQueryDv17AutoTest extends AnalyticsApiTest {
         .statusCode(409)
         .body("status", equalTo("ERROR"))
         .body("message", equalTo(expectedMessage))
-        .body("errorCode", equalTo("E7154"))
-        .body("devMessage", containsString("Check the server logs"));
+        .body("errorCode", equalTo("E7124"));
   }
 
   @Test

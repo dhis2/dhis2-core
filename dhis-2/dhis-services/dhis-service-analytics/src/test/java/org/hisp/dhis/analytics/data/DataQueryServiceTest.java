@@ -35,34 +35,48 @@ import static org.hisp.dhis.common.UserOrgUnitType.DATA_OUTPUT;
 import static org.hisp.dhis.test.TestBase.createOrganisationUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.hisp.dhis.analytics.AnalyticsSecurityManager;
 import org.hisp.dhis.analytics.DataQueryParams;
 import org.hisp.dhis.category.Category;
+import org.hisp.dhis.category.CategoryOption;
+import org.hisp.dhis.category.CategoryOptionCombo;
 import org.hisp.dhis.category.CategoryOptionGroupSet;
+import org.hisp.dhis.common.BaseDimensionalObject;
+import org.hisp.dhis.common.DataQueryRequest;
 import org.hisp.dhis.common.DimensionType;
 import org.hisp.dhis.common.DimensionalObject;
 import org.hisp.dhis.common.DisplayProperty;
 import org.hisp.dhis.common.IdScheme;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
+import org.hisp.dhis.common.IllegalQueryException;
+import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.user.User;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class DataQueryServiceTest {
+
+  private static final String CATEGORY_UID = "LFsZ8v5v7rq";
 
   @Mock private DimensionalObjectProvider dimensionalObjectProducer;
 
@@ -147,5 +161,134 @@ class DataQueryServiceTest {
     assertEquals(cogsUid, result.getDimensionName());
     assertEquals(DimensionType.CATEGORY_OPTION_GROUP_SET, result.getDimensionType());
     assertEquals("Funding Partner", result.getDisplayProperty(DisplayProperty.NAME));
+  }
+
+  @Test
+  void testDimensionWithoutValidItemsIsRejected() {
+    mockDynamicDimension(List.of("invalidUID"), List.of());
+
+    DataQueryRequest request =
+        DataQueryRequest.newBuilder().dimension(Set.of(CATEGORY_UID + ":invalidUID")).build();
+
+    assertNoValidItems(CATEGORY_UID, () -> dataQueryService.getFromRequest(request));
+  }
+
+  @Test
+  void testFilterWithoutValidItemsIsRejected() {
+    mockDynamicDimension(List.of("invalidUID"), List.of());
+
+    DataQueryRequest request =
+        DataQueryRequest.newBuilder().filter(Set.of(CATEGORY_UID + ":invalidUID")).build();
+
+    assertNoValidItems(CATEGORY_UID, () -> dataQueryService.getFromRequest(request));
+  }
+
+  @Test
+  void testDimensionWithoutReadableItemsIsRejected() {
+    mockDynamicDimension(List.of(), List.of());
+
+    DataQueryRequest request =
+        DataQueryRequest.newBuilder().dimension(Set.of(CATEGORY_UID)).build();
+
+    assertNoValidItems(CATEGORY_UID, () -> dataQueryService.getFromRequest(request));
+  }
+
+  @Test
+  void testDimensionWithSomeValidItemsIsAccepted() {
+    CategoryOption option = new CategoryOption("OptionA");
+    mockDynamicDimension(List.of("optionAUid1", "invalidUID"), List.of(option));
+
+    DataQueryRequest request =
+        DataQueryRequest.newBuilder()
+            .dimension(Set.of(CATEGORY_UID + ":optionAUid1;invalidUID"))
+            .build();
+
+    DataQueryParams params = dataQueryService.getFromRequest(request);
+
+    assertEquals(List.of(option), params.getDimension(CATEGORY_UID).getItems());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"co", "ao"})
+  void testOptionComboDimensionWithoutValidItemsIsRejected(String dimension) {
+    assertNoValidItems(dimension, () -> getDimension(dimension, List.of("invalidUID")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"co", "ao"})
+  void testOptionComboDimensionWithAllItemsIsAccepted(String dimension) {
+    assertTrue(getDimension(dimension, List.of()).getItems().isEmpty());
+    assertTrue(getDimension(dimension, List.of("ALL_ITEMS")).getItems().isEmpty());
+  }
+
+  @Test
+  void testOptionComboDimensionWithSomeValidItemsIsAccepted() {
+    CategoryOptionCombo optionCombo = new CategoryOptionCombo();
+    when(idObjectManager.getObject(CategoryOptionCombo.class, IdScheme.UID, "invalidUID"))
+        .thenReturn(null);
+    when(idObjectManager.getObject(CategoryOptionCombo.class, IdScheme.UID, "optComboUid"))
+        .thenReturn(optionCombo);
+
+    DimensionalObject result = getDimension("co", List.of("invalidUID", "optComboUid"));
+
+    assertEquals(List.of(optionCombo), result.getItems());
+  }
+
+  @Test
+  void testOrgUnitGroupDimensionWithoutValidItemsIsRejected() {
+    List<String> items = List.of("invalidUID");
+    when(dimensionalObjectProducer.getOrgUnitGroupDimension(items, IdScheme.UID))
+        .thenReturn(
+            new BaseDimensionalObject("oug", DimensionType.ORGANISATION_UNIT_GROUP, List.of()));
+
+    assertNoValidItems("oug", () -> getDimension("oug", items));
+  }
+
+  @Test
+  void testStageSpecificDimensionWithoutValidItemsIsRejected() {
+    String stageUid = "kO3z4Dhc038";
+    String dimension = stageUid + "." + CATEGORY_UID;
+    Category category = new Category();
+    category.setUid(CATEGORY_UID);
+    category.setDataDimension(true);
+
+    when(idObjectManager.getObject(ProgramStage.class, IdScheme.UID, stageUid))
+        .thenReturn(new ProgramStage());
+    when(idObjectManager.getObject(Category.class, IdScheme.UID, CATEGORY_UID))
+        .thenReturn(category);
+
+    assertNoValidItems(dimension, () -> getDimension(dimension, List.of("invalidUID")));
+  }
+
+  @Test
+  void testDimensionWithoutValidItemsIsReturnedWhenNullIsAllowed() {
+    // Event and enrollment queries validate the dimension later, with more specific errors
+    List<String> items = List.of("invalidUID");
+    mockDynamicDimension(items, List.of());
+
+    DimensionalObject result =
+        dataQueryService.getDimension(
+            CATEGORY_UID, items, (Date) null, List.of(), true, null, IdScheme.UID);
+
+    assertEquals(CATEGORY_UID, result.getDimension());
+    assertTrue(result.getItems().isEmpty());
+  }
+
+  private void mockDynamicDimension(List<String> items, List<CategoryOption> resolvedItems) {
+    when(dimensionalObjectProducer.getDynamicDimension(CATEGORY_UID, items, null, IdScheme.UID))
+        .thenReturn(
+            Optional.of(
+                new BaseDimensionalObject(CATEGORY_UID, DimensionType.CATEGORY, resolvedItems)));
+  }
+
+  private DimensionalObject getDimension(String dimension, List<String> items) {
+    return dataQueryService.getDimension(
+        dimension, items, new Date(), List.of(), false, DisplayProperty.NAME, IdScheme.UID);
+  }
+
+  private static void assertNoValidItems(String dimension, Executable executable) {
+    IllegalQueryException ex = assertThrows(IllegalQueryException.class, executable);
+    assertEquals(ErrorCode.E7124, ex.getErrorCode());
+    assertTrue(ex.getMessage().contains(dimension));
   }
 }

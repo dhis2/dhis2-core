@@ -41,6 +41,7 @@ import static org.hisp.dhis.feedback.ErrorCode.E7247;
 import static org.hisp.dhis.system.util.ValidationUtils.valueIsComparable;
 import static org.hisp.dhis.util.DateUtils.toMediumDate;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -81,6 +82,14 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
 
   private static final Set<String> REGISTRATION_OU_SORT_ITEMS =
       Set.of(ColumnHeader.REGISTRATION_OU.getItem(), ColumnHeader.REGISTRATION_OU_NAME.getItem());
+
+  /** Dimension types which must have items, as the query is otherwise not restricted by them. */
+  private static final Set<DimensionType> DYNAMIC_DIMENSION_TYPES =
+      EnumSet.of(
+          DimensionType.CATEGORY,
+          DimensionType.CATEGORY_OPTION_GROUP_SET,
+          DimensionType.DATA_ELEMENT_GROUP_SET,
+          DimensionType.ORGANISATION_UNIT_GROUP_SET);
 
   private final SystemSettingsProvider settingsProvider;
 
@@ -202,6 +211,15 @@ public class DefaultEventQueryValidator implements EventQueryValidator {
     ErrorMessage categoryDimError = validateCategoryDimensions(params);
     if (categoryDimError != null) {
       return categoryDimError;
+    }
+
+    // Must be after the category and COGS checks, which are more specific
+    Optional<DimensionalObject> dimensionWithoutItems =
+        params.getDimensionsAndFilters(DYNAMIC_DIMENSION_TYPES).stream()
+            .filter(dimension -> !dimension.hasItems())
+            .findFirst();
+    if (dimensionWithoutItems.isPresent()) {
+      return new ErrorMessage(ErrorCode.E7124, dimensionWithoutItems.get().getDimension());
     }
 
     for (QueryItem item : params.getItemsAndItemFilters()) {

@@ -426,6 +426,17 @@ public class DefaultAnalyticsSecurityManager implements AnalyticsSecurityManager
         continue;
       }
 
+      // -----------------------------------------------------------------
+      // Reject specific items which are all invalid, rather than replacing
+      // them with all items the user has access to
+      // -----------------------------------------------------------------
+
+      DimensionalObject requested = params.getDimensionOrFilter(dimension.getUid());
+
+      if (requested != null && !requested.isAllItems()) {
+        throwIllegalQueryEx(ErrorCode.E7124, dimension.getDimension());
+      }
+
       List<DimensionalItemObject> canReadItems =
           dimensionService.getCanReadDimensionItems(dimension.getDimension());
 
