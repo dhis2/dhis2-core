@@ -29,6 +29,7 @@
  */
 package org.hisp.dhis.analytics.table;
 
+import static java.util.Calendar.DECEMBER;
 import static java.util.Calendar.FEBRUARY;
 import static java.util.Calendar.JANUARY;
 import static java.util.Calendar.MARCH;
@@ -49,18 +50,18 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Map;
-import javax.sql.DataSource;
 import org.hisp.dhis.analytics.AnalyticsTableHookService;
 import org.hisp.dhis.analytics.AnalyticsTableType;
 import org.hisp.dhis.analytics.AnalyticsTableUpdateParams;
@@ -84,8 +85,6 @@ import org.hisp.dhis.setting.SystemSettings;
 import org.hisp.dhis.setting.SystemSettingsProvider;
 import org.hisp.dhis.system.database.DatabaseInfoProvider;
 import org.hisp.dhis.test.TestBase;
-import org.hisp.quick.JdbcConfiguration;
-import org.hisp.quick.StatementDialect;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -124,14 +123,6 @@ class JdbcOwnershipAnalyticsTableManagerTest extends TestBase {
   @Mock private DatabaseInfoProvider databaseInfoProvider;
 
   @Mock private JdbcTemplate jdbcTemplate;
-
-  @Mock private JdbcConfiguration jdbcConfiguration;
-
-  @Mock private DataSource dataSource;
-
-  @Mock private Connection connection;
-
-  @Mock private Statement statement;
 
   @Mock private JdbcOwnershipWriter writer;
 
@@ -214,11 +205,6 @@ class JdbcOwnershipAnalyticsTableManagerTest extends TestBase {
     Date end2 = new GregorianCalendar(2022, FEBRUARY, 28).getTime();
     Date start3 = new GregorianCalendar(2022, MARCH, 1).getTime();
     Date end3 = new GregorianCalendar(2022, MARCH, 31).getTime();
-
-    when(jdbcConfiguration.getDialect()).thenReturn(StatementDialect.POSTGRESQL);
-    when(jdbcConfiguration.getDataSource()).thenReturn(dataSource);
-    when(dataSource.getConnection()).thenReturn(connection);
-    when(connection.createStatement()).thenReturn(statement);
 
     // Mock the jdbcTemplate callback handler to return the mocked ResultSet
     // object:
@@ -312,6 +298,94 @@ class JdbcOwnershipAnalyticsTableManagerTest extends TestBase {
     assertEquals(Map.of(TRACKEDENTITY, te1, STARTDATE, start1, ENDDATE, end1, OU, ou1), map0);
     assertEquals(Map.of(TRACKEDENTITY, te2, STARTDATE, start2, ENDDATE, end2, OU, ou2), map1);
     assertEquals(Map.of(TRACKEDENTITY, te2, STARTDATE, start3, ENDDATE, end3, OU, ou2), map2);
+  }
+
+  @Test
+  void testPopulateTableConvertsLocalDateTimeToTimestamp() throws SQLException {
+    String te1 = "teUid00001";
+    String ou1 = "orgUnit0001";
+    LocalDateTime end1 = LocalDateTime.of(2026, 3, 3, 10, 51, 44, 599_000_000);
+
+    // The MySQL driver used for Doris returns DATETIME columns as LocalDateTime
+    ResultSet resultSet1 = mock(ResultSet.class);
+
+    doAnswer(
+            invocation -> {
+              RowCallbackHandler callbackHandler = invocation.getArgument(1);
+              callbackHandler.processRow(resultSet1);
+              return null;
+            })
+        .when(jdbcTemplate)
+        .query(anyString(), any(RowCallbackHandler.class));
+
+    when(resultSet1.getObject(1)).thenReturn(te1);
+    when(resultSet1.getObject(2)).thenReturn("1001-01-01");
+    when(resultSet1.getObject(3)).thenReturn(end1);
+    when(resultSet1.getObject(4)).thenReturn(ou1);
+
+    AnalyticsTableUpdateParams params = AnalyticsTableUpdateParams.newBuilder().build();
+
+    try (MockedStatic<JdbcOwnershipWriter> mocked = mockStatic(JdbcOwnershipWriter.class)) {
+      mocked.when(() -> JdbcOwnershipWriter.getInstance(any())).thenReturn(writer);
+
+      manager.populateTable(params, partitionA);
+    }
+
+    List<Invocation> writerInvocations = getInvocations(writer);
+    assertEquals(1, writerInvocations.size());
+
+    Map<String, Object> map0 = writerInvocations.get(0).getArgument(0);
+
+    assertEquals(
+        Map.of(
+            TRACKEDENTITY, te1, STARTDATE, "1001-01-01", ENDDATE, Timestamp.valueOf(end1), OU, ou1),
+        map0);
+  }
+
+  @Test
+  void testPopulateTableInsertsRowsThroughAnalyticsDatabase() throws SQLException {
+    String te1 = "teUid00001";
+    String ou1 = "orgUnit0001";
+    String ou2 = "orgUnit0002";
+    LocalDateTime end1 = LocalDateTime.of(2026, 3, 3, 10, 51, 44, 599_000_000);
+
+    ResultSet resultSet1 = mock(ResultSet.class);
+    ResultSet resultSet2 = mock(ResultSet.class);
+
+    doAnswer(
+            invocation -> {
+              RowCallbackHandler callbackHandler = invocation.getArgument(1);
+              callbackHandler.processRow(resultSet1);
+              callbackHandler.processRow(resultSet2);
+              return null;
+            })
+        .when(jdbcTemplate)
+        .query(anyString(), any(RowCallbackHandler.class));
+
+    when(resultSet1.getObject(1)).thenReturn(te1);
+    when(resultSet1.getObject(2)).thenReturn("1001-01-01");
+    when(resultSet1.getObject(3)).thenReturn(end1);
+    when(resultSet1.getObject(4)).thenReturn(ou1);
+    when(resultSet2.getObject(1)).thenReturn(te1);
+    when(resultSet2.getObject(2)).thenReturn("2002-02-02");
+    when(resultSet2.getObject(3)).thenReturn(null);
+    when(resultSet2.getObject(4)).thenReturn(ou2);
+
+    manager.populateTable(AnalyticsTableUpdateParams.newBuilder().build(), partitionA);
+
+    verify(jdbcTemplate)
+        .update(
+            "insert into \""
+                + partitionA.getName()
+                + "\" (\"teuid\",\"startdate\",\"enddate\",\"ou\") values (?,?,?,?),(?,?,?,?)",
+            te1,
+            new GregorianCalendar(1000, JANUARY, 1).getTime(),
+            new GregorianCalendar(2026, MARCH, 3).getTime(),
+            ou1,
+            te1,
+            new GregorianCalendar(2026, MARCH, 4).getTime(),
+            new GregorianCalendar(9999, DECEMBER, 31).getTime(),
+            ou2);
   }
 
   @Test
