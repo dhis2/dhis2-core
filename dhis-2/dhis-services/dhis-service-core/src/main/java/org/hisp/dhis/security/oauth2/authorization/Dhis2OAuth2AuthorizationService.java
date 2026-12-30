@@ -30,6 +30,7 @@
 package org.hisp.dhis.security.oauth2.authorization;
 
 import java.util.List;
+import java.util.Map;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 
 public interface Dhis2OAuth2AuthorizationService {
@@ -38,6 +39,12 @@ public interface Dhis2OAuth2AuthorizationService {
 
   void remove(
       org.springframework.security.oauth2.server.authorization.OAuth2Authorization authorization);
+
+  /**
+   * Add attributes to the persisted authorization that holds the given authorization code. All
+   * other values of the row stay as they are. Does nothing if no authorization holds the code.
+   */
+  void addAttributes(String authorizationCode, Map<String, Object> attributes);
 
   void delete(String uid);
 

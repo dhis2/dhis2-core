@@ -66,7 +66,7 @@ public class Dhis2OAuth2ClientServiceIntegrationTest extends PostgresIntegration
 
     // When
     clientRepository.save(registeredClient);
-    RegisteredClient foundClient = clientRepository.findById(registeredClient.getClientId());
+    RegisteredClient foundClient = clientRepository.findById(registeredClient.getId());
 
     // Then
     assertNotNull(foundClient);
@@ -98,7 +98,7 @@ public class Dhis2OAuth2ClientServiceIntegrationTest extends PostgresIntegration
     clientRepository.save(registeredClient);
 
     // When
-    RegisteredClient foundClient = clientRepository.findById(registeredClient.getClientId());
+    RegisteredClient foundClient = clientRepository.findById(registeredClient.getId());
 
     // Then
     assertNotNull(foundClient);
@@ -127,7 +127,7 @@ public class Dhis2OAuth2ClientServiceIntegrationTest extends PostgresIntegration
     clientRepository.save(registeredClient);
 
     // When
-    RegisteredClient foundClient = clientRepository.findById(registeredClient.getClientId());
+    RegisteredClient foundClient = clientRepository.findById(registeredClient.getId());
 
     // Then
     assertNotNull(foundClient);
@@ -213,7 +213,7 @@ public class Dhis2OAuth2ClientServiceIntegrationTest extends PostgresIntegration
 
     // When
     clientRepository.save(registeredClient);
-    RegisteredClient foundClient = clientRepository.findById(registeredClient.getClientId());
+    RegisteredClient foundClient = clientRepository.findById(registeredClient.getId());
 
     // Then
     assertNotNull(foundClient);
