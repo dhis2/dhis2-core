@@ -98,7 +98,7 @@ public class MetadataHandler {
       // Items / names element
       // -----------------------------------------------------------------
 
-      Map<String, Object> items = new HashMap<>(getDimensionMetadataItemMap(params, grid));
+      Map<String, Object> items = new HashMap<>(getDimensionMetadataItemMap(params));
 
       User currentUser = userService.getUserByUsername(CurrentUserUtil.getCurrentUsername());
       AnalyticsOrganisationUnitUtils.getUserOrganisationUnitItems(

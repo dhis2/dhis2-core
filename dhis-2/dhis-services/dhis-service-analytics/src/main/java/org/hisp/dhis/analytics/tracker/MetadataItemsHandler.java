@@ -271,10 +271,7 @@ public class MetadataItemsHandler {
       @Nullable Grid grid) {
 
     boolean isQueryRequest = grid != null;
-    Map<String, MetadataItem> metadataItemMap =
-        isQueryRequest
-            ? AnalyticsUtils.getDimensionMetadataItemMap(params, grid)
-            : AnalyticsUtils.getDimensionMetadataItemMap(params);
+    Map<String, MetadataItem> metadataItemMap = AnalyticsUtils.getDimensionMetadataItemMap(params);
 
     boolean includeDetails = params.isIncludeMetadataDetails();
 
