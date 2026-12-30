@@ -55,6 +55,7 @@ import org.hisp.dhis.analytics.event.data.EventAggregateService;
 import org.hisp.dhis.analytics.resolver.ExpressionResolvers;
 import org.hisp.dhis.expression.ExpressionService;
 import org.hisp.dhis.external.conf.DhisConfigurationProvider;
+import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.organisationunit.OrganisationUnitService;
 import org.hisp.dhis.setting.SystemSettings;
 import org.hisp.dhis.setting.SystemSettingsProvider;
@@ -79,7 +80,7 @@ abstract class AnalyticsServiceBaseTest {
 
   @Mock private AnalyticsSecurityManager securityManager;
 
-  @Mock private QueryPlanner queryPlanner;
+  @Mock QueryPlanner queryPlanner;
 
   @Mock private ExpressionService expressionService;
 
@@ -107,13 +108,15 @@ abstract class AnalyticsServiceBaseTest {
 
   @Mock private UserService userService;
 
+  @Mock I18nManager i18nManager;
+
   DataAggregator target;
 
   @BeforeEach
   public void baseSetUp() {
     HeaderHandler headerHandler = new HeaderHandler();
     MetadataHandler metadataHandler =
-        new MetadataHandler(dataQueryService, schemeIdResponseMapper, userService);
+        new MetadataHandler(dataQueryService, schemeIdResponseMapper, userService, i18nManager);
     DataHandler dataHandler =
         new DataHandler(
             eventAggregatedService,

@@ -89,6 +89,7 @@ import org.hisp.dhis.category.CategoryOptionGroupSet;
 import org.hisp.dhis.common.BaseDimensionalObject;
 import org.hisp.dhis.common.CombinationGenerator;
 import org.hisp.dhis.common.DataDimensionItemType;
+import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.DateRange;
 import org.hisp.dhis.common.DimensionItemKeywords;
 import org.hisp.dhis.common.DimensionItemObjectValue;
@@ -128,6 +129,7 @@ import org.hisp.dhis.program.Program;
 import org.hisp.dhis.program.ProgramDataElementDimensionItem;
 import org.hisp.dhis.program.ProgramStage;
 import org.hisp.dhis.program.ProgramTrackedEntityAttributeDimensionItem;
+import org.hisp.dhis.setting.UserSettings;
 import org.hisp.dhis.subexpression.SubexpressionDimensionItem;
 import org.hisp.dhis.system.util.MathUtils;
 import org.hisp.dhis.user.User;
@@ -257,6 +259,12 @@ public class DataQueryParams {
 
   /** Indicates if the metadata part of the query response should be omitted. */
   protected boolean skipMeta;
+
+  /**
+   * Indicates that the values are used in an expression. Reporting rates are then repeated for the
+   * items of disaggregation dimensions, so that they can be combined with disaggregated values.
+   */
+  protected boolean expressionValues;
 
   /** Indicates if the data part of the query response should be omitted. */
   protected boolean skipData;
@@ -518,6 +526,7 @@ public class DataQueryParams {
     params.measureCriteria = new HashMap<>(this.measureCriteria);
     params.preAggregateMeasureCriteria = new HashMap<>(this.preAggregateMeasureCriteria);
     params.skipMeta = this.skipMeta;
+    params.expressionValues = this.expressionValues;
     params.skipData = this.skipData;
     params.skipHeaders = this.skipHeaders;
     params.skipRounding = this.skipRounding;
@@ -605,6 +614,11 @@ public class DataQueryParams {
     measureCriteria.forEach((k, v) -> key.add("measureCriteria", (String.valueOf(k) + v)));
     preAggregateMeasureCriteria.forEach(
         (k, v) -> key.add("preAggregateMeasureCriteria", (String.valueOf(k) + v)));
+
+    // The name of the "No value" item is in the UI language of the user
+    if (dimensions.stream().anyMatch(this::hasNoValueItem)) {
+      key.add("uiLocale", UserSettings.getCurrentSettings().getUserUiLocale());
+    }
 
     return key.add("aggregationType", aggregationType)
         .add("skipMeta", skipMeta)
@@ -1194,6 +1208,26 @@ public class DataQueryParams {
     return getDimensionItemObjects(dimension).stream()
         .map(item -> new EventAnalyticsDimensionalItem(item, dimension))
         .collect(Collectors.toList());
+  }
+
+  /**
+   * Indicates whether the given dimension is a disaggregation category or category option group
+   * set.
+   */
+  public static boolean isDisaggregation(DimensionalObject dimension) {
+    return dimension.getDataDimensionType() == DataDimensionType.DISAGGREGATION;
+  }
+
+  /**
+   * Indicates whether the response can have data without a value for the given dimension. This is
+   * the case for disaggregation dimensions in combination with reporting rates, as data set
+   * registrations have no disaggregation.
+   */
+  public boolean hasNoValueItem(DimensionalObject dimension) {
+    return !expressionValues
+        && isDisaggregation(dimension)
+        && dimensions.contains(dimension)
+        && !getReportingRates().isEmpty();
   }
 
   /**
@@ -2043,6 +2077,10 @@ public class DataQueryParams {
 
   public boolean isSkipMeta() {
     return skipMeta;
+  }
+
+  public boolean isExpressionValues() {
+    return expressionValues;
   }
 
   public boolean isSkipData() {
@@ -2935,6 +2973,11 @@ public class DataQueryParams {
 
     public Builder withAggregationType(AnalyticsAggregationType aggregationType) {
       this.params.aggregationType = aggregationType;
+      return this;
+    }
+
+    public Builder withExpressionValues(boolean expressionValues) {
+      this.params.expressionValues = expressionValues;
       return this;
     }
 
