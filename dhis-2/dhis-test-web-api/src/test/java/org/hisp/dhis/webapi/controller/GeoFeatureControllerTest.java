@@ -181,9 +181,9 @@ class GeoFeatureControllerTest extends PostgresControllerIntegrationTestBase {
   }
 
   /**
-   * The SQL path must return exactly what the analytics dimension resolution returns. Passing the
-   * user's own org unit as {@code userOrgUnit} selects the same units but forces the analytics
-   * path, so each request is compared with its analytics twin.
+   * The SQL path must return the same features as the analytics dimension resolution, but the order
+   * within a type can differ. Passing the user's own org unit as {@code userOrgUnit} selects the
+   * same units but forces the analytics path, so each request is compared with its analytics twin.
    */
   @Test
   void testSqlPathMatchesAnalyticsPath() {
@@ -231,12 +231,13 @@ class GeoFeatureControllerTest extends PostgresControllerIntegrationTestBase {
       for (String options :
           List.of(
               "", "&displayProperty=SHORTNAME", "&displayProperty=NAME&includeGroupSets=true")) {
-        String sql = GET("/geoFeatures?ou=" + ou + options).content(HttpStatus.OK).toJson();
-        String analytics =
+        JsonArray sql = GET("/geoFeatures?ou=" + ou + options).content(HttpStatus.OK);
+        JsonArray analytics =
             GET("/geoFeatures?ou=" + ou + options + "&userOrgUnit=ouAAAAAAAAA")
-                .content(HttpStatus.OK)
-                .toJson();
-        assertEquals(analytics, sql, ou + options);
+                .content(HttpStatus.OK);
+        // the SQL path only orders by type
+        assertEquals(getTypes(analytics), getTypes(sql), ou + options);
+        assertEquals(getJsonById(analytics), getJsonById(sql), ou + options);
       }
     }
 
@@ -249,6 +250,17 @@ class GeoFeatureControllerTest extends PostgresControllerIntegrationTestBase {
             .get("ouBBBBBBBBB")
             .getString("na")
             .string());
+  }
+
+  private static List<Integer> getTypes(JsonArray features) {
+    return features.asList(JsonObject.class).stream()
+        .map(f -> f.getNumber("ty").intValue())
+        .toList();
+  }
+
+  private static Map<String, String> getJsonById(JsonArray features) {
+    return features.asList(JsonObject.class).stream()
+        .collect(Collectors.toMap(f -> f.getString("id").string(), JsonObject::toJson));
   }
 
   private Map<String, JsonObject> getFeaturesById(String ou) {

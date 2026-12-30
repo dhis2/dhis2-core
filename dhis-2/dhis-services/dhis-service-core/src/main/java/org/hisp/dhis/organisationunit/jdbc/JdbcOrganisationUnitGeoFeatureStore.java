@@ -51,8 +51,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * Reads organisation units for the geoFeatures API with one SQL query. PostGIS writes the GeoJSON
- * coordinates, so no geometry is loaded into the JVM.
+ * Reads organisation units for the geoFeatures API with plain SQL. PostGIS writes the GeoJSON
+ * coordinates, so no geometry object is created in the JVM.
  */
 @Repository("org.hisp.dhis.organisationunit.OrganisationUnitGeoFeatureStore")
 @RequiredArgsConstructor
@@ -146,8 +146,6 @@ public class JdbcOrganisationUnitGeoFeatureStore implements OrganisationUnitGeoF
     if (params.validGeometryOnly()) {
       sql.append(" and ").append(VALID_GEOMETRY);
     }
-
-    sql.append(" order by o.name");
 
     return jdbcTemplate.query(sql.toString(), sqlParams, (rs, rowNum) -> toGeoFeature(rs));
   }

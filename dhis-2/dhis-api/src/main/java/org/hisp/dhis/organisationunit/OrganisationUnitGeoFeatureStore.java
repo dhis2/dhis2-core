@@ -42,7 +42,7 @@ import org.hisp.dhis.common.UID;
 public interface OrganisationUnitGeoFeatureStore {
 
   /**
-   * Returns the organisation units matching the given parameters, ordered by name.
+   * Returns the organisation units matching the given parameters, in no particular order.
    *
    * @param params the selection.
    * @return the matching units.
