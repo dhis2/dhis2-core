@@ -305,6 +305,20 @@ public interface SqlBuilder {
   String regexpMatch(String value, String pattern);
 
   /**
+   * @param value the string value such as a column or expression.
+   * @param pattern the quoted SQL like pattern to match against.
+   * @return a like clause which ignores case.
+   */
+  String ilike(String value, String pattern);
+
+  /**
+   * @param value the string value such as a column or expression.
+   * @param pattern the quoted SQL like pattern to match against.
+   * @return a negated like clause which ignores case.
+   */
+  String notIlike(String value, String pattern);
+
+  /**
    * Concatenates multiple columns or expressions safely (null values are treated as empty strings).
    *
    * @param columns the column names or expressions to concatenate.

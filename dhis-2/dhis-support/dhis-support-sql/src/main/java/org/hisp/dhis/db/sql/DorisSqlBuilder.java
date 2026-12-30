@@ -281,6 +281,18 @@ public class DorisSqlBuilder extends AbstractSqlBuilder {
     return String.format("%s regexp %s", value, pattern);
   }
 
+  /** Doris has no {@code ilike} operator, so both sides are compared in lower case. */
+  @Override
+  public String ilike(String value, String pattern) {
+    return String.format("lower(%s) like lower(%s)", value, pattern);
+  }
+
+  /** Doris has no {@code ilike} operator, so both sides are compared in lower case. */
+  @Override
+  public String notIlike(String value, String pattern) {
+    return String.format("lower(%s) not like lower(%s)", value, pattern);
+  }
+
   @Override
   public String coalesce(String expression, String defaultValue) {
     return "coalesce(" + expression + ", " + defaultValue + ")";

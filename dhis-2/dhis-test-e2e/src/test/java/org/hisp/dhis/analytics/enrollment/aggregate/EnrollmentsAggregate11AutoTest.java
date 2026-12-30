@@ -45,7 +45,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledIf;
-import org.junit.jupiter.api.condition.EnabledIf;
 
 /** Groups e2e tests for "/enrollments/aggregate" endpoint. */
 public class EnrollmentsAggregate11AutoTest extends AnalyticsApiTest {
@@ -284,7 +283,6 @@ public class EnrollmentsAggregate11AutoTest extends AnalyticsApiTest {
   }
 
   @Test
-  @DisabledIf(value = "isDoris", disabledReason = "Doris does not support ILIKE (DHIS2-22847)")
   public void attributeTextFilterContainsNv() throws JSONException {
     // Read the 'expect.postgis' system property at runtime to adapt assertions.
     boolean expectPostgis = isPostgres();
@@ -355,10 +353,9 @@ public class EnrollmentsAggregate11AutoTest extends AnalyticsApiTest {
   }
 
   @Test
-  @EnabledIf(
-      value = "isPostgres",
-      disabledReason =
-          "Doris does not support ILIKE (DHIS2-22847), ClickHouse returns missing values (DHIS2-22846)")
+  @DisabledIf(
+      value = "isClickHouse",
+      disabledReason = "ClickHouse returns missing values (DHIS2-22846)")
   public void stageTextFilterDoesNotContainNv() throws JSONException {
     // Read the 'expect.postgis' system property at runtime to adapt assertions.
     boolean expectPostgis = isPostgres();

@@ -1823,12 +1823,7 @@ public abstract class AbstractJdbcEventAnalyticsManager {
         }
       }
 
-      return normalizeNoValueField(field, item, filter)
-          + SPACE
-          + filter.getSqlOperator(true, item.hasOptionSet())
-          + SPACE
-          + getSqlFilter(filter, item)
-          + SPACE;
+      return buildComparison(item, filter, normalizeNoValueField(field, item, filter)) + SPACE;
     }
   }
 
@@ -1884,26 +1879,26 @@ public abstract class AbstractJdbcEventAnalyticsManager {
    */
   private String nullAndEmptyMatcher(QueryItem item, QueryFilter filter, String field) {
     if (item.getValueType() != null && item.getValueType().isText()) {
-      return "(coalesce("
-          + field
-          + ", '') = '' or "
-          + field
-          + SPACE
-          + filter.getSqlOperator(true, item.hasOptionSet())
-          + SPACE
-          + getSqlFilter(filter, item)
-          + ") ";
+      return "(coalesce(" + field + ", '') = '' or " + buildComparison(item, filter, field) + ") ";
     } else {
-      return "("
-          + field
-          + " is null or "
-          + field
-          + SPACE
-          + filter.getSqlOperator(true, item.hasOptionSet())
-          + SPACE
-          + getSqlFilter(filter, item)
-          + ") ";
+      return "(" + field + " is null or " + buildComparison(item, filter, field) + ") ";
     }
+  }
+
+  /**
+   * Builds the SQL comparison of the given field with the filter value.
+   *
+   * @param item the {@link QueryItem}.
+   * @param filter the {@link QueryFilter}.
+   * @param field the field.
+   * @return the SQL comparison.
+   */
+  private String buildComparison(QueryItem item, QueryFilter filter, String field) {
+    return filterBuilder.buildComparison(
+        filter.getOperator(),
+        field,
+        filter.getSqlOperator(true, item.hasOptionSet()),
+        getSqlFilter(filter, item));
   }
 
   /**
@@ -3106,7 +3101,8 @@ public abstract class AbstractJdbcEventAnalyticsManager {
             ? "coalesce(" + cteDef.getAlias() + ".value, 0)"
             : cteDef.getAlias() + ".value";
     String column = filter.getSqlFilterColumn(lhs, item.getValueType());
-    return Condition.raw(String.format("%s %s %s", column, operator, value));
+    return Condition.raw(
+        filterBuilder.buildComparison(filter.getOperator(), column, operator, value));
   }
 
   private boolean shouldCoalesceProgramIndicatorFilter(CteDefinition cteDef) {
