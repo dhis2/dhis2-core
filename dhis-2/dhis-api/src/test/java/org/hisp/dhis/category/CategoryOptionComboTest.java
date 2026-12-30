@@ -38,14 +38,20 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.hisp.dhis.common.DataDimensionType;
 import org.hisp.dhis.common.DateRange;
+import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.common.SystemDefaultMetadataObject;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataset.DataSet;
 import org.hisp.dhis.period.DailyPeriodType;
 import org.hisp.dhis.program.Program;
+import org.hisp.dhis.setting.ThreadUserSettings;
+import org.hisp.dhis.translation.Translation;
 import org.joda.time.DateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -174,6 +180,63 @@ class CategoryOptionComboTest {
     when(proxy.getCategoryOptions()).thenReturn(optionComboB.getCategoryOptions());
 
     assertNotEquals(optionComboA, proxy);
+  }
+
+  @Test
+  void testGetDisplayLabelJoinsTranslatedOptionNamesInCategoryOrder() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    try {
+      CategoryOptionCombo optionCombo = createSexAgeOptionCombo();
+
+      assertEquals("Female, Under 5", optionCombo.getName());
+      assertEquals("Femme, Moins de 5", optionCombo.getDisplayLabel());
+    } finally {
+      ThreadUserSettings.clear();
+    }
+  }
+
+  @Test
+  void testGetDisplayLabelPrefersOwnNameTranslation() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    try {
+      CategoryOptionCombo optionCombo = createSexAgeOptionCombo();
+      optionCombo.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Filles")));
+
+      assertEquals("Filles", optionCombo.getDisplayLabel());
+    } finally {
+      ThreadUserSettings.clear();
+    }
+  }
+
+  @Test
+  void testGetDisplayLabelWithoutTranslationForLocaleIsName() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "de"));
+    try {
+      CategoryOptionCombo optionCombo = createSexAgeOptionCombo();
+
+      assertEquals("Female, Under 5", optionCombo.getDisplayLabel());
+    } finally {
+      ThreadUserSettings.clear();
+    }
+  }
+
+  private static CategoryOptionCombo createSexAgeOptionCombo() {
+    CategoryOption female = new CategoryOption("Female");
+    female.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Femme")));
+    CategoryOption under5 = new CategoryOption("Under 5");
+    under5.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Moins de 5")));
+    CategoryCombo categoryCombo =
+        new CategoryCombo(
+            "Sex and age",
+            DataDimensionType.DISAGGREGATION,
+            List.of(
+                new Category("Sex", DataDimensionType.DISAGGREGATION, List.of(female)),
+                new Category("Age", DataDimensionType.DISAGGREGATION, List.of(under5))));
+    CategoryOptionCombo optionCombo = new CategoryOptionCombo();
+    optionCombo.setCategoryCombo(categoryCombo);
+    optionCombo.addCategoryOption(under5);
+    optionCombo.addCategoryOption(female);
+    return optionCombo;
   }
 
   @Test

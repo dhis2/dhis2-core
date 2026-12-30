@@ -253,13 +253,13 @@ public class DefaultPdfDataEntryFormService implements PdfDataEntryFormService {
 
         // Hide Default category option combo name
         if (!categoryOptionCombo.isDefault()) {
-          categoryOptionComboDisplayName = categoryOptionCombo.getDisplayName();
+          categoryOptionComboDisplayName = categoryOptionCombo.getDisplayLabel();
         }
 
         addCell_Text(
             table,
             PdfDataEntryFormUtil.getPdfPCell(hasBorder),
-            dataElement.getFormNameFallback() + " " + categoryOptionComboDisplayName,
+            dataElement.getDisplayFormName() + " " + categoryOptionComboDisplayName,
             Element.ALIGN_RIGHT);
 
         String strFieldLabel =
