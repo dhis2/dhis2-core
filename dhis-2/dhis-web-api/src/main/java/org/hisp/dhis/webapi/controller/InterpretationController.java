@@ -315,8 +315,10 @@ public class InterpretationController
       return notFound("Interpretation does not exist: " + uid);
     }
 
-    if (!currentUser.getUid().equals(interpretation.getCreatedBy().getUid())
-        && !currentUser.isSuper()) {
+    // the creator is null when that user has been deleted
+    User createdBy = interpretation.getCreatedBy();
+    boolean isCreator = createdBy != null && currentUser.getUid().equals(createdBy.getUid());
+    if (!isCreator && !currentUser.isSuper()) {
       throw new ForbiddenException("You are not allowed to delete this interpretation.");
     }
 

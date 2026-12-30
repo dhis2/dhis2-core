@@ -35,6 +35,7 @@ import static org.hisp.dhis.http.HttpClientAdapter.ContentType;
 import static org.hisp.dhis.test.webapi.Assertions.assertWebMessage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.hisp.dhis.common.IdentifiableObjectManager;
 import org.hisp.dhis.http.HttpStatus;
@@ -46,6 +47,7 @@ import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
 import org.hisp.dhis.visualization.Visualization;
 import org.hisp.dhis.visualization.VisualizationService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,6 +66,8 @@ class InterpretationControllerTest extends H2ControllerIntegrationTestBase {
 
   @Autowired private IdentifiableObjectManager manager;
 
+  private Visualization vzA;
+
   private String uid;
 
   private String ouId;
@@ -72,7 +76,7 @@ class InterpretationControllerTest extends H2ControllerIntegrationTestBase {
   void setUp() {
     OrganisationUnit ouA = createOrganisationUnit('A');
     manager.save(ouA);
-    Visualization vzA = createVisualization('A');
+    vzA = createVisualization('A');
     visualizationService.save(vzA);
     Interpretation ipA = new Interpretation(vzA, ouA, "Interpration of visualization A");
     interpretationService.saveInterpretation(ipA);
@@ -93,6 +97,47 @@ class InterpretationControllerTest extends H2ControllerIntegrationTestBase {
         "ERROR",
         "Interpretation does not exist: i1234567890",
         DELETE("/interpretations/i1234567890").content(HttpStatus.NOT_FOUND));
+  }
+
+  @Test
+  void testDeleteObject_AsCreator() {
+    switchToNewUser("creator");
+    Interpretation interpretation = new Interpretation(vzA, null, "Interpretation text");
+    interpretationService.saveInterpretation(interpretation);
+
+    assertStatus(HttpStatus.NO_CONTENT, DELETE("/interpretations/" + interpretation.getUid()));
+
+    assertNull(interpretationService.getInterpretation(interpretation.getUid()));
+  }
+
+  @Test
+  void testDeleteObject_NotCreator() {
+    switchToNewUser("other");
+
+    assertEquals(
+        "You are not allowed to delete this interpretation.",
+        DELETE("/interpretations/" + uid).error(HttpStatus.FORBIDDEN).getMessage());
+  }
+
+  @Test
+  @DisplayName("A superuser can delete an interpretation without a creator [DHIS2-22816]")
+  void testDeleteObject_NoCreator() {
+    unsetCreator();
+
+    assertStatus(HttpStatus.NO_CONTENT, DELETE("/interpretations/" + uid));
+
+    assertNull(interpretationService.getInterpretation(uid));
+  }
+
+  @Test
+  @DisplayName("Other users cannot delete an interpretation without a creator [DHIS2-22816]")
+  void testDeleteObject_NoCreatorNotSuperuser() {
+    unsetCreator();
+    switchToNewUser("other");
+
+    assertEquals(
+        "You are not allowed to delete this interpretation.",
+        DELETE("/interpretations/" + uid).error(HttpStatus.FORBIDDEN).getMessage());
   }
 
   @Test
@@ -348,5 +393,12 @@ class InterpretationControllerTest extends H2ControllerIntegrationTestBase {
         GET("/interpretations/{uid}/comments?fields=access,id", uid).content(HttpStatus.OK);
     assertEquals(1, comments.getArray("comments").size());
     assertNotNull(comments.getArray("comments").getObject(0).getString("access"));
+  }
+
+  /** Interpretations are left without a creator when the user who created them is deleted. */
+  private void unsetCreator() {
+    interpretationService.getInterpretation(uid).setCreatedBy(null);
+    startNewRequestSession();
+    assertNull(interpretationService.getInterpretation(uid).getCreatedBy());
   }
 }
