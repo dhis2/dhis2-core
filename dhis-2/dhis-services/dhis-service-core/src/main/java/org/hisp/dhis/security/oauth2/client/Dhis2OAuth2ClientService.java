@@ -49,8 +49,14 @@ public interface Dhis2OAuth2ClientService {
 
   void save(RegisteredClient registeredClient, UserDetails userDetails);
 
-  RegisteredClient findByUID(String uid);
-
+  /**
+   * Look up a client by its {@link RegisteredClient#getId() id}, which is the DHIS2 UID of the
+   * client. Spring Authorization Server calls this with the registered client id stored on an
+   * authorization or consent.
+   *
+   * @return the matching {@link RegisteredClient}, or {@code null} if none.
+   */
+  @CheckForNull
   RegisteredClient findById(String id);
 
   /*

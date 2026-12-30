@@ -30,6 +30,7 @@
 package org.hisp.dhis.security.oauth2.authorization;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
@@ -71,6 +72,18 @@ public class HibernateDhis2OAuth2AuthorizationStore
         newJpaParameters()
             .addPredicate(
                 root -> builder.equal(root.get("authorizationCodeValue"), authorizationCode)));
+  }
+
+  /** Look up and lock the authorization holding the given authorization-code value. */
+  @Override
+  @CheckForNull
+  public Dhis2OAuth2Authorization getByAuthorizationCodeForUpdate(
+      @Nonnull String authorizationCode) {
+    return getQuery("from Dhis2OAuth2Authorization a where a.authorizationCodeValue = :code")
+        .setParameter("code", authorizationCode)
+        .setCacheable(false)
+        .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+        .uniqueResult();
   }
 
   @Override

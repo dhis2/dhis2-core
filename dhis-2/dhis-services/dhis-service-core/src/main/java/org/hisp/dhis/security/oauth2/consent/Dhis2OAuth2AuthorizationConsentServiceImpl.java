@@ -119,7 +119,7 @@ public class Dhis2OAuth2AuthorizationConsentServiceImpl
       toObject(Dhis2OAuth2AuthorizationConsent entity) {
 
     String registeredClientId = entity.getRegisteredClientId();
-    RegisteredClient registeredClient = this.clientRepository.findByUID(registeredClientId);
+    RegisteredClient registeredClient = this.clientRepository.findById(registeredClientId);
     if (registeredClient == null) {
       throw new DataRetrievalFailureException(
           "The RegisteredClient with id '"
