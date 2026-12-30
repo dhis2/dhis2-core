@@ -71,7 +71,6 @@ import org.hisp.dhis.i18n.I18nManager;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.period.Period;
 import org.hisp.dhis.system.filter.AggregatableDataElementFilter;
-import org.hisp.dhis.system.grid.GridUtils;
 import org.hisp.dhis.system.grid.ListGrid;
 import org.hisp.dhis.system.util.MathUtils;
 import org.springframework.stereotype.Component;
@@ -136,9 +135,7 @@ public class DefaultDataSetReportService implements DataSetReportService {
 
     FormType formType = dataSet.getFormType();
 
-    if (formType.isCustom()) {
-      grids = getCustomDataSetReportAsGrid(dataSet, periods, orgUnit, filters, selectedUnitOnly);
-    } else if (formType.isSection()) {
+    if (formType.isSection()) {
       grids = getSectionDataSetReport(dataSet, periods, orgUnit, filters, selectedUnitOnly);
     } else {
       grids = getDefaultDataSetReport(dataSet, periods, orgUnit, filters, selectedUnitOnly);
@@ -150,21 +147,6 @@ public class DefaultDataSetReportService implements DataSetReportService {
   // -------------------------------------------------------------------------
   // Data set report as grid for the various form types
   // -------------------------------------------------------------------------
-
-  private List<Grid> getCustomDataSetReportAsGrid(
-      DataSet dataSet,
-      List<Period> periods,
-      OrganisationUnit unit,
-      Set<String> filters,
-      boolean selectedUnitOnly) {
-    String html = getCustomDataSetReport(dataSet, periods, unit, filters, selectedUnitOnly);
-
-    try {
-      return GridUtils.fromHtml(html, dataSet.getName());
-    } catch (Exception ex) {
-      throw new RuntimeException("Failed to render custom data set report as grid", ex);
-    }
-  }
 
   private List<Grid> getSectionDataSetReport(
       DataSet dataSet,
