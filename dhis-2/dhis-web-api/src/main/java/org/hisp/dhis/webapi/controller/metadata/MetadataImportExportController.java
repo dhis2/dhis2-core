@@ -250,7 +250,7 @@ public class MetadataImportExportController {
     List<IdentifiableObject> patchedObjects =
         bulkPatchManager.applyPatches(bulkJsonPatches, patchParams);
 
-    if (patchedObjects.isEmpty() || (atomic && !patchParams.hasErrorReports())) {
+    if (patchedObjects.isEmpty() || (atomic && patchParams.hasErrorReports())) {
       ImportReport importReport = new ImportReport();
       importReport.addTypeReports(patchParams.getTypeReports());
       importReport.setStatus(Status.ERROR);

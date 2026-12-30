@@ -37,14 +37,21 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataset.DataSet;
+import org.hisp.dhis.feedback.ErrorCode;
 import org.hisp.dhis.http.HttpStatus;
 import org.hisp.dhis.security.acl.AccessStringHelper;
 import org.hisp.dhis.test.webapi.H2ControllerIntegrationTestBase;
+import org.hisp.dhis.test.webapi.json.domain.JsonErrorReport;
 import org.hisp.dhis.test.webapi.json.domain.JsonIdentifiableObject;
+import org.hisp.dhis.test.webapi.json.domain.JsonWebMessage;
 import org.hisp.dhis.user.sharing.Sharing;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -181,6 +188,55 @@ class BulkPatchSharingControllerTest extends H2ControllerIntegrationTestBase {
     assertNotNull(savedDsA.getSharing().getUsers().get(userBId));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"/metadata/sharing", "/metadata/sharing?atomic=true"})
+  void testApplyPatchesSavesAllValidChanges(String url) throws IOException {
+    createUsers();
+    postDataElement('A', deAId);
+    postDataElement('B', deBId);
+    postDataSet('A', dsIdA);
+
+    HttpResponse response = patchInNewSession(url, "patch/bulk_sharing_patches.json");
+
+    assertEquals(HttpStatus.OK, response.status());
+    assertEquals(patchedUsers(), getStoredUsers("dataElements", deAId));
+    assertEquals(patchedUsers(), getStoredUsers("dataElements", deBId));
+    assertEquals(patchedUsers(), getStoredUsers("dataSets", dsIdA));
+  }
+
+  /** Payload contains two DataElements and one DataSet but DataElement A does not exist. */
+  @Test
+  void testApplyPatchesWithInvalidUid() throws IOException {
+    createUsers();
+    postDataElement('B', deBId);
+    postDataSet('A', dsIdA);
+
+    HttpResponse response =
+        patchInNewSession("/metadata/sharing", "patch/bulk_sharing_patches.json");
+
+    assertInvalidUid(deAId, response);
+    assertEquals(patchedUsers(), getStoredUsers("dataElements", deBId));
+    assertEquals(patchedUsers(), getStoredUsers("dataSets", dsIdA));
+  }
+
+  /**
+   * Payload contains two DataElements and one DataSet but DataElement A does not exist. Atomic =
+   * true so no sharing settings will be saved.
+   */
+  @Test
+  void testApplyPatchesWithInvalidUidAtomic() throws IOException {
+    createUsers();
+    postDataElement('B', deBId);
+    postDataSet('A', dsIdA);
+
+    HttpResponse response =
+        patchInNewSession("/metadata/sharing?atomic=true", "patch/bulk_sharing_patches.json");
+
+    assertInvalidUid(deAId, response);
+    assertEquals(Map.of(), getStoredUsers("dataElements", deBId));
+    assertEquals(Map.of(), getStoredUsers("dataSets", dsIdA));
+  }
+
   @Test
   void testApplyPatchesInvalidClass() {
     HttpResponse response =
@@ -189,6 +245,53 @@ class BulkPatchSharingControllerTest extends H2ControllerIntegrationTestBase {
     assertEquals(
         "Sharing is not enabled for this object `organisationUnit`",
         getFirstErrorMessage(response));
+  }
+
+  private void createUsers() {
+    assertStatus(HttpStatus.CREATED, POST("/users", createUser("usera", userAId)));
+    assertStatus(HttpStatus.CREATED, POST("/users", createUser("userb", userBId)));
+    userCId = assertStatus(HttpStatus.CREATED, POST("/users", createUser("userc")));
+  }
+
+  private void postDataElement(char uniqueChar, String uid) throws IOException {
+    assertStatus(
+        HttpStatus.CREATED,
+        POST("/dataElements", toJsonString(createDataElement(uniqueChar, uid, userCId))));
+  }
+
+  private void postDataSet(char uniqueChar, String uid) throws IOException {
+    assertStatus(
+        HttpStatus.CREATED,
+        POST("/dataSets", toJsonString(createDataSet(uniqueChar, uid, userCId))));
+  }
+
+  /** Clears the session before and after the request, so that a later GET reads the database. */
+  private HttpResponse patchInNewSession(String url, String payload) {
+    startNewRequestSession();
+    HttpResponse response = PATCH(url, Path.of(payload));
+    startNewRequestSession();
+    return response;
+  }
+
+  /** User IDs and access strings which the payload sets on every object. */
+  private Map<String, String> patchedUsers() {
+    return Map.of(userAId, "rw------", userBId, "rw------");
+  }
+
+  private Map<String, String> getStoredUsers(String type, String uid) {
+    return GET("/" + type + "/{uid}?fields=sharing", uid)
+        .content(HttpStatus.OK)
+        .as(JsonIdentifiableObject.class)
+        .getSharing()
+        .getUsers()
+        .toMap(user -> user.getString("access").string());
+  }
+
+  private void assertInvalidUid(String uid, HttpResponse response) {
+    assertEquals(HttpStatus.CONFLICT, response.status());
+    JsonErrorReport error =
+        response.error().as(JsonWebMessage.class).findErrorReport(ErrorCode.E4014);
+    assertEquals(List.of(uid, "dataElement"), error.getErrorProperties());
   }
 
   private String toJsonString(Object object) throws JsonProcessingException {
