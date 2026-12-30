@@ -38,6 +38,8 @@ import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.program.notification.ProgramNotificationTemplate;
 import org.hisp.dhis.tracker.imports.notification.GroupMemberInfo;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests for {@link DefaultProgramNotificationService#filterByOrgUnit} and {@link
@@ -175,6 +177,21 @@ class OrgUnitFilterTest {
     Set<GroupMemberInfo> result =
         DefaultProgramNotificationService.filterByOrgUnit(
             template, facility, Set.of(userNoOrgUnit));
+
+    assertEquals(Set.of(), result);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"true, false", "false, true"})
+  void shouldExcludeMembersWithNullOrgUnitForRootOrgUnit(
+      boolean hierarchyOnly, boolean parentOnly) {
+    ProgramNotificationTemplate template = template(hierarchyOnly, parentOnly);
+    OrganisationUnit root = orgUnit("/rootUid");
+
+    GroupMemberInfo userNoOrgUnit = new GroupMemberInfo(1, null);
+
+    Set<GroupMemberInfo> result =
+        DefaultProgramNotificationService.filterByOrgUnit(template, root, Set.of(userNoOrgUnit));
 
     assertEquals(Set.of(), result);
   }

@@ -83,7 +83,6 @@ import org.hisp.dhis.tracker.program.message.ProgramMessage;
 import org.hisp.dhis.tracker.program.message.ProgramMessageRecipients;
 import org.hisp.dhis.tracker.program.message.ProgramMessageService;
 import org.hisp.dhis.user.User;
-import org.hisp.dhis.user.UserGroup;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -376,7 +375,7 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
     if (template.getNotificationRecipient().isExternalRecipient()) {
       batch.programMessages.add(createProgramMessage(event, template));
     } else {
-      batch.dhisMessages.add(createSingleEventDhisMessage(event, template));
+      batch.dhisMessages.add(createSingleEventDhisMessage(event, template, groupMembers));
     }
     sendAll(batch);
   }
@@ -610,11 +609,10 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
     ProgramNotificationRecipient recipientType = template.getNotificationRecipient();
 
     if (recipientType == ProgramNotificationRecipient.USER_GROUP) {
-      userGroupMembers =
-          Optional.ofNullable(template)
-              .map(ProgramNotificationTemplate::getRecipientUserGroup)
-              .map(UserGroup::getMembers)
-              .orElse(userGroupMembers);
+      // Copy the members: removing users from the managed collection deletes their membership
+      if (template.getRecipientUserGroup() != null) {
+        userGroupMembers.addAll(template.getRecipientUserGroup().getMembers());
+      }
 
       final boolean limitToHierarchy =
           BooleanUtils.toBoolean(template.getNotifyUsersInHierarchyOnly());
@@ -640,8 +638,6 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
             .filter(u -> u.getOrganisationUnit().equals(parentOrgUnit))
             .collect(Collectors.toSet());
       }
-
-      userGroupMembers.addAll(template.getRecipientUserGroup().getMembers());
     } else if (recipientType == ProgramNotificationRecipient.USERS_AT_ORGANISATION_UNIT) {
       userGroupMembers.addAll(orgUnit.getUsers());
     }
@@ -771,6 +767,17 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
     return dhisMessage;
   }
 
+  private DhisMessage createSingleEventDhisMessage(
+      SingleEvent event,
+      ProgramNotificationTemplate template,
+      Map<Long, Set<GroupMemberInfo>> groupMembers) {
+    DhisMessage dhisMessage = new DhisMessage();
+    dhisMessage.message = singleEventNotificationRenderer.render(event, template);
+    dhisMessage.recipients =
+        resolveDhisMessageRecipients(template, event.getOrganisationUnit(), groupMembers);
+    return dhisMessage;
+  }
+
   private DhisMessage createDhisMessage(
       Enrollment enrollment, ProgramNotificationTemplate template) {
     DhisMessage dhisMessage = new DhisMessage();
@@ -831,7 +838,9 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
     return filtered.stream()
         .map(GroupMemberInfo::userId)
         .distinct()
-        .map(id -> entityManager.getReference(User.class, id))
+        .map(id -> entityManager.find(User.class, id))
+        // A user can be deleted or disabled after the group members were fetched
+        .filter(user -> user != null && user.isEnabled())
         .collect(Collectors.toSet());
   }
 
@@ -843,7 +852,8 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
    *   <li>{@code notifyUsersInHierarchyOnly}: keep members whose org unit appears anywhere in the
    *       entity's path (the entity's org unit or any of its ancestors)
    *   <li>{@code notifyParentOrganisationUnitOnly}: keep only members whose org unit matches the
-   *       entity's parent org unit (second-to-last UID in the path)
+   *       entity's parent org unit (second-to-last UID in the path). A root org unit has no parent,
+   *       so no member matches
    *   <li>neither flag set: keep all members
    * </ul>
    */
@@ -860,8 +870,11 @@ public class DefaultProgramNotificationService extends HibernateGenericStore<Tra
 
     if (BooleanUtils.toBoolean(template.getNotifyParentOrganisationUnitOnly())) {
       String parentUid = extractParentUidFromPath(orgUnit.getStoredPath());
+      if (parentUid == null) {
+        return Set.of();
+      }
       return members.stream()
-          .filter(m -> Objects.equals(parentUid, m.orgUnitUid()))
+          .filter(m -> parentUid.equals(m.orgUnitUid()))
           .collect(Collectors.toSet());
     }
 
