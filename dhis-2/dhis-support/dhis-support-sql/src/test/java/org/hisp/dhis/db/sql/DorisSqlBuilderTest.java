@@ -159,6 +159,28 @@ class DorisSqlBuilderTest {
     assertEquals("varchar(65533)", sqlBuilder.dataTypeVarchar(20000));
   }
 
+  @Test
+  void testSupportsSourceDatabaseQuery() {
+    assertTrue(sqlBuilder.supportsSourceDatabaseQuery());
+  }
+
+  @Test
+  void testSourceDatabaseQuery() {
+    assertEquals(
+        """
+        query("catalog" = "pg_dhis", "query" = "select ev.uid from trackerevent ev \
+        where ev.status = 'ACTIVE'")""",
+        sqlBuilder.sourceDatabaseQuery(
+            "select ev.uid from trackerevent ev where ev.status = 'ACTIVE'"));
+  }
+
+  @Test
+  void testSourceDatabaseQueryEscapesDoubleQuotesAndBackslashes() {
+    assertEquals(
+        "query(\"catalog\" = \"pg_dhis\", \"query\" = \"select \\\"uid\\\" from t where a ~ '\\\\d'\")",
+        sqlBuilder.sourceDatabaseQuery("select \"uid\" from t where a ~ '\\d'"));
+  }
+
   // Index types
 
   @Test

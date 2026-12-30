@@ -233,6 +233,11 @@ public class PostgreSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
+  public boolean supportsSourceDatabaseQuery() {
+    return false;
+  }
+
+  @Override
   public boolean supportsPercentileCont() {
     return true;
   }

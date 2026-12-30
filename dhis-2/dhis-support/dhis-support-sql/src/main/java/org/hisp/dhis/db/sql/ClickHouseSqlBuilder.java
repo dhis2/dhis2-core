@@ -230,6 +230,11 @@ public class ClickHouseSqlBuilder extends AbstractSqlBuilder {
   }
 
   @Override
+  public boolean supportsSourceDatabaseQuery() {
+    return false;
+  }
+
+  @Override
   public boolean supportsPercentileCont() {
     return false;
   }

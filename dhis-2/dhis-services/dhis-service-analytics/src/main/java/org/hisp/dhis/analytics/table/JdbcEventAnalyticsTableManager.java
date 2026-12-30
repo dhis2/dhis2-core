@@ -54,6 +54,7 @@ import java.time.Year;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -115,6 +116,41 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
   static final String[] EXPORTABLE_EVENT_STATUSES = {"'COMPLETED'", "'ACTIVE'", "'SCHEDULE'"};
 
   private static final List<String> PRIMARY_KEY = List.of("event", "year");
+
+  /** Event table columns, other than JSON columns, read when populating the analytics tables. */
+  private static final List<String> EVENT_SOURCE_COLUMNS =
+      List.of(
+          "ev.uid",
+          "ev.programstageid",
+          "ev.organisationunitid",
+          "ev.attributeoptioncomboid",
+          "ev.occurreddate",
+          "ev.completeddate",
+          "ev.created",
+          "ev.createdatclient",
+          "ev.lastupdated",
+          "ev.lastupdatedatclient",
+          "ev.status");
+
+  /** Columns in addition to {@link #EVENT_SOURCE_COLUMNS} which only tracker events have. */
+  private static final List<String> TRACKER_EVENT_SOURCE_COLUMNS =
+      List.of("ev.enrollmentid", "ev.scheduleddate");
+
+  /**
+   * The data values of an event with only the {@code value} property of each. Data values without a
+   * value are left out.
+   */
+  private static final String REDUCED_EVENT_DATA_VALUES =
+      """
+      (select jsonb_object_agg(de.uid, jsonb_build_object('value', de.datavalue->'value')) \
+      from jsonb_each(ev.eventdatavalues) de(uid, datavalue) \
+      where de.datavalue->>'value' is not null)::text as eventdatavalues""";
+
+  /** Lowest range first, with the UID as tie-breaker so that the order is always the same. */
+  private static final Comparator<Legend> LEGEND_RANGE_ORDER =
+      Comparator.comparing(Legend::getStartValue)
+          .thenComparing(Legend::getEndValue)
+          .thenComparing(Legend::getUid);
 
   public JdbcEventAnalyticsTableManager(
       IdentifiableObjectManager idObjectManager,
@@ -654,12 +690,18 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 ? program.getProgramStages().stream().toList().get(0).getId()
                 : EMPTY);
     List<AnalyticsTableColumn> columns = partition.getMasterTable().getAnalyticsTableColumns();
+    String eventFilter =
+        getEventFilter(
+            params,
+            partitionClauseSingleEvent,
+            "ev.programstageid = " + programStageId,
+            "ev.occurreddate");
     String fromClauseSingleEvent =
         qualifyResourceTables(
             replaceQualify(
                 sqlBuilder,
                 """
-                \sfrom ${singleevent} ev \
+                \sfrom ${eventSource} ev \
                 inner join ${programstage} ps on ev.programstageid=ps.programstageid \
                 inner join ${organisationunit} ou on ev.organisationunitid=ou.organisationunitid \
                 left join analytics_rs_dateperiodstructure dps on cast(${eventDateExpression} as date)=dps.dateperiod \
@@ -667,25 +709,17 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 left join analytics_rs_organisationunitgroupsetstructure ougs on ev.organisationunitid=ougs.organisationunitid \
                 inner join analytics_rs_categorystructure acs on ev.attributeoptioncomboid=acs.categoryoptioncomboid \
                 ${extraJoinClause}\
-                where ev.lastupdated < '${startTime}' ${partitionClause} \
-                and ev.programstageid = ${programStageId} \
-                and (${eventDateExpression}) is not null \
-                and (ougs.startdate is null or dps.monthstartdate=ougs.startdate) \
+                where (ougs.startdate is null or dps.monthstartdate=ougs.startdate) \
                 and dps.year >= ${firstYear} \
-                and dps.year <= ${latestYear} \
-                and ev.status in (${exportableEventStatues}) \
-                and ${evDeletedClause}""",
+                and dps.year <= ${latestYear}${eventFilterClause}""",
                 Map.ofEntries(
+                    Map.entry("eventSource", getEventSource(program, columns, eventFilter)),
+                    Map.entry("eventFilterClause", getEventFilterClause(eventFilter)),
                     Map.entry("eventDateExpression", "ev.occurreddate"),
-                    Map.entry("partitionClause", partitionClauseSingleEvent),
-                    Map.entry("startTime", toLongDate(params.getStartTime())),
-                    Map.entry("programStageId", programStageId),
                     Map.entry("enDeletedClause", sqlBuilder.isFalse("en", "deleted")),
                     Map.entry("teDeletedClause", sqlBuilder.isFalse("te", "deleted")),
                     Map.entry("firstYear", String.valueOf(firstYear)),
                     Map.entry("latestYear", String.valueOf(latestYear)),
-                    Map.entry("evDeletedClause", sqlBuilder.isFalse("ev", "deleted")),
-                    Map.entry("exportableEventStatues", join(",", EXPORTABLE_EVENT_STATUSES)),
                     Map.entry("extraJoinClause", collectColumnJoinClauses(columns)))));
 
     populateTableInternal(tableName, columns, fromClauseSingleEvent);
@@ -712,11 +746,14 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
       String attributeJoinClause,
       String tableName) {
     List<AnalyticsTableColumn> columns = partition.getMasterTable().getAnalyticsTableColumns();
+    String eventFilter =
+        getEventFilter(
+            params, partitionClause, getProgramStageFilter(program), eventDateExpression);
     String fromClause =
         replaceQualify(
             sqlBuilder,
             """
-                \sfrom ${trackerevent} ev \
+                \sfrom ${eventSource} ev \
                 inner join ${enrollment} en on ev.enrollmentid=en.enrollmentid \
                 inner join ${programstage} ps on ev.programstageid=ps.programstageid \
                 inner join ${program} pr on en.programid=pr.programid and ${enDeletedClause} \
@@ -730,30 +767,124 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
                 inner join analytics_rs_categorystructure acs on ev.attributeoptioncomboid=acs.categoryoptioncomboid \
                 ${attributeJoinClause}\
                 ${extraJoinClause}\
-                where ev.lastupdated < '${startTime}' ${partitionClause} \
-                and pr.programid = ${programId} \
-                and ${programStageFilter} \
-                and (${eventDateExpression}) is not null \
+                where pr.programid = ${programId} \
                 and (ougs.startdate is null or dps.monthstartdate=ougs.startdate) \
                 and dps.year >= ${firstYear} \
-                and dps.year <= ${latestYear} \
-                and ev.status in (${exportableEventStatues}) \
-                and ev.deleted = false""",
+                and dps.year <= ${latestYear}${eventFilterClause}""",
             Map.ofEntries(
+                Map.entry("eventSource", getEventSource(program, columns, eventFilter)),
+                Map.entry("eventFilterClause", getEventFilterClause(eventFilter)),
                 Map.entry("eventDateExpression", eventDateExpression),
-                Map.entry("partitionClause", partitionClause),
                 Map.entry("attributeJoinClause", attributeJoinClause),
-                Map.entry("startTime", toLongDate(params.getStartTime())),
                 Map.entry("programId", String.valueOf(program.getId())),
-                Map.entry("programStageFilter", getProgramStageFilter(program)),
                 Map.entry("enDeletedClause", sqlBuilder.isFalse("en", "deleted")),
                 Map.entry("teDeletedClause", sqlBuilder.isFalse("te", "deleted")),
                 Map.entry("firstYear", String.valueOf(firstYear)),
                 Map.entry("latestYear", String.valueOf(latestYear)),
-                Map.entry("exportableEventStatues", join(",", EXPORTABLE_EVENT_STATUSES)),
                 Map.entry("extraJoinClause", collectColumnJoinClauses(columns))));
 
     populateTableInternal(tableName, columns, fromClause);
+  }
+
+  /**
+   * Returns the filter for the events to populate an analytics table with. The filter only refers
+   * to the event table, and is valid in the source database as well as the analytics database.
+   *
+   * @param params the {@link AnalyticsTableUpdateParams}.
+   * @param partitionClause the partition SQL clause.
+   * @param programStageFilter the program stage filter.
+   * @param dateExpression the expression for the date of the event.
+   * @return a SQL condition.
+   */
+  private String getEventFilter(
+      AnalyticsTableUpdateParams params,
+      String partitionClause,
+      String programStageFilter,
+      String dateExpression) {
+    return replace(
+        """
+        ev.lastupdated < '${startTime}' ${partitionClause}\
+        and ${programStageFilter} \
+        and (${dateExpression}) is not null \
+        and ev.status in (${exportableEventStatuses}) \
+        and ev.deleted = false""",
+        Map.of(
+            "startTime", toLongDate(params.getStartTime()),
+            "partitionClause", partitionClause,
+            "programStageFilter", programStageFilter,
+            "dateExpression", dateExpression,
+            "exportableEventStatuses", join(",", EXPORTABLE_EVENT_STATUSES)));
+  }
+
+  /**
+   * Returns the clause which filters the events after the joins. The clause is empty if the source
+   * query from {@link #getEventSource} filters them.
+   *
+   * @param eventFilter the event filter.
+   * @return a SQL clause.
+   */
+  private String getEventFilterClause(String eventFilter) {
+    return emptyIfTrue(" and " + eventFilter, sqlBuilder.supportsSourceDatabaseQuery());
+  }
+
+  /**
+   * Returns the source which the events of the given program are read from. This is the event
+   * table, or, for databases which can run a query in the source database, a query which filters
+   * the events and reduces their JSON columns to the properties which analytics uses. The JSON of
+   * an event is mostly metadata, and would otherwise be carried through every join.
+   *
+   * <p>The query must only select columns which the populate statement uses. The data values are
+   * therefore left out if the program has no data elements.
+   *
+   * @param program the {@link Program}.
+   * @param columns the list of {@link AnalyticsTableColumn} to populate.
+   * @param eventFilter the event filter.
+   * @return a table expression, without alias.
+   */
+  private String getEventSource(
+      Program program, List<AnalyticsTableColumn> columns, String eventFilter) {
+    String eventTable = program.isRegistration() ? "trackerevent" : "singleevent";
+
+    if (!sqlBuilder.supportsSourceDatabaseQuery()) {
+      return sqlBuilder.qualifyTable(eventTable);
+    }
+
+    List<String> sourceColumns = new ArrayList<>(EVENT_SOURCE_COLUMNS);
+
+    if (program.isRegistration()) {
+      sourceColumns.addAll(TRACKER_EVENT_SOURCE_COLUMNS);
+    }
+
+    sourceColumns.add(getReducedUserInfo("createdbyuserinfo"));
+    sourceColumns.add(getReducedUserInfo("lastupdatedbyuserinfo"));
+
+    if (columns.stream().anyMatch(c -> c.getSelectExpression().contains("eventdatavalues"))) {
+      sourceColumns.add(REDUCED_EVENT_DATA_VALUES);
+    }
+
+    return sqlBuilder.sourceDatabaseQuery(
+        replace(
+            "select ${columns} from ${eventTable} ev where ${eventFilter}",
+            Map.of(
+                "columns", join(",", sourceColumns),
+                "eventTable", eventTable,
+                "eventFilter", eventFilter)));
+  }
+
+  /**
+   * Returns an expression for a user info column with only the properties which analytics uses.
+   *
+   * @param column the name of the user info column.
+   * @return a SQL expression, aliased to the column name.
+   */
+  private String getReducedUserInfo(String column) {
+    return replace(
+        """
+        jsonb_strip_nulls(jsonb_build_object(\
+        'username', ev.${column}->'username',\
+        'firstName', ev.${column}->'firstName',\
+        'surname', ev.${column}->'surname'))::text as ${column}""",
+        Map.of("column", column));
   }
 
   /**
@@ -1016,7 +1147,7 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
       String selectExpression,
       String dataFilterClause,
       ProgramType programType) {
-    if (!sqlBuilder.supportsCorrelatedSubquery()) {
+    if (!sqlBuilder.supportsCorrelatedSubquery() || sqlBuilder.supportsSourceDatabaseQuery()) {
       return getLegendCaseColumns(dataElement, selectExpression);
     }
 
@@ -1064,9 +1195,10 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
   /**
    * Builds legend-set companion columns using an inline {@code CASE} expression rather than the
    * correlated subquery the default path relies on. Used when the underlying engine does not
-   * support correlated subqueries (e.g. ClickHouse). Legend ranges are static metadata loaded with
-   * the {@link LegendSet}, so the lookup compiles to a per-row decision tree that yields the same
-   * legend UID the correlated subquery would have returned.
+   * support correlated subqueries (e.g. ClickHouse), or reads the events from the source database,
+   * so that the subquery would read all of them again (e.g. Doris). Legend ranges are static
+   * metadata loaded with the {@link LegendSet}, so the lookup compiles to a per-row decision tree
+   * that yields the same legend UID the correlated subquery would have returned.
    *
    * @param dataElement the {@link DataElement}.
    * @param valueExpression SQL fragment that evaluates to the data element's numeric value, with
@@ -1092,11 +1224,17 @@ public class JdbcEventAnalyticsTableManager extends AbstractEventJdbcTableManage
   /**
    * Renders a {@code CASE WHEN start <= value AND value < end THEN 'legendUid' ... END} expression
    * for the given legend set. Mirrors the {@code l.startvalue <= v AND l.endvalue > v} predicate
-   * used by the correlated-subquery path so semantics match across engines.
+   * used by the correlated-subquery path so semantics match across engines. A legend set without
+   * legends gives {@code null}, since a {@code CASE} expression requires at least one condition. If
+   * ranges overlap, the first legend in {@link #LEGEND_RANGE_ORDER} which contains the value wins.
    */
   private String buildLegendCaseExpression(LegendSet legendSet, String valueExpression) {
+    if (legendSet.getLegends().isEmpty()) {
+      return "null";
+    }
+
     StringBuilder sb = new StringBuilder("(case ");
-    for (Legend legend : legendSet.getLegends()) {
+    for (Legend legend : legendSet.getLegends().stream().sorted(LEGEND_RANGE_ORDER).toList()) {
       sb.append("when ")
           .append(valueExpression)
           .append(" >= ")

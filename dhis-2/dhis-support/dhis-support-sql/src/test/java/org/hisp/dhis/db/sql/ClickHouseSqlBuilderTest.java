@@ -110,6 +110,17 @@ class ClickHouseSqlBuilderTest {
     assertEquals("String", sqlBuilder.dataTypeJson());
   }
 
+  @Test
+  void testSupportsSourceDatabaseQuery() {
+    assertFalse(sqlBuilder.supportsSourceDatabaseQuery());
+  }
+
+  @Test
+  void testSourceDatabaseQueryIsNotSupported() {
+    assertThrows(
+        UnsupportedOperationException.class, () -> sqlBuilder.sourceDatabaseQuery("select 1"));
+  }
+
   // Index types
 
   @Test
