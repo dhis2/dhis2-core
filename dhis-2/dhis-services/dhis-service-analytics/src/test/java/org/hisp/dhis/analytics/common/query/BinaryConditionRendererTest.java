@@ -270,6 +270,7 @@ class BinaryConditionRendererTest {
     "IN, \"field\" is null",
     "NEQ, \"field\" is not null",
     "IEQ, lower(\"field\") is null",
+    "NIEQ, \"field\" is not null",
     "LIKE, \"field\" is null",
     "ILIKE, \"field\" is null",
     "NLIKE, \"field\" is not null",

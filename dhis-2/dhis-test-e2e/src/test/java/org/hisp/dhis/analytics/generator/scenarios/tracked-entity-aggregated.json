@@ -524,6 +524,13 @@
       "version": {
         "min": 44
       }
+    },
+    {
+      "name": "optionSetAttributeNotEqualsNoValueIgnoringCase",
+      "query": "/api/analytics/trackedEntities/aggregate/nEenWmSyUEp.json?program=IpHINAT79UW&dimension=ou:DiszpKrYNg8,cejWyOfXge6:!IEQ:D2__NOVALUE&totalPages=false",
+      "version": {
+        "min": 44
+      }
     }
   ]
 }
