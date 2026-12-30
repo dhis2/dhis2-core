@@ -235,6 +235,7 @@ public class TwoFactorAuthService {
         || !userService.canCurrentUserCanModify(currentUser, user, errors)) {
       throw new ForbiddenException(ErrorCode.E3021);
     }
+    userService.checkUserInOrgUnitScopes(user, currentUser);
     reset2FA(user.getUsername(), currentUser);
   }
 

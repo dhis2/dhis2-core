@@ -429,13 +429,75 @@ public interface UserService {
   List<UID> getRolesCurrentUserCanIssue();
 
   /**
-   * Validate that the current user are allowed to create or modify properties of the given user.
+   * Validate that the current user is allowed to create the given user. Unless the current user has
+   * the ALL authority, the given user must have at least one data capture organisation unit, and
+   * each of its organisation unit scopes must be within the same scope of the current user: data
+   * capture, data view and search. The data view scope of the current user falls back to its data
+   * capture scope when empty; its search scope is its data capture plus its search organisation
+   * units. A user without data view organisation units has its data capture organisation units
+   * checked against the data view scope of the current user. When the current user has a data view
+   * max organisation unit level, the given user must have a data view max organisation unit level
+   * that is set and not deeper than the one of the current user.
    *
    * @param user the User.
    * @param currentUser the current User.
    * @return a list of ErrorReport.
    */
-  List<ErrorReport> validateUserCreateOrUpdateAccess(User user, UserDetails currentUser);
+  List<ErrorReport> validateUserCreateAccess(User user, UserDetails currentUser);
+
+  /**
+   * Validate that the current user is allowed to update the given user. Unless the current user has
+   * the ALL authority, the organisation units the update keeps from the stored user must lie within
+   * the organisation unit scopes of the current user, as {@link #checkUserInOrgUnitScopes} checks
+   * them; the units the update removes are not checked. Beyond that the update is checked as {@link
+   * #validateUserCreateAccess} does for a new user, but only for what it adds: per scope, only the
+   * organisation units the stored user does not have yet are checked. The last data capture
+   * organisation unit cannot be removed, but a user that has none does not need to get one, unless
+   * the update removes its last data view organisation unit. A user left without data view
+   * organisation units has its added data capture organisation units checked against the data view
+   * scope of the current user, or all of them when the update removes the data view organisation
+   * units. The data view max organisation unit level is checked when the update changes it or adds
+   * data view organisation units, for a user left without data view organisation units when the
+   * update adds data capture organisation units or removes the data view organisation units, and
+   * when the data view organisation units the update keeps reach outside the data capture scope of
+   * the current user.
+   *
+   * @param user the User with the values of the update.
+   * @param storedUser the User as stored before the update.
+   * @param currentUser the current User.
+   * @return a list of ErrorReport.
+   */
+  List<ErrorReport> validateUserUpdateAccess(User user, User storedUser, UserDetails currentUser);
+
+  /**
+   * Validate that the current user is allowed to delete the given user. Unless the current user has
+   * the ALL authority, the user may not have the ALL authority, the current user must be allowed to
+   * give its roles and groups, and all organisation units of the user, in every scope, must lie
+   * within the data capture scope of the current user. The other rules of a save do not apply.
+   *
+   * @param user the User.
+   * @param currentUser the current User.
+   * @return a list of ErrorReport.
+   */
+  List<ErrorReport> validateUserDeleteAccess(User user, UserDetails currentUser);
+
+  /**
+   * Checks that the current user may change the given stored user by organisation unit: unless the
+   * current user has the ALL authority, each data capture, data view and search organisation unit
+   * of the user must lie within the same scope of the current user. The data view scope of the
+   * current user falls back to its data capture scope when empty; its search scope is its data
+   * capture plus its search organisation units. A user without data capture organisation units must
+   * also have all its organisation units within the data capture scope of the current user, as on
+   * delete. A user without any organisation unit passes. When the current user has a data view max
+   * organisation unit level and a data view organisation unit of the user lies outside its data
+   * capture scope, the user must have a level that is set and not deeper than the current user's.
+   *
+   * @param user the User as stored.
+   * @param currentUser the current User.
+   * @throws ForbiddenException with E7617 for the first organisation unit outside, or E4008 for the
+   *     level
+   */
+  void checkUserInOrgUnitScopes(User user, UserDetails currentUser) throws ForbiddenException;
 
   /**
    * Validate that the current user is allowed to create or modify properties of the given user
@@ -473,12 +535,11 @@ public interface UserService {
 
   /**
    * Checks that the current user may add and remove the given items to and from a collection of
-   * each of the given users, such as their roles, groups or organisation units. The rules are those
-   * of a user update: the current user needs rights over each user (see {@link
-   * #canCurrentUserCanModify}), may only add roles they are allowed to grant (holding every
-   * authority of the role), may only add or remove groups whose members they may change, and may
-   * only add organisation units within their own hierarchy. The items are checked once for all
-   * users.
+   * each of the given users, such as their roles or groups. The rules are those of a user update:
+   * the current user needs rights over each user (see {@link #canCurrentUserCanModify}), may only
+   * add roles they are allowed to grant (holding every authority of the role), and may only add or
+   * remove groups whose members they may change. The items are checked once for all users. A change
+   * of the organisation units of a user is checked by {@link #checkCanChangeUserOrgUnits}.
    *
    * @param users the users whose collection is changed.
    * @param itemType the type of the items of the collection.
@@ -492,6 +553,53 @@ public interface UserService {
       @Nonnull Class<?> itemType,
       @Nonnull Collection<? extends IdentifiableObject> additions,
       @Nonnull Collection<? extends IdentifiableObject> deletions,
+      @Nonnull UserDetails currentUser)
+      throws ForbiddenException;
+
+  /**
+   * Checks that the current user may add and remove the given organisation units to and from the
+   * given scope of the given user through the collection endpoints. The change is checked as the
+   * update that gives the same user (see {@link #validateUserUpdateAccess}): the current user needs
+   * rights over the user (see {@link #canCurrentUserCanModify}), and unless the current user has
+   * the ALL authority, the added organisation units must lie within its same scope, the units the
+   * user keeps must lie within its organisation unit scopes, the user must keep a data capture
+   * organisation unit, and the data view max organisation unit level of the current user applies.
+   * Removals are not checked themselves.
+   *
+   * @param user the user as stored.
+   * @param scope the organisation unit scope of the user that is changed.
+   * @param additions the organisation units about to be added.
+   * @param deletions the organisation units about to be removed.
+   * @param currentUser the current User.
+   * @throws ForbiddenException with the error code of the first rule the change breaks.
+   */
+  void checkCanChangeUserOrgUnits(
+      @Nonnull User user,
+      @Nonnull UserOrgUnitProperty scope,
+      @Nonnull Collection<OrganisationUnit> additions,
+      @Nonnull Collection<OrganisationUnit> deletions,
+      @Nonnull UserDetails currentUser)
+      throws ForbiddenException;
+
+  /**
+   * Checks that the current user may add the given organisation unit to the data capture
+   * organisation units of some of the given users and remove it from those of others, through the
+   * users of the organisation unit. Each user is checked in the given order as by {@link
+   * #checkCanChangeUserOrgUnits}; the organisation units of all the users are loaded once.
+   *
+   * @param orgUnit the organisation unit whose users are changed.
+   * @param users the users as stored.
+   * @param addedTo the UIDs of the users the organisation unit is about to be added to.
+   * @param removedFrom the UIDs of the users the organisation unit is about to be removed from.
+   * @param currentUser the current User.
+   * @throws ForbiddenException with the error code of the first rule the change of the first
+   *     refused user breaks.
+   */
+  void checkCanChangeOrgUnitUsers(
+      @Nonnull OrganisationUnit orgUnit,
+      @Nonnull Collection<User> users,
+      @Nonnull Set<UID> addedTo,
+      @Nonnull Set<UID> removedFrom,
       @Nonnull UserDetails currentUser)
       throws ForbiddenException;
 

@@ -36,6 +36,7 @@ import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toMap;
 import static org.hibernate.LockMode.PESSIMISTIC_WRITE;
 
+import com.google.common.collect.Lists;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -636,6 +637,26 @@ public class HibernateUserStore extends HibernateIdentifiableObjectStore<User>
     query.setParameter("usernames", usernames);
 
     return query.getResultList();
+  }
+
+  @Override
+  public void loadDataViewAndSearchOrgUnits(@Nonnull Collection<User> users) {
+    List<Long> ids = users.stream().map(User::getId).toList();
+    for (List<Long> partition : Lists.partition(ids, 20000)) {
+      // A fetch join initializes the collection of each user the session already holds
+      getSession()
+          .createQuery(
+              "from User u left join fetch u.dataViewOrganisationUnits where u.id in (:ids)",
+              User.class)
+          .setParameter("ids", partition)
+          .list();
+      getSession()
+          .createQuery(
+              "from User u left join fetch u.teiSearchOrganisationUnits where u.id in (:ids)",
+              User.class)
+          .setParameter("ids", partition)
+          .list();
+    }
   }
 
   @Override

@@ -278,6 +278,7 @@ class UserCollectionAuthorizationControllerTest extends H2ControllerIntegrationT
   @Test
   void replicatingUserWithOrgUnitOutsideHierarchyIsRejected() {
     User source = createUserWithAuth("source");
+    source.getOrganisationUnits().add(childUnit);
     source.getDataViewOrganisationUnits().add(otherUnit);
     userService.updateUser(source);
     switchContextToUser(userAdmin("F_REPLICATE_USER"));
@@ -325,6 +326,8 @@ class UserCollectionAuthorizationControllerTest extends H2ControllerIntegrationT
     Category category = createCategory('K', option);
     manager.save(category);
     User source = createUserWithAuth("source");
+    source.getOrganisationUnits().add(childUnit);
+    userService.updateUser(source);
     User replicator = userAdmin("F_REPLICATE_USER");
     replicator.getCatDimensionConstraints().add(category);
     userService.updateUser(replicator);
