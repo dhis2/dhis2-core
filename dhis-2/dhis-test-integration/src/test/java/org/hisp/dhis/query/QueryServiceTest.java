@@ -38,26 +38,44 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.common.collect.Lists;
 import java.util.Collection;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
+import org.hisp.dhis.category.CategoryOptionCombo;
+import org.hisp.dhis.category.CategoryService;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.common.IdentifiableObjectManager;
+import org.hisp.dhis.common.Locale;
 import org.hisp.dhis.common.ValueType;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementGroup;
+import org.hisp.dhis.fieldfilter.Defaults;
 import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.query.operators.MatchMode;
 import org.hisp.dhis.relationship.RelationshipConstraint;
 import org.hisp.dhis.relationship.RelationshipEntity;
 import org.hisp.dhis.relationship.RelationshipType;
+import org.hisp.dhis.schema.SchemaService;
+import org.hisp.dhis.setting.ThreadUserSettings;
 import org.hisp.dhis.test.integration.PostgresIntegrationTestBase;
 import org.hisp.dhis.trackedentity.TrackedEntityType;
 import org.hisp.dhis.trackerdataview.TrackerDataView;
+import org.hisp.dhis.translation.Translation;
 import org.jfree.data.time.Year;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,6 +89,15 @@ class QueryServiceTest extends PostgresIntegrationTestBase {
   @Autowired private QueryService queryService;
 
   @Autowired private IdentifiableObjectManager identifiableObjectManager;
+
+  @Autowired private SchemaService schemaService;
+
+  @Autowired private CategoryService categoryService;
+
+  @AfterEach
+  void clearUserSettings() {
+    ThreadUserSettings.clear();
+  }
 
   @BeforeEach
   void createDataElements() {
@@ -901,6 +928,542 @@ class QueryServiceTest extends PostgresIntegrationTestBase {
     query2.add(Filters.eq("parent.id", "wrongparent"));
     List<OrganisationUnit> results2 = queryService.query(query2);
     assertEquals(0, results2.size());
+  }
+
+  @Test
+  void displayNameSearchUsesTranslationsInsteadOfBaseNames() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    OrganisationUnit translated =
+        saveSearchOrganisationUnit(
+            'A',
+            "Base name",
+            new Translation(Locale.FRENCH, "NAME", ""),
+            new Translation(Locale.FRENCH, "name", "Clinique"));
+    OrganisationUnit hidden =
+        saveSearchOrganisationUnit(
+            'B', "Clinique hidden", new Translation(Locale.FRENCH, "NAME", "Hopital"));
+
+    assertFalse(
+        schemaService.getSchema(OrganisationUnit.class).getProperty("displayName").isPersisted());
+    assertEquals(List.of(translated.getUid()), searchDisplayName("clinique"));
+    assertEquals(List.of(), searchDisplayName("Base name"));
+    assertEquals(
+        List.of(hidden.getUid()),
+        queryService
+            .query(
+                Query.of(OrganisationUnit.class)
+                    .add(Filters.ilike("name", "clinique", MatchMode.ANYWHERE)))
+            .stream()
+            .map(OrganisationUnit::getUid)
+            .toList());
+    assertEquals(
+        1,
+        queryService.count(
+            Query.of(OrganisationUnit.class)
+                .add(Filters.ilike("displayName", "clinique", MatchMode.ANYWHERE))));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "in, id",
+    "iw, he",
+    "ji, yi",
+    "in-ID, id_ID",
+    "iw_#IL, he_IL",
+    "ji_US, yi_US",
+    "fil-PH, fil_PH",
+    "es_#419, es_419",
+    "sr-Latn-RS, sr_RS_Latn",
+    "sr_RS_#Latn, sr_RS_Latn",
+    "sr_#Latn_RS, sr_RS_Latn",
+    "in-Latn_#ID, id_ID_Latn",
+    "sr_RS_#Latn-_#_, sr_RS_Latn",
+    "en-US-_#_, en_US"
+  })
+  void displayNameSearchNormalizesPersistedLocales(String persistedLocale, String effectiveLocale) {
+    Locale effective = Locale.of(effectiveLocale);
+    ThreadUserSettings.put(Map.of("keyDbLocale", effectiveLocale));
+    OrganisationUnit unit = saveSearchOrganisationUnit('A', "Untranslated base");
+    Locale otherLocale =
+        effective.script() != null
+            ? new Locale(effective.language(), effective.region())
+            : new Locale(effective.language(), effective.region() == null ? "US" : null);
+    saveSearchOrganisationUnit(
+        'B', "Other locale", new Translation(otherLocale, "NAME", "Legacy translated"));
+    entityManager.flush();
+    // Current API writes canonicalize locales. Patch only this row to reproduce existing metadata.
+    entityManager
+        .createNativeQuery(
+            "update organisationunit set translations = cast(:translations as jsonb) where uid = :uid")
+        .setParameter(
+            "translations",
+            "[{\"locale\":\""
+                + persistedLocale
+                + "\",\"property\":\"NAME\",\"value\":\"Legacy translated\"}]")
+        .setParameter("uid", unit.getUid())
+        .executeUpdate();
+    OrganisationUnit reloaded = reloadSearchOrganisationUnit(unit);
+
+    assertEquals("Legacy translated", reloaded.getDisplayName());
+    assertDisplayNameMatch(reloaded, reloaded.getDisplayName(), true);
+    assertDisplayNameMatch(reloaded, "Untranslated base", false);
+  }
+
+  @Test
+  void displayNameSearchPreservesStoredWinnerForCaseInsensitiveTranslationKeys() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    Set<Translation> input = new HashSet<>();
+    input.add(new Translation(Locale.FRENCH, "NAME", "P"));
+    input.add(new Translation(Locale.FRENCH, "name", "B"));
+    for (int i = 0; i < 10; i++) {
+      input.add(new Translation(Locale.FRENCH, "X" + i, "x"));
+    }
+    OrganisationUnit unit = saveSearchOrganisationUnit('A', "Untranslated base");
+    // Match the translations endpoint's copy of the deserialized request Set. Its capacity differs
+    // from a default HashSet used during hydration, changing the winner unless array order
+    // survives.
+    unit.setTranslations(new HashSet<>(input));
+    identifiableObjectManager.update(unit);
+    String storedWinner = unit.getDisplayName();
+    OrganisationUnit reloaded = reloadSearchOrganisationUnit(unit);
+
+    assertEquals(storedWinner, reloaded.getDisplayName());
+    assertDisplayNameMatch(reloaded, storedWinner, true);
+    assertDisplayNameMatch(reloaded, storedWinner.equals("P") ? "B" : "P", false);
+    assertDisplayNameMatch(reloaded, "Untranslated base", false);
+  }
+
+  @Test
+  void displayNameFallbackPreservesConditionalTrimmingAndWhitespaceTranslations() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    OrganisationUnit absent = saveSearchOrganisationUnit('A', "Fallback absent");
+    OrganisationUnit missing =
+        saveSearchOrganisationUnit(
+            'B', "Fallback missing", new Translation(Locale.ENGLISH, "NAME", "English"));
+    OrganisationUnit empty =
+        saveSearchOrganisationUnit(
+            'C', "Fallback empty", new Translation(Locale.FRENCH, "NAME", ""));
+    OrganisationUnit whitespace =
+        saveSearchOrganisationUnit(
+            'D', "Fallback hidden", new Translation(Locale.FRENCH, "NAME", "   "));
+    entityManager.flush();
+    // Hibernate writes (TrimNameEventListener) and trg_trim_name (V2_44_31) trim names, but rows
+    // written before V2_44_31 keep untrimmed names. Write such legacy names natively.
+    entityManager
+        .createNativeQuery("alter table organisationunit disable trigger trg_trim_name")
+        .executeUpdate();
+    for (OrganisationUnit unit : List.of(absent, missing, empty)) {
+      entityManager
+          .createNativeQuery("update organisationunit set name = :name where uid = :uid")
+          .setParameter("name", "\t " + unit.getName() + " \r")
+          .setParameter("uid", unit.getUid())
+          .executeUpdate();
+    }
+    absent = reloadSearchOrganisationUnit(absent);
+    missing = reloadSearchOrganisationUnit(missing);
+    empty = reloadSearchOrganisationUnit(empty);
+    whitespace = reloadSearchOrganisationUnit(whitespace);
+    assertEquals("\t Fallback absent \r", absent.getDisplayName());
+    assertEquals("Fallback missing", missing.getDisplayName());
+
+    for (OrganisationUnit unit : List.of(absent, missing, empty, whitespace)) {
+      Query<OrganisationUnit> query =
+          Query.of(OrganisationUnit.class)
+              .add(Filters.like("displayName", unit.getDisplayName(), MatchMode.EXACT));
+      assertEquals(
+          List.of(unit.getUid()),
+          queryService.query(query).stream().map(OrganisationUnit::getUid).toList());
+    }
+    assertEquals(List.of(), searchDisplayName("hidden"));
+    assertEquals(
+        List.of(absent.getUid()),
+        queryService
+            .query(
+                Query.of(OrganisationUnit.class)
+                    .add(Filters.like("displayName", "\t", MatchMode.START)))
+            .stream()
+            .map(OrganisationUnit::getUid)
+            .toList());
+  }
+
+  @Test
+  void displayNameSearchWithoutConfiguredDbLocaleUsesDefaultLocaleFallback() {
+    ThreadUserSettings.clear();
+    OrganisationUnit unit =
+        saveSearchOrganisationUnit(
+            'A', "Default name", new Translation(Locale.FRENCH, "NAME", "Clinique"));
+    assertEquals(List.of(unit.getUid()), searchDisplayName("Default name"));
+    assertEquals(List.of(), searchDisplayName("Clinique"));
+  }
+
+  @Test
+  void displayNameSearchTreatsWildcardsAndEscapeCharactersLiterally() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    OrganisationUnit literal =
+        saveSearchOrganisationUnit(
+            'A', "Literal", new Translation(Locale.FRENCH, "NAME", "Clinic %_!\\ North"));
+    saveSearchOrganisationUnit(
+        'B', "Wildcard decoy", new Translation(Locale.FRENCH, "NAME", "Clinic anything North"));
+    saveSearchOrganisationUnit(
+        'C', "Underscore decoy", new Translation(Locale.FRENCH, "NAME", "Clinic %X!\\ North"));
+
+    assertEquals(List.of(literal.getUid()), searchDisplayName("%_!\\"));
+    assertEquals(
+        List.of(literal.getUid()),
+        queryService
+            .query(
+                Query.of(OrganisationUnit.class)
+                    .add(Filters.like("displayName", "%_!\\ North", MatchMode.END)))
+            .stream()
+            .map(OrganisationUnit::getUid)
+            .toList());
+    Query<OrganisationUnit> caseSensitive =
+        Query.of(OrganisationUnit.class)
+            .add(Filters.like("displayName", "clinic", MatchMode.ANYWHERE));
+    assertEquals(List.of(), queryService.query(caseSensitive));
+  }
+
+  @Test
+  void displayNamePagingAndCountDoNotLoadAllCandidates() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    for (char suffix = 'A'; suffix <= 'Z'; suffix++) {
+      saveSearchOrganisationUnit(
+          suffix,
+          "Base " + suffix,
+          new Translation(
+              Locale.FRENCH, "NAME", suffix >= 'V' ? "Needle " + suffix : "Unrelated " + suffix));
+    }
+    clearSession();
+    SessionFactory sessionFactory =
+        entityManager.getEntityManagerFactory().unwrap(SessionFactory.class);
+    sessionFactory.getCache().evictEntityData(OrganisationUnit.class);
+    Statistics statistics = sessionFactory.getStatistics();
+    boolean enabled = statistics.isStatisticsEnabled();
+    statistics.setStatisticsEnabled(true);
+    try {
+      long loaded = statistics.getEntityStatistics(OrganisationUnit.class.getName()).getLoadCount();
+      Query<OrganisationUnit> query =
+          Query.of(OrganisationUnit.class)
+              .add(Filters.ilike("displayName", "needle", MatchMode.ANYWHERE))
+              .addOrder(Order.asc("id"))
+              .setFirstResult(2)
+              .setMaxResults(2);
+
+      assertEquals(5, queryService.count(query));
+      assertEquals(
+          loaded, statistics.getEntityStatistics(OrganisationUnit.class.getName()).getLoadCount());
+      assertEquals(
+          List.of("ouabcdefghX", "ouabcdefghY"),
+          queryService.query(query).stream().map(OrganisationUnit::getUid).toList());
+      assertEquals(
+          loaded + 2,
+          statistics.getEntityStatistics(OrganisationUnit.class.getName()).getLoadCount());
+      query.setFirstResult(4);
+      assertEquals(
+          List.of("ouabcdefghZ"),
+          queryService.query(query).stream().map(OrganisationUnit::getUid).toList());
+      assertEquals(5, queryService.count(query));
+    } finally {
+      statistics.setStatisticsEnabled(enabled);
+    }
+  }
+
+  @Test
+  void displayNameAndComputedFiltersPreserveMixedJunctionPaging() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    saveSearchOrganisationUnit('A', "First", new Translation(Locale.FRENCH, "NAME", "Clinique"));
+    OrganisationUnit second =
+        saveSearchOrganisationUnit(
+            'B', "Second", new Translation(Locale.FRENCH, "SHORT_NAME", "Memory"));
+    OrganisationUnit third =
+        saveSearchOrganisationUnit(
+            'C',
+            "Third",
+            new Translation(Locale.FRENCH, "NAME", "Clinique"),
+            new Translation(Locale.FRENCH, "SHORT_NAME", "Memory"));
+
+    Query<OrganisationUnit> either =
+        Query.of(OrganisationUnit.class, Junction.Type.OR)
+            .add(Filters.ilike("displayName", "clinique", MatchMode.ANYWHERE))
+            .add(Filters.eq("displayShortName", "Memory"))
+            .addOrder(Order.asc("id"))
+            .setFirstResult(1)
+            .setMaxResults(1);
+    assertEquals(
+        List.of(second.getUid()),
+        queryService.query(either).stream().map(OrganisationUnit::getUid).toList());
+    Query<OrganisationUnit> both =
+        Query.of(OrganisationUnit.class)
+            .add(Filters.ilike("displayName", "clinique", MatchMode.ANYWHERE))
+            .add(Filters.eq("displayShortName", "Memory"))
+            .addOrder(Order.asc("id"))
+            .setMaxResults(1);
+    assertEquals(
+        List.of(third.getUid()),
+        queryService.query(both).stream().map(OrganisationUnit::getUid).toList());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "code:like:A_B, B;D",
+    "code:ne:A_B, A;C;D;E",
+    "code:!in:[A_B], A;C;D;E",
+    "code:!like:A_B, A;D;E",
+    "code:eq:A_B, B;D",
+    "code:in:[A_B], B;D",
+    "code:null, C;D",
+    "code:!null, A;B;D;E",
+    "code:ilike:a1, A;D",
+    "code:ilike:\u0130, D;E",
+    "translations:eq:0, A;B;C;D;E"
+  })
+  void displayNameOrOtherFilterMatchesTheSameObjectsAsTheMemoryEngine(
+      String filter, String expected) {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    saveSearchOrganisationUnit('A', "Unit A").setCode("A1B");
+    saveSearchOrganisationUnit('B', "Unit B").setCode("A_B");
+    saveSearchOrganisationUnit('C', "Unit C").setCode(null);
+    saveSearchOrganisationUnit('D', "Unit D", new Translation(Locale.FRENCH, "NAME", "Clinique"))
+        .setCode("OTHER");
+    saveSearchOrganisationUnit('E', "Unit E").setCode("\u01305");
+    entityManager.flush();
+    List<String> uids = Stream.of(expected.split(";")).map(s -> "ouabcdefgh" + s).toList();
+
+    GetObjectListParams params =
+        new GetObjectListParams()
+            .setRootJunction(Junction.Type.OR)
+            .setFilters(List.of("displayName:ilike:clinique", filter))
+            .setOrders(List.of("id:asc"));
+    Query<OrganisationUnit> all =
+        queryService.getQueryFromUrl(OrganisationUnit.class, params.setPageSize(10));
+    assertEquals(uids, queryService.query(all).stream().map(OrganisationUnit::getUid).toList());
+    assertEquals(uids.size(), queryService.count(all));
+
+    Query<OrganisationUnit> lastPage =
+        queryService.getQueryFromUrl(
+            OrganisationUnit.class, params.setPageSize(1).setPage(uids.size()));
+    assertEquals(
+        List.of(uids.get(uids.size() - 1)),
+        queryService.query(lastPage).stream().map(OrganisationUnit::getUid).toList());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void displayNamePagesDoNotRepeatOrSkipObjectsWithTheSameName(boolean ordered) {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    Set<String> expected = new HashSet<>();
+    for (int i = 0; i < 60; i++) {
+      OrganisationUnit unit = createOrganisationUnit("Same name " + i);
+      unit.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", "Clinique")));
+      identifiableObjectManager.save(unit);
+      expected.add(unit.getUid());
+    }
+
+    Set<String> found = new HashSet<>();
+    for (int page = 0; page < 12; page++) {
+      Query<OrganisationUnit> query =
+          Query.of(OrganisationUnit.class)
+              .add(Filters.ilike("displayName", "clinique", MatchMode.ANYWHERE))
+              .setFirstResult(page * 5)
+              .setMaxResults(5);
+      if (ordered) query.addOrder(Order.asc("displayName"));
+      List<OrganisationUnit> units = queryService.query(query);
+      assertEquals(5, units.size());
+      units.forEach(unit -> assertTrue(found.add(unit.getUid()), "repeated " + unit.getUid()));
+    }
+    assertEquals(expected, found);
+  }
+
+  @Test
+  void displayNameAndCollectionFilterMatchEachObjectOnce() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    DataElement inBothGroups = saveTranslatedDataElement('U', "Clinique U");
+    DataElement inOneGroup = saveTranslatedDataElement('V', "Clinique V");
+    DataElement otherName = saveTranslatedDataElement('W', "Hopital W");
+    saveTranslatedDataElement('X', "Clinique X");
+    DataElementGroup first = createDataElementGroup('U');
+    first.setName("Shared first");
+    first.setMembers(Set.of(inBothGroups, inOneGroup, otherName));
+    identifiableObjectManager.save(first);
+    DataElementGroup second = createDataElementGroup('V');
+    second.setName("Shared second");
+    second.setMembers(Set.of(inBothGroups));
+    identifiableObjectManager.save(second);
+
+    Query<DataElement> query =
+        Query.of(DataElement.class)
+            .add(Filters.ilike("displayName", "clinique", MatchMode.ANYWHERE))
+            .add(Filters.like("dataElementGroups.name", "Shared", MatchMode.ANYWHERE))
+            .addOrder(Order.asc("id"));
+    assertEquals(
+        List.of(inBothGroups.getUid(), inOneGroup.getUid()),
+        queryService.query(query).stream().map(DataElement::getUid).toList());
+    assertEquals(2, queryService.count(query));
+
+    query.setFirstResult(1).setMaxResults(1);
+    assertEquals(
+        List.of(inOneGroup.getUid()),
+        queryService.query(query).stream().map(DataElement::getUid).toList());
+  }
+
+  @Test
+  void displayNameSearchFindsCategoryOptionComboWithoutStoredName() {
+    CategoryOptionCombo combo = categoryService.getDefaultCategoryOptionCombo();
+    String uid = combo.getUid();
+    entityManager.flush();
+    entityManager
+        .createNativeQuery("update categoryoptioncombo set name = null where uid = :uid")
+        .setParameter("uid", uid)
+        .executeUpdate();
+    entityManager.clear();
+    entityManager
+        .getEntityManagerFactory()
+        .unwrap(SessionFactory.class)
+        .getCache()
+        .evictEntityData(CategoryOptionCombo.class);
+
+    Query<CategoryOptionCombo> query =
+        Query.of(CategoryOptionCombo.class)
+            .add(Filters.ilike("displayName", "default", MatchMode.ANYWHERE))
+            .setDefaults(Defaults.INCLUDE);
+    assertEquals(
+        List.of(uid), queryService.query(query).stream().map(CategoryOptionCombo::getUid).toList());
+    assertEquals(1, queryService.count(query));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"\u0130stanbul", "\u00c9cole", "\u00d8stfold", "\u039f\u03b4\u03cc\u03c2"})
+  void displayNameSearchIgnoringCaseMatchesTheIdenticalText(String name) {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    OrganisationUnit unit =
+        saveSearchOrganisationUnit('A', "Base", new Translation(Locale.FRENCH, "NAME", name));
+
+    assertEquals(List.of(unit.getUid()), searchDisplayName(name));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "name, NAME",
+    "displayName, NAME",
+    "displayShortName, SHORT_NAME",
+    "displayDescription, DESCRIPTION"
+  })
+  void translatedOrderSortsByTheReturnedDisplayValue(String property, String translationKey) {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "fr"));
+    // An empty translation falls back to the base value, and translation keys match ignoring case.
+    saveOrderOrganisationUnit('A', "Delta", new Translation(Locale.FRENCH, translationKey, ""));
+    saveOrderOrganisationUnit(
+        'B',
+        "Bravo",
+        new Translation(Locale.FRENCH, translationKey.toLowerCase(java.util.Locale.ROOT), "Zulu"));
+    saveOrderOrganisationUnit('C', "Alpha", new Translation(Locale.FRENCH, translationKey, "Echo"));
+    saveOrderOrganisationUnit('D', "Charlie");
+    clearSession();
+    Function<OrganisationUnit, String> displayValue =
+        switch (property) {
+          case "name", "displayName" -> OrganisationUnit::getDisplayName;
+          case "displayShortName" -> OrganisationUnit::getDisplayShortName;
+          default -> OrganisationUnit::getDisplayDescription;
+        };
+
+    List<String> expected = List.of("Charlie", "Delta", "Echo", "Zulu");
+    assertEquals(expected, orderedDisplayValues(Order.asc(property), displayValue));
+    assertEquals(Lists.reverse(expected), orderedDisplayValues(Order.desc(property), displayValue));
+    if (translationKey.equals("NAME")) {
+      assertEquals(
+          expected,
+          queryService.query(Query.of(OrganisationUnit.class).setDefaultOrder()).stream()
+              .map(displayValue)
+              .toList());
+    }
+  }
+
+  @Test
+  void displayNameOrderMatchesLegacyLocaleSpellings() {
+    ThreadUserSettings.put(Map.of("keyDbLocale", "id"));
+    OrganisationUnit legacy = saveSearchOrganisationUnit('A', "Apple");
+    saveSearchOrganisationUnit('B', "Mango");
+    entityManager.flush();
+    // Current API writes canonicalize locales. Patch only this row to reproduce existing metadata.
+    entityManager
+        .createNativeQuery(
+            "update organisationunit set translations = cast(:translations as jsonb) where uid = :uid")
+        .setParameter(
+            "translations", "[{\"locale\":\"in\",\"property\":\"NAME\",\"value\":\"Zebra\"}]")
+        .setParameter("uid", legacy.getUid())
+        .executeUpdate();
+    reloadSearchOrganisationUnit(legacy);
+
+    assertEquals(
+        List.of("Mango", "Zebra"),
+        orderedDisplayValues(Order.asc("displayName"), OrganisationUnit::getDisplayName));
+  }
+
+  private List<String> orderedDisplayValues(
+      Order order, Function<OrganisationUnit, String> displayValue) {
+    return queryService.query(Query.of(OrganisationUnit.class).addOrder(order)).stream()
+        .map(displayValue)
+        .toList();
+  }
+
+  private DataElement saveTranslatedDataElement(char suffix, String translatedName) {
+    DataElement dataElement = createDataElement(suffix);
+    dataElement.setUid("deabcdefgh" + suffix);
+    dataElement.setTranslations(Set.of(new Translation(Locale.FRENCH, "NAME", translatedName)));
+    identifiableObjectManager.save(dataElement);
+    return dataElement;
+  }
+
+  private void saveOrderOrganisationUnit(char suffix, String base, Translation... translations) {
+    OrganisationUnit unit = createOrganisationUnit(suffix);
+    unit.setUid("ouabcdefgh" + suffix);
+    unit.setName(base);
+    unit.setShortName(base);
+    unit.setDescription(base);
+    unit.setTranslations(Set.of(translations));
+    identifiableObjectManager.save(unit);
+  }
+
+  private OrganisationUnit reloadSearchOrganisationUnit(OrganisationUnit unit) {
+    entityManager.flush();
+    entityManager.clear();
+    entityManager
+        .getEntityManagerFactory()
+        .unwrap(SessionFactory.class)
+        .getCache()
+        .evictEntityData(OrganisationUnit.class);
+    return entityManager.find(OrganisationUnit.class, unit.getId());
+  }
+
+  private void assertDisplayNameMatch(OrganisationUnit unit, String value, boolean matches) {
+    Query<OrganisationUnit> query =
+        Query.of(OrganisationUnit.class).add(Filters.like("displayName", value, MatchMode.EXACT));
+    assertEquals(
+        matches ? List.of(unit.getUid()) : List.of(),
+        queryService.query(query).stream().map(OrganisationUnit::getUid).toList());
+    assertEquals(matches ? 1 : 0, queryService.count(query));
+  }
+
+  private OrganisationUnit saveSearchOrganisationUnit(
+      char suffix, String name, Translation... translations) {
+    OrganisationUnit unit = createOrganisationUnit(suffix);
+    unit.setUid("ouabcdefgh" + suffix);
+    unit.setName(name);
+    unit.setTranslations(Set.of(translations));
+    identifiableObjectManager.save(unit);
+    return unit;
+  }
+
+  private List<String> searchDisplayName(String term) {
+    return queryService
+        .query(
+            Query.of(OrganisationUnit.class)
+                .add(Filters.ilike("displayName", term, MatchMode.ANYWHERE))
+                .addOrder(Order.asc("id")))
+        .stream()
+        .map(OrganisationUnit::getUid)
+        .toList();
   }
 
   private boolean collectionContainsUid(

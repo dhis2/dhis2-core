@@ -37,6 +37,7 @@ import lombok.RequiredArgsConstructor;
 import org.hisp.dhis.attribute.Attribute;
 import org.hisp.dhis.common.IdentifiableObject;
 import org.hisp.dhis.query.Filter;
+import org.hisp.dhis.query.JpaCriteriaQueryEngine;
 import org.hisp.dhis.query.Junction;
 import org.hisp.dhis.query.Order;
 import org.hisp.dhis.query.Query;
@@ -62,15 +63,30 @@ public class DefaultQueryPlanner implements QueryPlanner {
     Query<T> memoryQuery = plan.memoryQuery();
     Query<T> dbQuery = plan.dbQuery();
 
-    // if there are any non persisted filters, leave the paging to the in-memory engine
+    // Remaining in-memory filtering or ordering must happen before paging.
     if (!memoryQuery.isEmpty()) {
       dbQuery.setSkipPaging(true);
     } else {
       dbQuery.setFirstResult(query.getFirstResult());
       dbQuery.setMaxResults(query.getMaxResults());
+      if (query.getMaxResults() < Integer.MAX_VALUE && hasTranslatedNameFilter(query)) {
+        addIdOrder(dbQuery);
+      }
     }
 
     return plan;
+  }
+
+  /**
+   * Orders objects with equal order values by id. Many objects can have the same display name, and
+   * each page is a separate SQL query. Without a unique order, pages can repeat or skip objects.
+   */
+  private void addIdOrder(Query<?> dbQuery) {
+    if (dbQuery.getOrders().stream()
+            .noneMatch(order -> "id".equals(order.getProperty()) && !order.isIgnoreCase())
+        && schemaService.getSchema(dbQuery.getObjectType()).hasPersistedProperty("id")) {
+      dbQuery.addOrder(Order.asc("id"));
+    }
   }
 
   /** Modifies the query based on schema data */
@@ -106,8 +122,10 @@ public class DefaultQueryPlanner implements QueryPlanner {
     List<Filter> aliasedDbFilters = new ArrayList<>();
     Set<String> distinctRootAliases = new HashSet<>();
 
+    boolean orWithTranslatedName = isOrWithTranslatedName(query);
+
     for (Filter filter : query.getFilters()) {
-      if (!isDbFilter(query, filter)) {
+      if (!isDbFilter(query, filter, orWithTranslatedName)) {
         memoryQuery.add(filter);
         continue;
       }
@@ -160,15 +178,19 @@ public class DefaultQueryPlanner implements QueryPlanner {
   /**
    * Returns whether a filter can be executed in the DB query plan.
    *
-   * <p>Virtual filters are DB-eligible only for `identifiable` and `query`. For regular filters,
-   * the path must resolve to a persisted property and not require in-memory alias traversal (for
+   * <p>Virtual filters are DB-eligible only for `identifiable` and `query`. Root displayName LIKE
+   * filters are eligible when the engine implements their translated expression. Other regular
+   * filters must resolve to persisted properties and not require in-memory alias traversal (for
    * example collection/embedded paths handled by {@code pathRequiresInMemoryFiltering(...)}).
    *
    * @param query query containing the filter
    * @param filter filter to evaluate
+   * @param orWithTranslatedName whether the query combines a displayName filter by OR
    * @return {@code true} when the filter is DB-eligible, {@code false} otherwise
    */
-  private boolean isDbFilter(Query<?> query, Filter filter) {
+  private boolean isDbFilter(Query<?> query, Filter filter, boolean orWithTranslatedName) {
+    if (isTranslatedNameFilter(query, filter)) return true;
+    if (orWithTranslatedName && !canJoinTranslatedNameOr(filter)) return false;
     if (filter.isVirtual()) return filter.isIdentifiable() || filter.isQuery();
     PropertyPath path = schemaService.getPropertyPath(query.getObjectType(), filter.getPath());
     if (path == null || !path.isPersisted()) return false;
@@ -184,6 +206,33 @@ public class DefaultQueryPlanner implements QueryPlanner {
       return path.getProperty().isSimple();
     }
     return true;
+  }
+
+  private boolean isOrWithTranslatedName(Query<?> query) {
+    return query.getRootJunctionType() == Junction.Type.OR && hasTranslatedNameFilter(query);
+  }
+
+  private boolean hasTranslatedNameFilter(Query<?> query) {
+    return query.getFilters().stream().anyMatch(filter -> isTranslatedNameFilter(query, filter));
+  }
+
+  private boolean isTranslatedNameFilter(Query<?> query, Filter filter) {
+    return JpaCriteriaQueryEngine.supportsTranslatedNameFilter(
+        schemaService.getSchema(query.getObjectType()), filter);
+  }
+
+  /**
+   * Returns whether another filter can run in SQL when it is combined by OR with a displayName
+   * filter.
+   *
+   * <p>One filter that needs the in-memory engine keeps the whole OR in memory. SQL and the
+   * in-memory engine can match different objects, for example for null, LIKE wildcards, letter case
+   * or objects without a relationship. Only filters that match the same objects in both are
+   * accepted, so that running displayName in SQL does not change the result of the other filters.
+   */
+  private static boolean canJoinTranslatedNameOr(Filter filter) {
+    return filter.isIdentityMatch()
+        && ("id".equals(filter.getPath()) || "code".equals(filter.getPath()));
   }
 
   private boolean isCollectionDbFilter(Query<?> query, Filter filter) {

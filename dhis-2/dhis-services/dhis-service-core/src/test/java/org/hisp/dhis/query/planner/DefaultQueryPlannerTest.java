@@ -32,26 +32,35 @@ package org.hisp.dhis.query.planner;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.hisp.dhis.dataelement.DataElement;
 import org.hisp.dhis.dataelement.DataElementGroup;
+import org.hisp.dhis.organisationunit.OrganisationUnit;
 import org.hisp.dhis.query.Filter;
 import org.hisp.dhis.query.Filters;
+import org.hisp.dhis.query.InMemoryQueryEngine;
+import org.hisp.dhis.query.Junction;
 import org.hisp.dhis.query.Order;
 import org.hisp.dhis.query.Query;
 import org.hisp.dhis.query.operators.MatchMode;
 import org.hisp.dhis.schema.Property;
 import org.hisp.dhis.schema.Schema;
 import org.hisp.dhis.schema.SchemaService;
+import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.user.UserDetails;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -76,20 +85,22 @@ class DefaultQueryPlannerTest {
     queryPlanner = new DefaultQueryPlanner(schemaService, new RootCollectionFilters(schemaService));
   }
 
-  @Test
-  void testDisplayNameFilterResultsInDatabaseQuery() {
+  @ParameterizedTest
+  @EnumSource(Junction.Type.class)
+  void testDisplayNameFilterResultsInDatabaseQuery(Junction.Type junction) {
     // Given: A query with a filter on displayName (a translatable property)
-    Query<DataElement> query = Query.of(DataElement.class);
+    Query<DataElement> query = Query.of(DataElement.class, junction);
     query.add(Filters.like("displayName", "Health", MatchMode.ANYWHERE));
+    query.setMaxResults(2);
 
-    // Mock schema to indicate displayName is persisted and translatable
+    // displayName is computed; its persisted name and translations support this SQL predicate.
     Schema schema = mockSchema();
     Property displayNameProperty = mockTranslatableProperty("displayName", "NAME");
     when(schema.getProperty("displayName")).thenReturn(displayNameProperty);
     when(schema.hasPersistedProperty("name")).thenReturn(true);
     when(schema.hasPersistedProperty("id")).thenReturn(true);
 
-    PropertyPath displayNamePath = new PropertyPath(displayNameProperty, true);
+    PropertyPath displayNamePath = new PropertyPath(displayNameProperty, false);
     when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
     when(schemaService.getPropertyPath(DataElement.class, "displayName"))
         .thenReturn(displayNamePath);
@@ -104,15 +115,16 @@ class DefaultQueryPlannerTest {
         plan.memoryQuery().getFilters().size(),
         "displayName filter should NOT be in memory query");
     assertTrue(plan.memoryQuery().isEmpty(), "Memory query should be empty");
+    assertEquals(2, plan.dbQuery().getMaxResults());
   }
 
   @Test
-  void testDisplayDescriptionFilterResultsInDatabaseQuery() {
+  void testDisplayDescriptionFilterRemainsInMemory() {
     // Given: A query with a filter on displayDescription (a translatable property)
     Query<DataElement> query = Query.of(DataElement.class);
     query.add(Filters.like("displayDescription", "program", MatchMode.ANYWHERE));
 
-    // Mock schema to indicate displayDescription is persisted and translatable
+    // No SQL filtering semantics are declared for displayDescription.
     Schema schema = mockSchema();
     Property displayDescriptionProperty =
         mockTranslatableProperty("displayDescription", "DESCRIPTION");
@@ -120,7 +132,7 @@ class DefaultQueryPlannerTest {
     when(schema.hasPersistedProperty("name")).thenReturn(true);
     when(schema.hasPersistedProperty("id")).thenReturn(true);
 
-    PropertyPath displayDescriptionPath = new PropertyPath(displayDescriptionProperty, true);
+    PropertyPath displayDescriptionPath = new PropertyPath(displayDescriptionProperty, false);
     when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
     when(schemaService.getPropertyPath(DataElement.class, "displayDescription"))
         .thenReturn(displayDescriptionPath);
@@ -128,26 +140,25 @@ class DefaultQueryPlannerTest {
     // When: Query plan is created
     QueryPlan<DataElement> plan = queryPlanner.planQuery(query);
 
-    // Then: The filter should be in the database query
-    assertEquals(
-        1, plan.dbQuery().getFilters().size(), "displayDescription filter should be in DB query");
-    assertTrue(plan.memoryQuery().isEmpty(), "Memory query should be empty");
+    assertTrue(plan.dbQuery().getFilters().isEmpty());
+    assertEquals(1, plan.memoryQuery().getFilters().size());
+    assertTrue(plan.dbQuery().isSkipPaging());
   }
 
   @Test
-  void testDisplayShortNameFilterResultsInDatabaseQuery() {
+  void testDisplayShortNameFilterRemainsInMemory() {
     // Given: A query with a filter on displayShortName (a translatable property)
     Query<DataElement> query = Query.of(DataElement.class);
     query.add(Filters.like("displayShortName", "ANC", MatchMode.ANYWHERE));
 
-    // Mock schema to indicate displayShortName is persisted and translatable
+    // No SQL filtering semantics are declared for displayShortName.
     Schema schema = mockSchema();
     Property displayShortNameProperty = mockTranslatableProperty("displayShortName", "SHORT_NAME");
     when(schema.getProperty("displayShortName")).thenReturn(displayShortNameProperty);
     when(schema.hasPersistedProperty("name")).thenReturn(true);
     when(schema.hasPersistedProperty("id")).thenReturn(true);
 
-    PropertyPath displayShortNamePath = new PropertyPath(displayShortNameProperty, true);
+    PropertyPath displayShortNamePath = new PropertyPath(displayShortNameProperty, false);
     when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
     when(schemaService.getPropertyPath(DataElement.class, "displayShortName"))
         .thenReturn(displayShortNamePath);
@@ -155,10 +166,9 @@ class DefaultQueryPlannerTest {
     // When: Query plan is created
     QueryPlan<DataElement> plan = queryPlanner.planQuery(query);
 
-    // Then: The filter should be in the database query
-    assertEquals(
-        1, plan.dbQuery().getFilters().size(), "displayShortName filter should be in DB query");
-    assertTrue(plan.memoryQuery().isEmpty(), "Memory query should be empty");
+    assertTrue(plan.dbQuery().getFilters().isEmpty());
+    assertEquals(1, plan.memoryQuery().getFilters().size());
+    assertTrue(plan.dbQuery().isSkipPaging());
   }
 
   @Test
@@ -190,7 +200,7 @@ class DefaultQueryPlannerTest {
 
   @Test
   void testMixedPersistedAndNonPersistedFilters() {
-    // Given: A query with both displayName (persisted) and a non-persisted property filter
+    // A supported displayName filter can run in SQL, but the other filter still disables paging.
     Query<DataElement> query = Query.of(DataElement.class);
     query.add(Filters.like("displayName", "Health", MatchMode.ANYWHERE));
     query.add(Filters.eq("customProperty", "value")); // Non-persisted property
@@ -205,7 +215,7 @@ class DefaultQueryPlannerTest {
     when(schema.hasPersistedProperty("name")).thenReturn(true);
     when(schema.hasPersistedProperty("id")).thenReturn(true);
 
-    PropertyPath displayNamePath = new PropertyPath(displayNameProperty, true);
+    PropertyPath displayNamePath = new PropertyPath(displayNameProperty, false);
     PropertyPath customPropertyPath = new PropertyPath(customProperty, false);
 
     when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
@@ -221,6 +231,7 @@ class DefaultQueryPlannerTest {
     assertEquals(1, plan.dbQuery().getFilters().size(), "DB query should have 1 filter");
     assertEquals(1, plan.memoryQuery().getFilters().size(), "Memory query should have 1 filter");
     assertFalse(plan.memoryQuery().isEmpty(), "Memory query should NOT be empty");
+    assertTrue(plan.dbQuery().isSkipPaging());
   }
 
   @Test
@@ -248,6 +259,182 @@ class DefaultQueryPlannerTest {
     assertEquals(0, plan.dbQuery().getFilters().size(), "DB query should have no filters");
     assertEquals(1, plan.memoryQuery().getFilters().size(), "Memory query should have 1 filter");
     assertFalse(plan.memoryQuery().isEmpty(), "Memory query should NOT be empty");
+  }
+
+  @Test
+  void testUnsupportedDisplayNameOperatorsRemainInMemory() {
+    Schema schema = mockSchema();
+    Property displayName = mockTranslatableProperty("displayName", "NAME");
+    when(schema.getProperty("displayName")).thenReturn(displayName);
+    when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
+    when(schemaService.getPropertyPath(DataElement.class, "displayName"))
+        .thenReturn(new PropertyPath(displayName, false));
+    Query<DataElement> query =
+        Query.of(DataElement.class)
+            .add(Filters.eq("displayName", "Health"))
+            .add(Filters.token("displayName", "Health", MatchMode.START))
+            .add(Filters.notLike("displayName", "Health", MatchMode.ANYWHERE));
+    QueryPlan<DataElement> plan = queryPlanner.planQuery(query);
+    assertTrue(plan.dbQuery().getFilters().isEmpty());
+    assertEquals(query.getFilters(), plan.memoryQuery().getFilters());
+    assertTrue(plan.dbQuery().isSkipPaging());
+  }
+
+  @Test
+  void testNestedDisplayNameRemainsInMemory() {
+    Schema schema = mockSchema();
+    Property displayName = mockTranslatableProperty("displayName", "NAME");
+    when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
+    when(schemaService.getPropertyPath(DataElement.class, "parent.displayName"))
+        .thenReturn(new PropertyPath(displayName, false, new String[] {"parent"}));
+    Query<DataElement> query =
+        Query.of(DataElement.class)
+            .add(Filters.ilike("parent.displayName", "Health", MatchMode.ANYWHERE));
+    QueryPlan<DataElement> plan = queryPlanner.planQuery(query);
+    assertTrue(plan.dbQuery().getFilters().isEmpty());
+    assertEquals(query.getFilters(), plan.memoryQuery().getFilters());
+    assertTrue(plan.dbQuery().isSkipPaging());
+  }
+
+  @Test
+  void testMixedOrRetainsAllFiltersInMemory() {
+    Schema schema = mockSchema();
+    Property displayName = mockTranslatableProperty("displayName", "NAME");
+    Property displayShortName = mockTranslatableProperty("displayShortName", "SHORT_NAME");
+    when(schema.getProperty("displayName")).thenReturn(displayName);
+    when(schema.getProperty("displayShortName")).thenReturn(displayShortName);
+    when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
+    when(schemaService.getPropertyPath(DataElement.class, "displayName"))
+        .thenReturn(new PropertyPath(displayName, false));
+    when(schemaService.getPropertyPath(DataElement.class, "displayShortName"))
+        .thenReturn(new PropertyPath(displayShortName, false));
+    Query<DataElement> query =
+        Query.of(DataElement.class, Junction.Type.OR)
+            .add(Filters.ilike("displayName", "Health", MatchMode.ANYWHERE))
+            .add(Filters.eq("displayShortName", "ANC"))
+            .setMaxResults(2);
+    QueryPlan<DataElement> plan = queryPlanner.planQuery(query);
+    assertTrue(plan.dbQuery().getFilters().isEmpty());
+    assertEquals(query.getFilters(), plan.memoryQuery().getFilters());
+    assertTrue(plan.dbQuery().isSkipPaging());
+  }
+
+  static Stream<Arguments> filtersCombinedWithDisplayName() {
+    return Stream.of(
+        arguments(Filters.like("displayName", "A_B", MatchMode.ANYWHERE), true),
+        arguments(Filters.eq("id", "A_B"), true),
+        arguments(Filters.in("id", List.of("A_B")), true),
+        arguments(Filters.eq("code", "A_B"), true),
+        arguments(Filters.in("code", List.of("A_B")), true),
+        arguments(Filters.ne("code", "AB"), false),
+        arguments(Filters.notIn("code", List.of("AB")), false),
+        arguments(Filters.like("code", "A_B", MatchMode.ANYWHERE), false),
+        arguments(Filters.ilike("code", "AB", MatchMode.ANYWHERE), false),
+        arguments(Filters.notLike("code", "AB", MatchMode.ANYWHERE), false),
+        arguments(Filters.isNull("code"), false),
+        arguments(Filters.eq("value", 3.14), false),
+        arguments(Filters.eq("translations", 0), false),
+        arguments(Filters.query("AB"), false));
+  }
+
+  /**
+   * An OR with displayName runs in SQL only when the other filters match the same objects in SQL
+   * and in memory.
+   */
+  @ParameterizedTest
+  @MethodSource("filtersCombinedWithDisplayName")
+  void testDisplayNameOrOtherFilter(Filter other, boolean inDatabase) {
+    Property displayName = mockTranslatableProperty("displayName", "NAME");
+    Schema schema = mockSchema();
+    when(schema.getProperty("displayName")).thenReturn(displayName);
+    when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
+    for (String path : List.of("id", "code", "value")) {
+      when(schemaService.getPropertyPath(DataElement.class, path))
+          .thenReturn(new PropertyPath(mockSimplePersistedProperty(path), true));
+    }
+    when(schemaService.getPropertyPath(DataElement.class, "translations"))
+        .thenReturn(new PropertyPath(mockCollectionProperty("translations"), true));
+
+    Query<DataElement> query =
+        Query.of(DataElement.class, Junction.Type.OR)
+            .add(Filters.ilike("displayName", "Health", MatchMode.ANYWHERE))
+            .add(other);
+    QueryPlan<DataElement> plan = queryPlanner.planQuery(query);
+
+    Query<DataElement> used = inDatabase ? plan.dbQuery() : plan.memoryQuery();
+    Query<DataElement> unused = inDatabase ? plan.memoryQuery() : plan.dbQuery();
+    assertEquals(query.getFilters(), used.getFilters());
+    assertTrue(unused.getFilters().isEmpty());
+    assertEquals(!inDatabase, plan.dbQuery().isSkipPaging());
+  }
+
+  static Stream<Arguments> ordersOfPagedDisplayNameSearch() {
+    return Stream.of(
+        arguments(List.of(), List.of(Order.asc("id"))),
+        arguments(List.of(Order.asc("name")), List.of(Order.asc("name"), Order.asc("id"))),
+        arguments(List.of(Order.iasc("id")), List.of(Order.iasc("id"), Order.asc("id"))),
+        arguments(List.of(Order.desc("id")), List.of(Order.desc("id"))));
+  }
+
+  /** Pages of a displayName search need a unique order, as each page is a separate SQL query. */
+  @ParameterizedTest
+  @MethodSource("ordersOfPagedDisplayNameSearch")
+  void testPagedDisplayNameSearchHasUniqueOrder(List<Order> orders, List<Order> expected) {
+    Property displayName = mockTranslatableProperty("displayName", "NAME");
+    Schema schema = mockSchema();
+    when(schema.getProperty("displayName")).thenReturn(displayName);
+    when(schema.getProperty("id")).thenReturn(mockSimplePersistedProperty("id"));
+    when(schema.hasPersistedProperty("id")).thenReturn(true);
+    when(schemaService.getSchema(DataElement.class)).thenReturn(schema);
+
+    Query<DataElement> query =
+        Query.of(DataElement.class)
+            .add(Filters.ilike("displayName", "Health", MatchMode.ANYWHERE))
+            .addOrders(orders)
+            .setMaxResults(5);
+
+    assertEquals(expected, queryPlanner.planQuery(query).dbQuery().getOrders());
+  }
+
+  /**
+   * The database applies the filter and the memory stage only sorts. Sorting must keep every object
+   * that the database returned, under either junction.
+   */
+  @ParameterizedTest
+  @EnumSource(Junction.Type.class)
+  void testMemoryOrderingKeepsObjectsFilteredInDatabase(Junction.Type junction) throws Exception {
+    Property displayName = mockTranslatableProperty("displayName", "NAME");
+    Property leaf = mockNonPersistedProperty("leaf");
+    leaf.setGetterMethod(OrganisationUnit.class.getMethod("isLeaf"));
+    Schema schema = mockSchema();
+    when(schema.getProperty("displayName")).thenReturn(displayName);
+    when(schema.getProperty("leaf")).thenReturn(leaf);
+    when(schemaService.getSchema(OrganisationUnit.class)).thenReturn(schema);
+    when(schemaService.getPropertyPath(OrganisationUnit.class, "displayName"))
+        .thenReturn(new PropertyPath(displayName, false));
+
+    Query<OrganisationUnit> query =
+        Query.of(OrganisationUnit.class, junction)
+            .add(Filters.ilike("displayName", "Clinic", MatchMode.ANYWHERE))
+            .addOrder(Order.desc("leaf"))
+            .setCurrentUserDetails(mock(UserDetails.class));
+    QueryPlan<OrganisationUnit> plan = queryPlanner.planQuery(query);
+
+    assertEquals(query.getFilters(), plan.dbQuery().getFilters());
+    assertTrue(plan.dbQuery().getOrders().isEmpty());
+    assertTrue(plan.dbQuery().isSkipPaging());
+    assertTrue(plan.memoryQuery().getFilters().isEmpty());
+    assertEquals(query.getOrders(), plan.memoryQuery().getOrders());
+
+    OrganisationUnit parent = new OrganisationUnit("Clinic parent");
+    OrganisationUnit child = new OrganisationUnit("Clinic child");
+    parent.setChildren(Set.of(child));
+    InMemoryQueryEngine memoryEngine =
+        new InMemoryQueryEngine(schemaService, mock(AclService.class));
+    Query<OrganisationUnit> memoryQuery = plan.memoryQuery().setObjects(List.of(parent, child));
+
+    assertEquals(List.of(child, parent), memoryEngine.query(memoryQuery));
+    assertEquals(2, memoryEngine.count(memoryQuery));
   }
 
   // -------------------------------------------------------------------------
@@ -613,12 +800,14 @@ class DefaultQueryPlannerTest {
 
   /**
    * Tests mixing simple filter with single nested many-to-one filter (e.g., id:eq:X AND
-   * parent.id:eq:Y). Both should go to DB because there's only one distinct root alias.
+   * parent.id:eq:Y), under either junction. Both should go to DB because there's only one distinct
+   * root alias.
    */
-  @Test
-  void testMixingSimpleAndSingleNestedFilterGoToDb() {
+  @ParameterizedTest
+  @EnumSource(Junction.Type.class)
+  void testMixingSimpleAndSingleNestedFilterGoToDb(Junction.Type junction) {
     // Given: A simple filter and a single nested filter (one root alias)
-    Query<DataElement> query = Query.of(DataElement.class);
+    Query<DataElement> query = Query.of(DataElement.class, junction);
     query.add(Filters.eq("id", "element123"));
     query.add(Filters.eq("parent.id", "parent123"));
 
@@ -710,6 +899,8 @@ class DefaultQueryPlannerTest {
   private Schema mockSchema() {
     Schema schema = mock(Schema.class);
     when(schema.hasPersistedProperty(any())).thenReturn(false);
+    when(schema.getProperty("name")).thenReturn(mockTranslatableProperty("name", "NAME"));
+    when(schema.hasPersistedProperty("translations")).thenReturn(true);
     return schema;
   }
 
@@ -717,7 +908,7 @@ class DefaultQueryPlannerTest {
     Property property = new Property();
     property.setName(name);
     property.setFieldName(name);
-    property.setPersisted(true);
+    property.setPersisted(!name.startsWith("display"));
     property.setSimple(true);
     property.setTranslatable(true);
     property.setTranslationKey(translationKey);

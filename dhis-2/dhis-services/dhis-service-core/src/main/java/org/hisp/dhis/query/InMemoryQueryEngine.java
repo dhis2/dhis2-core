@@ -162,6 +162,8 @@ public class InMemoryQueryEngine implements QueryEngine {
 
   private <T extends IdentifiableObject> boolean matches(
       Query<T> query, T object, List<Matcher> matchers) {
+    // without filters every object matches, also for OR, as in the JPA engine
+    if (matchers.isEmpty()) return true;
     if (query.getRootJunctionType() == Junction.Type.OR) {
       // OR
       for (Matcher matcher : matchers) if (matches(query, object, matcher)) return true;

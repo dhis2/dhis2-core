@@ -58,6 +58,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -484,6 +485,22 @@ class OrganisationUnitControllerTest extends PostgresControllerIntegrationTestBa
     assertEquals(List.of("L32"), toOrganisationUnitNames(second));
     assertEquals(2, first.getObject("pager").getNumber("total").intValue());
     assertEquals(2, second.getObject("pager").getNumber("total").intValue());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"displayName", "name"})
+  void testGetFilteredByRootJunctionAndOrderedByNonPersistedProperty(String property) {
+    String request =
+        "/organisationUnits?rootJunction=OR&order=leaf:desc,name:asc"
+            + "&filter=%1$s:ilike:L1&filter=%1$s:ilike:L31".formatted(property);
+
+    JsonObject all = GET(request).content();
+    assertEquals(List.of("L31", "L1", "L1x"), toOrganisationUnitNames(all));
+    assertEquals(3, all.getObject("pager").getNumber("total").intValue());
+
+    JsonObject secondPage = GET(request + "&pageSize=1&page=2").content();
+    assertEquals(List.of("L1"), toOrganisationUnitNames(secondPage));
+    assertEquals(3, secondPage.getObject("pager").getNumber("total").intValue());
   }
 
   @Test
