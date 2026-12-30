@@ -3,7 +3,13 @@ env:
   # Maven 3.9 retries HTTP 429 and 503 from Maven Central with a linear backoff (10 s, 20 s, ...).
   MAVEN_OPTS: -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000
 
-on: [ pull_request ]
+on:
+  # Push runs save the Maven cache for the PR runs.
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,6 +17,8 @@ permissions:
 jobs:
   check-formatting:
     runs-on: ubuntu-latest
+    # The job needs about 1 minute. Fail fast if a download from Maven Central hangs.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Set up JDK 17
@@ -18,6 +26,21 @@ jobs:
         with:
           java-version: 17
           distribution: temurin
+      # Only this job uses Spotless, so the caches of the other roles do not contain it.
+      # A PR falls back to its base branch cache, then to master's.
+      # A new month starts a new cache, so old dependency versions do not pile up.
+      - name: Get cache month
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            /home/runner/.m2/repository
+          key: maven-${{ steps.cache-month.outputs.month }}-formatting-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ steps.cache-month.outputs.month }}-formatting-
 
       - name: Check formatting in core
         run: mvn spotless:check --threads 2C --batch-mode --no-transfer-progress -q -f ./dhis-2/pom.xml
@@ -27,3 +50,13 @@ jobs:
 
       - name: Check formatting in performance tests
         run: mvn spotless:check --threads 2C --batch-mode --no-transfer-progress -q -f ./dhis-2/dhis-test-performance/pom.xml
+
+      # Saves the cache of role formatting. Push and manual runs save, PRs do not:
+      # a PR cache is visible to that PR only and fills the 10 GB repo limit.
+      - name: Save Maven repository
+        if: github.event_name != 'pull_request' && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            /home/runner/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
