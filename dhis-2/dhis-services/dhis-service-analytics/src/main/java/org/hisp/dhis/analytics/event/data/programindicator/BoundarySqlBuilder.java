@@ -36,13 +36,17 @@ import static org.hisp.dhis.program.AnalyticsPeriodBoundary.getIncidentDateColum
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
 import org.hisp.dhis.db.sql.SqlBuilder;
 import org.hisp.dhis.period.Period;
+import org.hisp.dhis.period.PeriodType;
 import org.hisp.dhis.program.AnalyticsPeriodBoundary;
 import org.hisp.dhis.program.AnalyticsType;
 import org.hisp.dhis.program.ProgramIndicator;
+import org.joda.time.DateTime;
 
 /**
  * Builds a string containing SQL 'AND' conditions for all applicable period boundaries defined in
@@ -51,6 +55,9 @@ import org.hisp.dhis.program.ProgramIndicator;
 @UtilityClass
 @Slf4j
 public class BoundarySqlBuilder {
+  private static final String YEAR = "year";
+
+  private static final String YEARLY = "yearly";
 
   /**
    * Returns a String that starts with a single space **or** the empty string. It is already
@@ -104,6 +111,7 @@ public class BoundarySqlBuilder {
 
     StringBuilder sql = new StringBuilder();
     SimpleDateFormat df = new SimpleDateFormat(Period.DEFAULT_DATE_FORMAT);
+    PartitionDateRange partitionDates = new PartitionDateRange();
 
     for (AnalyticsPeriodBoundary boundary : boundaries) {
       if (boundary == null
@@ -130,7 +138,12 @@ public class BoundarySqlBuilder {
       }
 
       // Build operator + clause
-      String op = boundary.getAnalyticsPeriodBoundaryType().isEndBoundary() ? "<" : ">=";
+      boolean endBoundary = boundary.getAnalyticsPeriodBoundaryType().isEndBoundary();
+      if (isPartitionedByColumn(dbColumn, analyticsType)) {
+        partitionDates.add(bd, endBoundary);
+      }
+
+      String op = endBoundary ? "<" : ">=";
       sql.append(" and ")
           .append(qb.quote(dbColumn))
           .append(' ')
@@ -138,7 +151,69 @@ public class BoundarySqlBuilder {
           .append(' ')
           .append(qb.singleQuote(df.format(bd)));
     }
+    appendYearSql(sql, partitionDates.start, partitionDates.end, qb);
     return sql.toString();
+  }
+
+  /**
+   * Whether a boundary on the given column restricts the year partitions. Only occurred date
+   * boundaries on the event analytics table do. That table is partitioned on the year of the
+   * occurred date, except for SCHEDULE events of tracker programs, which are partitioned on the
+   * year of their scheduled date. A SCHEDULE event can also have an occurred date. If that date is
+   * in another year than its scheduled date, the year restriction excludes the event, even when its
+   * occurred date matches the boundaries.
+   */
+  private boolean isPartitionedByColumn(String dbColumn, AnalyticsType analyticsType) {
+    return analyticsType == AnalyticsType.EVENT
+        && AnalyticsPeriodBoundary.DB_EVENT_DATE.equals(dbColumn);
+  }
+
+  /**
+   * Restricts the partitions to the years the occurred date boundaries span, so that the database
+   * reads only those partitions. The date boundaries alone do not let the database skip any
+   * partition. Databases with declarative partitioning partition on the {@code year} column, which
+   * gets a range: a lower limit for a start boundary, an upper limit for an end boundary. On
+   * PostgreSQL, each partition has a check constraint on the {@code yearly} column. That column
+   * gets the list of years, and only if there is both a start and an end boundary. The years are in
+   * the system calendar, like the values of both columns. The end boundary is exclusive, so the day
+   * before it decides the last year.
+   */
+  private void appendYearSql(StringBuilder sql, Date start, Date end, SqlBuilder qb) {
+    Integer firstYear = start != null ? calendarYear(start) : null;
+    Integer lastYear = end != null ? calendarYear(new DateTime(end).minusDays(1).toDate()) : null;
+
+    if (qb.supportsDeclarativePartitioning()) {
+      if (firstYear != null) {
+        sql.append(" and ").append(qb.quote(YEAR)).append(" >= ").append(firstYear);
+      }
+      if (lastYear != null) {
+        sql.append(" and ").append(qb.quote(YEAR)).append(" <= ").append(lastYear);
+      }
+    } else if (firstYear != null && lastYear != null && firstYear <= lastYear) {
+      String years =
+          IntStream.rangeClosed(firstYear, lastYear)
+              .mapToObj(year -> qb.singleQuote(String.valueOf(year)))
+              .collect(Collectors.joining(","));
+      sql.append(" and ").append(qb.quote(YEARLY)).append(" in (").append(years).append(")");
+    }
+  }
+
+  /** The narrowest date range that all occurred date boundaries allow. */
+  private static final class PartitionDateRange {
+    private Date start;
+    private Date end;
+
+    void add(Date date, boolean endBoundary) {
+      if (endBoundary) {
+        end = end == null || date.before(end) ? date : end;
+      } else {
+        start = start == null || date.after(start) ? date : start;
+      }
+    }
+  }
+
+  private int calendarYear(Date date) {
+    return PeriodType.getCalendar().fromIso(date).getYear();
   }
 
   private String resolveDbColumn(
