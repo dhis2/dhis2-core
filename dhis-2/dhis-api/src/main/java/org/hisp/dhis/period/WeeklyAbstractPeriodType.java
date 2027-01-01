@@ -124,12 +124,13 @@ public abstract class WeeklyAbstractPeriodType extends CalendarPeriodType {
     List<Period> periods = new ArrayList<>();
     start = new DateTimeUnit(start); // create clone so we don't modify
     // the original start DT
+    int weeksInYear = getWeeksInYear(start.getYear(), calendar);
 
     start.setMonth(1);
     start.setDay(4);
     start = adjustToStartOfWeek(start, calendar);
 
-    for (int i = 0; i < calendar.weeksInYear(start.getYear()); i++) {
+    for (int i = 0; i < weeksInYear; i++) {
       DateInterval interval = calendar.toInterval(start, DateIntervalType.ISO8601_WEEK);
       periods.add(new Period(this, interval.getFrom().toJdkDate(), interval.getTo().toJdkDate()));
 
@@ -162,7 +163,7 @@ public abstract class WeeklyAbstractPeriodType extends CalendarPeriodType {
     if (calendar.isIso8601()) {
       LocalDate date =
           LocalDate.of(dateTimeUnit.getYear(), dateTimeUnit.getMonth(), dateTimeUnit.getDay());
-      WeekFields weekFields = WeekFields.of(PeriodType.MAP_WEEK_TYPE.get(getName()), 4);
+      WeekFields weekFields = getWeekFields();
 
       year = date.get(weekFields.weekBasedYear());
       week = date.get(weekFields.weekOfWeekBasedYear());
@@ -202,5 +203,22 @@ public abstract class WeeklyAbstractPeriodType extends CalendarPeriodType {
     }
 
     return dateTimeUnit;
+  }
+
+  /**
+   * Returns the number of weeks in the given week-based year. The first day of the week decides
+   * which years have 53 weeks, so {@link Calendar#weeksInYear(int)}, which assumes Monday, can not
+   * be used for the other weekly types.
+   */
+  private int getWeeksInYear(int year, Calendar calendar) {
+    if (!calendar.isIso8601()) {
+      return calendar.weeksInYear(year);
+    }
+
+    return (int) LocalDate.of(year, 7, 1).range(getWeekFields().weekOfWeekBasedYear()).getMaximum();
+  }
+
+  private WeekFields getWeekFields() {
+    return WeekFields.of(PeriodType.MAP_WEEK_TYPE.get(getName()), 4);
   }
 }

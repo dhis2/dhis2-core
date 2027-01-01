@@ -42,6 +42,9 @@ import org.joda.time.DateTime;
 import org.joda.time.DateTimeConstants;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * @author Bob Jolliffe
@@ -118,6 +121,56 @@ class WeeklyPeriodTypeTest {
     assertEquals(53, periods.size());
     periods = periodType.generatePeriods(new GregorianCalendar(2011, 0, 3).getTime());
     assertEquals(52, periods.size());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Weekly,          2025, 52, 2025W52,    2025-12-22",
+    "Weekly,          2026, 53, 2026W53,    2026-12-28",
+    "WeeklyWednesday, 2026, 52, 2026WedW52, 2026-12-23",
+    "WeeklyWednesday, 2028, 53, 2028WedW53, 2028-12-27",
+    "WeeklyThursday,  2023, 53, 2023ThuW53, 2023-12-28",
+    "WeeklyThursday,  2026, 52, 2026ThuW52, 2026-12-24",
+    "WeeklyFriday,    2024, 53, 2024FriW53, 2024-12-27",
+    "WeeklyFriday,    2026, 52, 2026FriW52, 2026-12-25",
+    "WeeklySaturday,  2024, 53, 2024SatW53, 2024-12-28",
+    "WeeklySaturday,  2026, 52, 2026SatW52, 2026-12-26",
+    "WeeklySunday,    2025, 53, 2025SunW53, 2025-12-28",
+    "WeeklySunday,    2026, 52, 2026SunW52, 2026-12-27",
+  })
+  void testGeneratePeriodsLastWeekOfYear(
+      String typeName, int year, int weeks, String lastIsoDate, String lastStartDate) {
+    CalendarPeriodType type = (CalendarPeriodType) PeriodType.getPeriodTypeByName(typeName);
+    List<Period> periods = type.generatePeriods(new GregorianCalendar(year, 5, 15).getTime());
+
+    assertEquals(weeks, periods.size());
+    assertEquals(lastIsoDate, periods.get(weeks - 1).getIsoDate());
+    assertEquals(lastStartDate, periods.get(weeks - 1).getStartDateString());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Weekly",
+        "WeeklyWednesday",
+        "WeeklyThursday",
+        "WeeklyFriday",
+        "WeeklySaturday",
+        "WeeklySunday"
+      })
+  void testGeneratePeriodsCoversEachWeekOnce(String typeName) {
+    CalendarPeriodType type = (CalendarPeriodType) PeriodType.getPeriodTypeByName(typeName);
+    Period expected = null;
+
+    for (int year = 2000; year < 2060; year++) {
+      for (Period period : type.generatePeriods(new GregorianCalendar(year, 5, 15).getTime())) {
+        if (expected != null) {
+          assertEquals(expected.getIsoDate(), period.getIsoDate());
+        }
+        assertTrue(period.getIsoDate().startsWith(String.valueOf(year)), period.getIsoDate());
+        expected = type.getNextPeriod(period);
+      }
+    }
   }
 
   @Test
