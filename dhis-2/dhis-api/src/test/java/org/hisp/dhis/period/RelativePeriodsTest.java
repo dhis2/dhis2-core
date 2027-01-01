@@ -1183,6 +1183,24 @@ class RelativePeriodsTest {
   }
 
   @Test
+  void testWeeksThisYearStartingOnSaturdayIncludesWeek53() {
+    Date date = getDate(2024, 12, 30);
+
+    List<PeriodDimension> thisWeek =
+        new RelativePeriods()
+            .setThisWeek(true)
+            .getRelativePeriods(date, null, false, FINANCIAL_YEAR_OCTOBER, WEEKLY_SATURDAY);
+    List<PeriodDimension> weeksThisYear =
+        new RelativePeriods()
+            .setWeeksThisYear(true)
+            .getRelativePeriods(date, null, false, FINANCIAL_YEAR_OCTOBER, WEEKLY_SATURDAY);
+
+    assertEquals("2024SatW53", thisWeek.get(0).getPeriod().getIsoDate());
+    assertEquals(53, weeksThisYear.size());
+    assertEquals("2024SatW53", weeksThisYear.get(52).getPeriod().getIsoDate());
+  }
+
+  @Test
   void testWeeksThisYearStartingOnWednesday() {
     List<Period> relatives =
         new RelativePeriods()
