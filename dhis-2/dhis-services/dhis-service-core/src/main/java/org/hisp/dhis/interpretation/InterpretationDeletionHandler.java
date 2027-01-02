@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2027, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -33,6 +33,7 @@ import java.util.List;
 import lombok.AllArgsConstructor;
 import org.hisp.dhis.eventvisualization.EventVisualization;
 import org.hisp.dhis.mapping.Map;
+import org.hisp.dhis.system.deletion.DeletionVeto;
 import org.hisp.dhis.system.deletion.JdbcDeletionHandler;
 import org.hisp.dhis.user.User;
 import org.hisp.dhis.visualization.Visualization;
@@ -44,24 +45,35 @@ import org.springframework.stereotype.Component;
 @Component
 @AllArgsConstructor
 public class InterpretationDeletionHandler extends JdbcDeletionHandler {
+  private static final DeletionVeto INTERPRETATION_VETO = new DeletionVeto(Interpretation.class);
+
+  private static final DeletionVeto COMMENT_VETO = new DeletionVeto(InterpretationComment.class);
+
   private final InterpretationService interpretationService;
 
   @Override
   protected void register() {
-    whenDeleting(User.class, this::deleteUser);
+    whenVetoing(User.class, this::allowDeleteUserByInterpretation);
+    whenVetoing(User.class, this::allowDeleteUserByComment);
+    whenDeleting(User.class, this::deleteUserLikes);
     whenDeleting(Visualization.class, this::deleteVisualizationInterpretations);
     whenDeleting(EventVisualization.class, this::deleteEventVisualizationInterpretations);
     whenDeleting(Map.class, this::deleteMapInterpretations);
   }
 
-  private void deleteUser(User user) {
-    // SQL bypass avoids loading all interpretations + their createdBy User entities (lazy=false)
-    // which would populate N FileResource avatar proxies in L1 cache, each triggering a proxy-init
-    // query when the session is flushed. The column name follows HBM mapping (userid, not
-    // createdby).
-    delete(
-        "UPDATE interpretation SET userid = NULL WHERE userid = :id",
-        java.util.Map.of("id", user.getId()));
+  private DeletionVeto allowDeleteUserByInterpretation(User user) {
+    // the createdBy property is mapped to the userid column
+    String sql = "select 1 from interpretation where userid = :id limit 1";
+    return vetoIfExists(INTERPRETATION_VETO, sql, java.util.Map.of("id", user.getId()));
+  }
+
+  private DeletionVeto allowDeleteUserByComment(User user) {
+    String sql = "select 1 from interpretationcomment where userid = :id limit 1";
+    return vetoIfExists(COMMENT_VETO, sql, java.util.Map.of("id", user.getId()));
+  }
+
+  private void deleteUserLikes(User user) {
+    interpretationService.getInterpretationsLikedBy(user).forEach(i -> i.unlike(user));
   }
 
   private void deleteVisualizationInterpretations(Visualization visualization) {

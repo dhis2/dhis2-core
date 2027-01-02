@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2027, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -37,6 +37,7 @@ import org.hisp.dhis.interpretation.Interpretation;
 import org.hisp.dhis.interpretation.InterpretationStore;
 import org.hisp.dhis.mapping.Map;
 import org.hisp.dhis.security.acl.AclService;
+import org.hisp.dhis.user.User;
 import org.hisp.dhis.visualization.Visualization;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -78,6 +79,13 @@ public class HibernateInterpretationStore extends HibernateIdentifiableObjectSto
     return getQuery(
             "select distinct i from Interpretation i where i.eventVisualization = :eventVisualization")
         .setParameter("eventVisualization", eventVisualization)
+        .list();
+  }
+
+  @Override
+  public List<Interpretation> getInterpretationsLikedBy(User user) {
+    return getQuery("select i from Interpretation i where :user member of i.likedBy")
+        .setParameter("user", user)
         .list();
   }
 }

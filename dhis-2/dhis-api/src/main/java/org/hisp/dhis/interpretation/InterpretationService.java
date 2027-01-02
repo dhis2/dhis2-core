@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2027, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -60,6 +60,8 @@ public interface InterpretationService {
   List<Interpretation> getInterpretations(EventVisualization eventVisualization);
 
   List<Interpretation> getInterpretations(Map map);
+
+  List<Interpretation> getInterpretationsLikedBy(User user);
 
   List<Interpretation> getInterpretations(Date lastUpdated);
 
