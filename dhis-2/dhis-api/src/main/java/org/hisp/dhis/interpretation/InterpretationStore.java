@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004-2022, University of Oslo
+ * Copyright (c) 2004-2027, University of Oslo
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -33,6 +33,7 @@ import java.util.List;
 import org.hisp.dhis.common.IdentifiableObjectStore;
 import org.hisp.dhis.eventvisualization.EventVisualization;
 import org.hisp.dhis.mapping.Map;
+import org.hisp.dhis.user.User;
 import org.hisp.dhis.visualization.Visualization;
 
 /**
@@ -44,4 +45,6 @@ public interface InterpretationStore extends IdentifiableObjectStore<Interpretat
   List<Interpretation> getInterpretations(Visualization visualization);
 
   List<Interpretation> getInterpretations(EventVisualization eventVisualization);
+
+  List<Interpretation> getInterpretationsLikedBy(User user);
 }
